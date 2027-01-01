@@ -97,6 +97,9 @@ pub struct Fact {
     /// Whether it reads something that the run holds, as its input: no use of a call
     /// with `parallel` reaches it.
     pub(crate) of_run: bool,
+    /// Whether its value depends on the file that the use is written in: the host is asked
+    /// with the name of that file.
+    pub(crate) of_file: bool,
 }
 
 /// What a use of a fact or of an action does or reads outside the file, in the words
@@ -734,7 +737,7 @@ impl Fact {
             .get("params")
             .map(|params| arguments_schema(&params))
             .transpose()?;
-        Ok(Self {
+        let fact = Self {
             name: node.need("name")?.fact_name()?.to_owned(),
             description: node.description()?,
             kind: node
@@ -748,7 +751,15 @@ impl Fact {
             of_run: node
                 .get("of_run")
                 .map_or(Ok(false), |of_run| of_run.bool())?,
-        })
+            of_file: node
+                .get("of_file")
+                .map_or(Ok(false), |of_file| of_file.bool())?,
+        };
+        match fact.of_file {
+            true if fact.params.is_some() => node.fail("`of_file` is for a fact without `params`"),
+            true if fact.stream => node.fail("`of_file` is for a fact that is no stream"),
+            _ => Ok(fact),
+        }
     }
 }
 

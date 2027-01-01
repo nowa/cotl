@@ -48,7 +48,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 
 ```json
 {"place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
- "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.tool", "script.os", "script.arch"],
+ "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.here", "script.cwd", "script.tool", "script.os", "script.arch"],
  "keeps": false, "units": 10000000, "calls": 10000, "parallel": 64,
  "limits": {"text": 67108864, "list": 1000000}}
 ```
@@ -60,7 +60,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 - The pack of the source is mounted beside them: its events and its actions, and none of its facts. A name of it that meets a name of the host's packs is an error, and nothing is started. A pack that the host gained after 0.1.0 gives way to it instead, as for [the packs of a script](run.md#packs-from-a-program).
 - With `--lines NAME`, the pack of the source is one event of that name, with any fields, that is asked for nothing and takes no answer. The name is words of small letters, digits and `_`, each beginning with a letter, with dots between them.
 - With `--state`, `keeps` is true.
-- `script.path` and `script.dir` are of the file in which the rule stands.
+- `script.path` and `script.dir` are of the file in which the rule stands, and `script.here` is the folder of the file in which it is written.
 - At this place the uses of a call with `parallel` take turns in the run: a place that sets `units` or `calls` counts them in the one run.
 - The numbers of this place, and the times that the host waits, are provisional.
 
@@ -240,7 +240,7 @@ on file.changed "src/**/*.rs" mode restart {
 {"at": 3600.5, "over": "host"}
 ```
 
-- **The first line** has `recording`, the number of the form, 1 for now; `cotl`, the version of the tool; `start` and `zone`, the time and the zone at the beginning; `files`, each file of rules, the files that they use, and those of the place and the packs, with the fields that [`cotl run --record`](run.md#a-recording-and-its-replay) has, and in `absolute` its whole name, which `script.path` and `script.dir` give in a play; and with `--state` also `kept`, which has for each file of rules the kept values at the beginning, `values`, and the runs that waited, `waiting`, in a form of the host's own.
+- **The first line** has `recording`, the number of the form, 1 for now; `cotl`, the version of the tool; `start` and `zone`, the time and the zone at the beginning; `files`, each file of rules, the files that they use, and those of the place and the packs, with the fields that [`cotl run --record`](run.md#a-recording-and-its-replay) has, and in `absolute` its whole name, which `script.path`, `script.dir` and `script.here` give in a play; and with `--state` also `kept`, which has for each file of rules the kept values at the beginning, `values`, and the runs that waited, `waiting`, in a form of the host's own.
 - **The order.** A fact that is read anew while the host works something through, which is an event, the end of a call, an element of a stream or a time that has come, stands before the line of it. One that is read after a call was made stands behind the line of that `call`, and counts in a play as soon as the rules have made it. So the rules read in each place what they read then. Lines of one moment count in this order as well. Two things that come to the rules never have the same moment, but for one: what a call or a stream gives less than 1 ms after the rules asked for it stands directly behind it, with its moment, and a play gives it at once as well.
 - **A fact** is written only where its value is another than the last time. One that the condition for an event or a step of a run read has `"told": false`, and one that a `wait until` or a `held` read when it looked again has not. A look that changed nothing is not written.
 - **All calls** are in it, those that only print among them. `holds` beside `ended` says that the host held something for the run by then, so that a wait of it was not kept. `after` in a line says that the host told the rules of it when they had said only so many things since the line before, as where a print took 1 ms or more, or where a signal came while a run computed.

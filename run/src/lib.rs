@@ -37,7 +37,7 @@ mod told;
 mod wire;
 pub mod words;
 
-pub use files::path_from;
+pub use files::{folder_of_file, path_from};
 pub use place::{
     BROUGHT, Named, OF_RUN, OF_SERVE, PlaceError, Told, agreed, brings_packs, no_such_place,
     part_of_pack,
@@ -76,7 +76,7 @@ pub fn packs() -> Vec<Pack> {
 /// The packs of this host that came after 0.1.0.
 const LATER: [&str; 1] = ["ask"];
 /// The names that packs of 0.1.0 gained after it.
-const LATER_NAMES: [&str; 7] = [
+const LATER_NAMES: [&str; 8] = [
     "env.names",
     changes::CHANGED,
     "file.bytes",
@@ -84,6 +84,7 @@ const LATER_NAMES: [&str; 7] = [
     "proc.bytes",
     "out.write",
     "script.bytes",
+    "script.here",
 ];
 
 /// The packs of this host for a place that has given ones beside them, and the place.
@@ -325,6 +326,7 @@ mod tests {
                 "proc.lines",
                 "script.path",
                 "script.dir",
+                "script.here",
                 "script.cwd",
                 "script.tool",
                 "script.os",

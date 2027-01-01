@@ -41,6 +41,17 @@ pub trait Facts {
     /// parameters, where it has some.
     fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value>;
 
+    /// The value of a fact that its pack gives with `of_file`, for a use that is written in
+    /// `file`: the name under which that file was loaded, or under which the host handed it
+    /// over as a used file. Such a fact has no arguments.
+    ///
+    /// A host that does not give this method is asked by [`Facts::fact`], and gives each file
+    /// the same value.
+    fn fact_of_file(&mut self, file: &str, name: &str) -> Fallible<Value> {
+        let _ = file;
+        self.fact(name, &[])
+    }
+
     /// The kept value of a file under a name, where one was set: what the last
     /// [`Facts::keep`] of that name kept. `file` is the name under which the file
     /// was loaded, or under which the host handed it over as a used file. Where
@@ -609,10 +620,19 @@ impl Reference<'_> {
                     None => self.value(*begins, slots),
                 }
             }
-            Node::Fact { fact, args } => {
+            Node::Fact {
+                fact,
+                of_file,
+                args,
+            } => {
                 let args = self.values(args, slots)?;
                 value::hand_out(args.iter(), self.work)?;
-                let given = self.facts.fact(&form.facts[*fact as usize], &args)?;
+                let name = &form.facts[*fact as usize];
+                let given = if *of_file {
+                    self.facts.fact_of_file(&form.name, name)?
+                } else {
+                    self.facts.fact(name, &args)?
+                };
                 // A fact that is read counts as a function that made what it gives.
                 given.hand_over();
                 given.count_made(self.work)?;

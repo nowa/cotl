@@ -241,7 +241,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 
 ```json
 {"place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
- "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.tool", "script.os", "script.arch"],
+ "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.here", "script.cwd", "script.tool", "script.os", "script.arch"],
  "keeps": false, "units": 10000000, "calls": 10000, "parallel": 64,
  "limits": {"text": 67108864, "list": 1000000}}
 ```
@@ -253,7 +253,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 - The pack of the source is mounted beside them: its events and its actions, and none of its facts. A name of it that meets a name of the host's packs is an error, and nothing is started. A pack that the host gained after 0.1.0 gives way to it instead, as [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md#packs-from-a-program) has it.
 - With `--lines NAME`, the pack of the source is one event of that name, with any fields, that is asked for nothing and takes no answer. The name is words of small letters, digits and `_`, each beginning with a letter, with dots between them.
 - With `--state`, `keeps` is true.
-- `script.path` and `script.dir` are of the file in which the rule stands.
+- `script.path` and `script.dir` are of the file in which the rule stands, and `script.here` is the folder of the file in which it is written.
 - At this place the uses of a call with `parallel` take turns in the run, by RFC 0017: a place that sets `units` or `calls` counts them in the one run.
 
 #### The source
@@ -551,7 +551,7 @@ on motion mode restart {
 {"at": 3600.5, "over": "host"}
 ```
 
-- **The first line** has `recording`, the number of the form, 1 for now; `cotl`, the version of the tool; `start` and `zone`, the time and the zone at the beginning; `files`, each file of rules, the files that they use, and those of the place and the packs, with the fields that [`cotl run --record`](0018-cotl-run-a-host-for-everyday-scripts.md#a-recording-and-its-replay) has, and in `absolute` its whole name, which `script.path` and `script.dir` give in a play; and with `--state` also `kept`, which has for each file of rules the kept values at the beginning, `values`, and the runs that waited, `waiting`, in a form of the host's own.
+- **The first line** has `recording`, the number of the form, 1 for now; `cotl`, the version of the tool; `start` and `zone`, the time and the zone at the beginning; `files`, each file of rules, the files that they use, and those of the place and the packs, with the fields that [`cotl run --record`](0018-cotl-run-a-host-for-everyday-scripts.md#a-recording-and-its-replay) has, and in `absolute` its whole name, which `script.path`, `script.dir` and `script.here` give in a play; and with `--state` also `kept`, which has for each file of rules the kept values at the beginning, `values`, and the runs that waited, `waiting`, in a form of the host's own.
 - **The order.** A fact that is read anew while the host works something through, which is an event, the end of a call, an element of a stream or a time that has come, stands before the line of it. One that is read after a call was made stands behind the line of that `call`, and counts in a play as soon as the rules have made it. So the rules read in each place what they read then. Lines of one moment count in this order as well. Two things that come to the rules never have the same moment, but for one: what a call or a stream gives less than 1 ms after the rules asked for it stands directly behind it, with its moment, and a play gives it at once as well.
 - **A fact** is written only where its value is another than the last time. One that the condition for an event or a step of a run read has `"told": false`, and one that a `wait until` or a `held` read when it looked again has not. A look that changed nothing is not written.
 - **All calls** are in it, those that only print among them. `holds` beside `ended` says that the host held something for the run by then, so that a wait of it was not kept. `after` in a line says that the host told the rules of it when they had said only so many things since the line before, as where a print took 1 ms or more, or where a signal came while a run computed.
@@ -753,3 +753,4 @@ In this order, each step with its tests:
 - 2026-12-30: when the host says that a rule may set itself off is told by what each of the five runs came during ([Files that change](#files-that-change)). The text spoke of five runs in a row, and with `mode queue` a run of another event may stand between two of them. The words are mended, and the host does what it did. The maintainer confirmed this revision on 2026-12-30.
 - 2026-12-30: bytes at this host ([The protocol](#the-protocol)). Where a pack says that something is bytes, the lines have a text in base64. The form of the state folder is `cotl state 2`. They come with the kind `bytes` of [RFC 0017](0017-a-language-for-rules-and-steps.md#the-language-values), and with 0.2.0. The maintainer confirmed this revision on 2026-12-30.
 - 2027-01-01: It is said that a name written as a call in `facts` is that call as a whole, and what an `--assume` with arguments does in a play ([Events played by their times](#events-played-by-their-times)). The maintainer confirmed this revision on 2027-01-01.
+- 2027-01-01: The fact `script.here` (see [The place](#the-place)). A file that was taken with `use` could not tell its own folder, so it could not read what lies beside it unless the script that used it handed it the path. The maintainer confirmed this revision on 2027-01-01.

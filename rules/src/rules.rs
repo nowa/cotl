@@ -786,6 +786,14 @@ pub trait RuleFacts {
     /// parameters, where it has some.
     fn fact(&mut self, by: Asker, name: &str, args: &[Value]) -> Fallible<Value>;
 
+    /// The value of a fact that its pack gives with `of_file`, for a use that is written in
+    /// `file`, as [`Facts::fact_of_file`] says. A host that does not give this method is
+    /// asked by [`RuleFacts::fact`], and gives each file the same value.
+    fn fact_of_file(&mut self, by: Asker, file: &str, name: &str) -> Fallible<Value> {
+        let _ = file;
+        self.fact(by, name, &[])
+    }
+
     /// Whether this call outlasts the host (RFC 0017, "A call that outlasts its host").
     /// It is asked before each call, and once more after a start for a call that a run
     /// waits for still. A host says so only where a later one finds out, by the ticket,
@@ -801,6 +809,10 @@ impl<T: Facts + ?Sized> RuleFacts for T {
     fn fact(&mut self, _: Asker, name: &str, args: &[Value]) -> Fallible<Value> {
         Facts::fact(self, name, args)
     }
+
+    fn fact_of_file(&mut self, _: Asker, file: &str, name: &str) -> Fallible<Value> {
+        Facts::fact_of_file(self, file, name)
+    }
 }
 
 /// The facts of the host, with the kept values that are held here.
@@ -814,6 +826,10 @@ struct Desk<'a> {
 impl Facts for Desk<'_> {
     fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
         self.facts.fact(self.by, name, args)
+    }
+
+    fn fact_of_file(&mut self, file: &str, name: &str) -> Fallible<Value> {
+        self.facts.fact_of_file(self.by, file, name)
     }
 
     fn kept(&mut self, file: &str, name: &str) -> Option<Value> {

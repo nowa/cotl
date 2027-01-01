@@ -92,7 +92,8 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   seven: `script.input`, `script.bytes`, `script.lines`, `script.terminal`, `ask.confirm` and
   `ask.text` are not here, as a rule has no standard input and no terminal, nor is
   `script.fail`, as a rule fails with `fail`.
-  `script.path` and `script.dir` are of the file in which the rule stands.
+  `script.path` and `script.dir` are of the file in which the rule stands, and
+  `script.here` is the folder of the file in which it is written.
 - What an event carries comes from outside. Where it becomes an element of a command, write
   `"--"` before it, as the first example does, so that a text which begins with `-` is no
   option of the program. For a program that takes no `--`, let the `when` look at the text

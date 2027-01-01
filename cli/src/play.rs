@@ -21,7 +21,9 @@ use cotl_rules::{
     Asker, Awaited, End, Ended, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup, Source,
     State, WhyNot,
 };
-use cotl_run::{Disk, NotRead as Unread, READ, Told, Zones, shown, use_of as said_use};
+use cotl_run::{
+    Disk, NotRead as Unread, READ, Told, Zones, folder_of_file, shown, use_of as said_use,
+};
 
 mod again;
 mod row;
@@ -57,6 +59,9 @@ struct World<'a> {
     untold: Vec<(String, Value)>,
     /// The whole name of the file of each rule, where the row is a recording.
     names: Vec<String>,
+    /// The whole names that the files had when the recording was made, by those that they
+    /// have now.
+    then: BTreeMap<String, String>,
     now: Time,
     /// Whether the time was read since this was last put back.
     read_the_time: bool,
@@ -117,10 +122,7 @@ impl RuleFacts for World<'_> {
         if let Some(file) = self.names.get(by.rule) {
             match name {
                 "script.path" => return Ok(Value::text(file)),
-                "script.dir" => {
-                    let folder = Path::new(file).parent().unwrap_or(Path::new("/"));
-                    return Ok(Value::text(folder.to_string_lossy()));
-                }
+                "script.dir" => return Ok(Value::text(folder_of_file(file))),
                 _ => {}
             }
         }
@@ -133,6 +135,19 @@ impl RuleFacts for World<'_> {
             }
         }
         Ok(empty)
+    }
+
+    /// The folder of a file is known in each play, by where the file lies, or lay when the
+    /// recording was made.
+    fn fact_of_file(&mut self, by: Asker, file: &str, name: &str) -> Fallible<Value> {
+        if name != "script.here" {
+            return self.fact(by, name, &[]);
+        }
+        if let Some(value) = self.of(name, &[]) {
+            return value.clone();
+        }
+        let file = self.then.get(file).map_or(file, String::as_str);
+        Ok(Value::text(folder_of_file(file)))
     }
 }
 
@@ -1461,6 +1476,7 @@ pub(crate) fn played(
         missed: BTreeSet::new(),
         untold: Vec::new(),
         names: Vec::new(),
+        then: BTreeMap::new(),
         now: row.start.unwrap_or(first_moment()),
         read_the_time: false,
     };
@@ -1595,6 +1611,7 @@ pub(crate) fn played(
             .iter()
             .map(|rule| had.name_then(recording, &rule.file))
             .collect();
+        world.then = had.names_then(recording);
         keeps = recording.kept.is_some();
         kept = had.kept(recording);
         // What the host asked of the zone when it read the files stands before all else.

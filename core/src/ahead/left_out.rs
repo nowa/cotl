@@ -387,7 +387,7 @@ impl<'l> Look<'l, '_, '_> {
             }
             // A field that is `none` is read as one that is not there.
             Node::Read { value, .. } => then(*value, takes),
-            Node::Fact { fact, args } => self.fact_left_out(walk, *fact, args, taken),
+            Node::Fact { fact, args, .. } => self.fact_left_out(walk, *fact, args, taken),
             Node::Pattern {
                 which,
                 text,

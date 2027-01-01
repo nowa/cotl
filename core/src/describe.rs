@@ -555,11 +555,17 @@ fn fact_told(fact: &Fact) -> Vec<String> {
     if fact.of_run {
         lines.push(OF_RUN.to_owned());
     }
+    if fact.of_file {
+        lines.push(OF_FILE.to_owned());
+    }
     if let Some(params) = params {
         members(params, |at| fact.effect.of_parameter(at), &mut lines);
     }
     lines
 }
+
+/// What is told of a fact that is of a file.
+const OF_FILE: &str = "    of the file that the use is written in";
 
 /// What is told of a fact or an action that is of the run.
 const OF_RUN: &str =

@@ -72,6 +72,7 @@ The editor has the terminal of the script, which goes on once the editor has end
 ```text
 script.path       -> text          # path of the script file
 script.dir        -> text          # directory containing the script file
+script.here       -> text          # directory of the file in which this name is written: a file taken with `use` finds what lies beside it
 script.cwd        -> text          # working directory where cotl run started
 script.tool       -> text          # path of the cotl that runs the script
 script.os         -> "linux" | "macos"

@@ -1569,7 +1569,7 @@ impl<'h> Look<'_, 'h, '_> {
                     }
                 }
             }
-            Node::Fact { fact, args } => self.of_fact(*fact, args),
+            Node::Fact { fact, args, .. } => self.of_fact(*fact, args),
             Node::CallFile {
                 form: file,
                 function,

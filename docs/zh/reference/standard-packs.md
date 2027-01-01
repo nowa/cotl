@@ -134,6 +134,7 @@ action main(path: text, key_file: text) {
 | `out.write` | 动作；主参数为 `data`，只接受字节 | 无返回值。把字节原样写到标准输出，不加换行。 |
 | `script.fail` | 动作；主参数为 `message`，另有 `status` | 无返回值：该动作必定触发失败，其能力包元数据声明 `gives: false`。失败错误码固定为 `failed`，附带传入的错误消息（省略时为空字符串），且 `result` 为 `{exit_status}`——取值即 `status`（`1`–`255` 的整数，省略时默认为 `1`）。该失败标记为不可重试（final），因此外层 `retry` 不会重复执行它；若无 `else` 分支接住该失败，脚本即以该状态码退出。传入范围外的 `status` 会触发 `bad_arguments`。 |
 | `script.path`、`script.dir` | 事实 | 当前入口脚本文件的路径，以及它所在的目录路径。[不经文件运行的脚本](run.md#不经文件运行脚本)以启动时的目录为所在目录，它没有路径，`script.path` 以 `not_there` 失败。 |
+| `script.here` | 事实 | 写着这个名称的文件所在的目录，即该文件中 `use` 的相对路径开始的地方。在脚本自身的文件里与 `script.dir` 相同，在用 `use` 引入的文件里是那个文件所在的目录。引入的文件据此读取自己旁边的文件：`file.read(path.join(script.here, "table.txt"))`。 |
 | `script.tool` | 事实 | 运行该脚本的程序（即 `cotl`）的路径，取运行开始时的值。`[script.tool, "run", PATH]` 可用同一个 `cotl` 启动另一个脚本，不受 `PATH` 环境变量影响。 |
 | `script.cwd` | 事实 | 启动脚本时所在的初始工作目录。 |
 | `script.os`、`script.arch` | 事实 | 操作系统名称（`"linux"` 或 `"macos"`）与 CPU 架构（`"x86_64"` 或 `"aarch64"`）。 |

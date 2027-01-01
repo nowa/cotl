@@ -24,6 +24,7 @@ const PACK: &str = r#"{
   "facts": [
     {"name": "door", "type": {"type": "boolean"}},
     {"name": "level", "type": {"type": "integer"}},
+    {"name": "folder", "type": {"type": "string"}, "of_file": true},
     {"name": "knocks", "type": {"type": "string"}, "stream": true, "effect": ["reads"],
      "params": {"type": "object", "properties": {"at": {"type": "string"}}, "required": ["at"]}}
   ],

@@ -1042,6 +1042,60 @@ fn a_fact_is_read_for_a_rule_and_for_a_run_of_it() {
     assert_eq!(facts.0, [(0, Some(1))]);
 }
 
+/// The condition of a rule, its steps and a used file each ask with the file that the use is
+/// written in. A host that does not know of such facts is asked as for any other.
+#[test]
+fn a_fact_of_a_file_is_read_with_its_name() {
+    struct Of(Vec<String>);
+    impl RuleFacts for Of {
+        fn fact(&mut self, _: Asker, _: &str, _: &[Value]) -> cotl_core::Fallible<Value> {
+            panic!("it is asked for with its file");
+        }
+
+        fn fact_of_file(
+            &mut self,
+            by: Asker,
+            file: &str,
+            name: &str,
+        ) -> cotl_core::Fallible<Value> {
+            self.0.push(format!("{} {file} {name}", by.rule));
+            Ok(Value::text(file))
+        }
+    }
+    struct Plain;
+    impl RuleFacts for Plain {
+        fn fact(&mut self, _: Asker, name: &str, _: &[Value]) -> cotl_core::Fallible<Value> {
+            Ok(Value::text(name))
+        }
+    }
+    let rules = "use \"lib.cotl\" as lib\non came when folder != \"\" { note lib.said() }";
+    let starts = || {
+        let mut made = Made::of(rules);
+        let lib = "fn said() = f\"in {folder}\"";
+        made.used.insert("lib.cotl".into(), lib.into());
+        made.starts().unwrap_or_else(|why| panic!("{why}"))
+    };
+    fn notes(w: &mut World, facts: &mut dyn RuleFacts) -> Vec<String> {
+        let now = Now {
+            passed: Duration(0),
+            wall: Time::FIRST,
+        };
+        let came = occurrence("came", "", None);
+        w.rules.event(came, now).expect("an event");
+        let mut notes = Vec::new();
+        while let Some(output) = w.rules.next_output(facts) {
+            if let Output::Call { args, .. } = output {
+                notes.push(args.get_str("text").expect("a text").written());
+            }
+        }
+        notes
+    }
+    let mut asked = Of(Vec::new());
+    assert_eq!(notes(&mut starts(), &mut asked), ["\"in lib.cotl\""]);
+    assert_eq!(asked.0, ["0 house.cotl folder", "0 lib.cotl folder"]);
+    assert_eq!(notes(&mut starts(), &mut Plain), ["\"in folder\""]);
+}
+
 /// Two calls that are done at once stand between the two rules, and the second rule sees
 /// what they did.
 #[test]

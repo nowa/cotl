@@ -178,6 +178,7 @@ cotl_core::Event: fn within(&self) -> Option<f64>
 cotl_core::Event: is Clone, Debug, PartialEq, Send, Sync
 cotl_core::Event: struct
 cotl_core::Facts: fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value>
+cotl_core::Facts: fn fact_of_file(&mut self, file: &str, name: &str) -> Fallible<Value>
 cotl_core::Facts: fn keep(&mut self, file: &str, name: &str, value: Value, size: u64) -> Fallible<()>
 cotl_core::Facts: fn kept(&mut self, file: &str, name: &str) -> Option<Value>
 cotl_core::Facts: fn kept_past(&mut self, file: &str, name: &str) -> Option<u64>

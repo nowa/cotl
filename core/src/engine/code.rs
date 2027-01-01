@@ -26,6 +26,11 @@ pub(crate) const JUMPS: u8 = 16;
 /// Of [`Op::PatReplace`]: `v[c + 1]` says how many matches there must be, and it is emptied
 /// with `v[c]`.
 pub(crate) const EXACTLY: u8 = 32;
+
+/// Of [`Op::Kept`], in the place of the kept value: `v[a]` is the fact `d`, for which the host
+/// is asked with the name of the file `b`. It is no instruction of its own, as each more makes
+/// every loop dearer, and has none of [`Op::Fact`], which would cost each fact more.
+pub(crate) const OF_FILE: u32 = u32::MAX;
 /// Of [`Op::Fits`]: `v[a]` is `v[b]` as the declared record `d` reads it. It is no instruction
 /// of its own, since one more makes each other one dearer.
 pub(crate) const READS: u8 = 64;
@@ -184,7 +189,7 @@ pub(crate) enum Op {
     KeysBegin,
     /// `v[a]` is the fact `d` for the `c` values from `v[a]` on.
     Fact,
-    /// `v[a]` is what the host keeps as the kept value `c` of the file `b`, and →
+    /// See [`OF_FILE`]. `v[a]` is what the host keeps as the kept value `c` of the file `b`, and →
     /// `d`. Where it keeps nothing, the next instruction: the value of the `keep`
     /// follows there.
     Kept,

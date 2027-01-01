@@ -681,7 +681,7 @@ impl<'t, 'a> Walk<'t, 'a> {
                 let file = self.table.first(self.form);
                 self.table.source(Base::Keep(file, *keep))
             }
-            Node::Fact { fact, args } => {
+            Node::Fact { fact, args, .. } => {
                 self.fact(*fact, args, form.spans[at as usize].start, by, now)
             }
             Node::Index { .. } => {

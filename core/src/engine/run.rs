@@ -21,8 +21,8 @@
 use std::mem::take;
 
 use super::code::{
-    ASKS, BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS, Op,
-    Program, READS, Unit,
+    ASKS, BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS,
+    OF_FILE, Op, Program, READS, Unit,
 };
 use super::make::WHATS;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -1416,12 +1416,28 @@ impl Doing<'_> {
         Ok(())
     }
 
+    /// One that the host is asked for with the name of the file. Its units are counted.
+    #[cold]
+    #[inline(never)]
+    fn fact_of_file(&mut self, ins: &Ins) -> Fallible<()> {
+        let name = &*self.program.facts[ins.d as usize];
+        let file = &*self.forms[ins.b as usize].name;
+        let given = self.facts.fact_of_file(file, name)?;
+        given.hand_over();
+        given.count_made(self.work)?;
+        self.v.put(ins.a, given);
+        Ok(())
+    }
+
     /// A kept value that the host is asked for. Where it keeps one, the row goes on
     /// with it past the value of the `keep`; where it keeps none, that value is
     /// computed next.
     #[inline(never)]
     fn kept(&mut self, ins: &Ins, next: usize) -> Fallible<usize> {
         self.work.count_entered(u64::from(ins.units))?;
+        if ins.c == OF_FILE {
+            return self.fact_of_file(ins).map(|()| next);
+        }
         let form = &self.forms[ins.b as usize];
         let name = &form.keeps[ins.c as usize].name;
         Ok(match self.facts.kept(&form.name, name) {

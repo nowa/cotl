@@ -63,7 +63,7 @@ const WIDEST: &str = r#"{
   "place": "serve",
   "level": 3,
   "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
-  "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.tool", "script.os", "script.arch"],
+  "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.here", "script.cwd", "script.tool", "script.os", "script.arch"],
   "keeps": false,
   "parallel": 64,
   "limits": {"text": 67108864, "list": 1000000}
@@ -302,6 +302,28 @@ struct Desk<'l> {
 
 impl RuleFacts for Desk<'_> {
     fn fact(&mut self, by: Asker, name: &str, args: &[Value]) -> Fallible<Value> {
+        // The two are another for each file, and a recording has the name of each.
+        let is_written = !matches!(name, "script.path" | "script.dir");
+        self.reads(by, is_written.then_some((name, args)), |script| {
+            Facts::fact(script, name, args)
+        })
+    }
+
+    /// What is of a file a recording has not either: it has the name of each.
+    fn fact_of_file(&mut self, by: Asker, file: &str, name: &str) -> Fallible<Value> {
+        self.reads(by, None, |script| Facts::fact_of_file(script, file, name))
+    }
+}
+
+impl<'l> Desk<'l> {
+    /// What the condition of a rule or a run reads. A recording has it where `written`
+    /// gives the name and the arguments.
+    fn reads(
+        &mut self,
+        by: Asker,
+        written: Option<(&str, &[Value])>,
+        read: impl Fn(&mut Script<'l>) -> Fallible<Value>,
+    ) -> Fallible<Value> {
         let of = by.run;
         let run = of.and_then(|of| self.runs.iter_mut().find(|run| run.id == of));
         let script = match run {
@@ -313,17 +335,14 @@ impl RuleFacts for Desk<'_> {
             return Err(missed.clone());
         }
         let mut read = || {
-            let gave = Facts::fact(script, name, args);
+            let gave = read(script);
             if let Some(missed) = script.missed.take() {
                 self.missed = Some((by.rule, missed));
             }
             gave
         };
-        match &mut self.book {
-            // The two are another for each file, and a recording has the name of each.
-            Some(book) if !matches!(name, "script.path" | "script.dir") => {
-                book.fact(name, args, read)
-            }
+        match (&mut self.book, written) {
+            (Some(book), Some((name, args))) => book.fact(name, args, read),
             _ => read(),
         }
     }

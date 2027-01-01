@@ -241,7 +241,7 @@ cotl try hooks.cotl:8 --place serve --pack hooks.json --event '{"headers": {"x-h
 
 ```json
 {"place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
- "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.cwd", "script.tool", "script.os", "script.arch"],
+ "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.here", "script.cwd", "script.tool", "script.os", "script.arch"],
  "keeps": false, "units": 10000000, "calls": 10000, "parallel": 64,
  "limits": {"text": 67108864, "list": 1000000}}
 ```
@@ -253,7 +253,7 @@ cotl try hooks.cotl:8 --place serve --pack hooks.json --event '{"headers": {"x-h
 - 事件源提供的能力包与上述内置能力包并列挂载，但仅挂载其中的事件与动作，不挂载事实（fact）。若事件源能力包中的名称与宿主内置能力包重名，则直接报错且不启动。宿主在 0.1.0 之后新增的能力包除外，遇到重名时由事件源的能力包取代，规则与 [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md#由外部程序提供的能力包) 相同。
 - 指定 `--lines NAME` 时，相当于挂载了一个仅含单个同名事件 `NAME` 的事件源能力包：该事件字段不限、不接受订阅参数，也不接收应答。`NAME` 由一个或多个词组成，词与词之间以点号（`.`）分隔；每个词以小写字母开头，只含小写字母、数字和 `_`。
 - 指定 `--state` 时，挂载点的 `keeps` 属性变为 `true`。
-- `script.path` 与 `script.dir` 取当前规则所在文件的路径与目录。
+- `script.path` 与 `script.dir` 取当前规则所在文件的路径与目录，`script.here` 是写着它的文件所在的目录。
 - 遵循 RFC 0017 的规定，在此挂载点中带 `parallel` 修饰的调用仍在该次运行内协作式轮流执行：凡设定了 `units` 或 `calls` 配额的挂载点，都会将各分支的消耗汇总计入同一次运行。
 
 #### 事件源
@@ -551,7 +551,7 @@ on motion mode restart {
 {"at": 3600.5, "over": "host"}
 ```
 
-- **首行**包含：`recording`，格式编号，目前为 1；`cotl`，工具版本；`start` 与 `zone`，开始的时间与时区；`files`，每个规则文件、它们引用的文件以及挂载点与能力包的文件，字段与 [`cotl run --record`](0018-cotl-run-a-host-for-everyday-scripts.md#录制与重放) 相同，另有 `absolute`，即文件的完整路径，播放时 `script.path` 与 `script.dir` 由它得出；使用 `--state` 时还有 `kept`，按规则文件给出开始时的持久化变量（`values`）与等待中的运行（`waiting`，采用宿主自有的格式）。
+- **首行**包含：`recording`，格式编号，目前为 1；`cotl`，工具版本；`start` 与 `zone`，开始的时间与时区；`files`，每个规则文件、它们引用的文件以及挂载点与能力包的文件，字段与 [`cotl run --record`](0018-cotl-run-a-host-for-everyday-scripts.md#录制与重放) 相同，另有 `absolute`，即文件的完整路径，播放时 `script.path`、`script.dir` 与 `script.here` 由它得出；使用 `--state` 时还有 `kept`，按规则文件给出开始时的持久化变量（`values`）与等待中的运行（`waiting`，采用宿主自有的格式）。
 - **次序。** 宿主处理一次输入时，即事件到来、调用结束、流的元素到来或时间到期时，新读到的事实写在该输入的行之前；发起某次调用之后才读到的，写在这一 `call` 行之后，播放时在规则发起这次调用后立即生效。因此，规则在每一处读到的都是当时的值。同一时刻的多行也按这一次序生效。规则收到的两次输入不会在同一时刻，只有一种例外：调用或流在规则发起后 1 ms 之内就有了结果时，结果紧跟在该行之后，时刻相同，播放时也立即给出。
 - **事实**只在读出的值与上次不同时才写。由事件的条件或运行的步骤读到的，带 `"told": false`；由 `wait until` 与 `held` 重新求值时读到的，则不带。没有带来变化的重新求值不写入。
 - **所有调用**都会写入，包括只负责打印的调用。`ended` 旁的 `holds` 表示宿主此时还为这次运行保留着资源，因此它的等待没有保存。`after` 表示宿主告知规则这一输入时，规则在上一行之后只说出了这么多项，例如一次打印用了 1 ms 以上，或者信号在运行计算期间到来。
@@ -753,3 +753,4 @@ source  {"kind": "failed", "call": 2, "code": "not_there", "message": "the clien
 - 2026-12-30：改正宿主何时提示“规则可能在触发自己”的写法（见[文件变化](#文件变化)）。原文写的是“连续五次”，但在 `mode queue` 下，两次运行之间可以夹着由其他事件触发的运行。只改文字，宿主的行为不变。维护者已于 2026-12-30 确认本次修订。
 - 2026-12-30：本宿主的字节（见[交互协议](#交互协议)）。能力包声明为字节的位置，协议行中写成 base64 文本；状态目录的格式升为 `cotl state 2`。它们随 [RFC 0017](0017-a-language-for-rules-and-steps.md#值与数据类型) 的值类型 `bytes` 一起，从 0.2.0 开始提供。维护者已于 2026-12-30 确认本次修订。
 - 2027-01-01：写明 `facts` 中写成调用的名称代表完整的一次调用，以及播放时带实参的 `--assume` 如何适用（见[按时间播放一组事件](#按时间播放一组事件)）。维护者已于 2027-01-01 确认本次修订。
+- 2027-01-01：新增事实 `script.here`（见[挂载点](#挂载点place)）。此前用 `use` 引入的文件无法得知自己所在的目录，也就读不到自己旁边的文件，除非由引入它的脚本传入路径。维护者已于 2027-01-01 确认本次修订。

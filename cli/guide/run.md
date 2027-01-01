@@ -177,6 +177,7 @@ after the `in` of a `for` among steps, and nowhere else.
 ```text
 fact script.path gives a text            # the path of the script's file; not_there without one
 fact script.dir gives a text             # the folder that it lies in
+fact script.here gives a text            # the folder of the file that this is written in
 fact script.cwd gives a text             # the folder that the script was started in
 fact script.os gives "linux" or "macos"
 fact script.arch gives "x86_64" or "aarch64"

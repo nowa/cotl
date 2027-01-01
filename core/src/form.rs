@@ -42,6 +42,8 @@ pub(crate) enum Node {
     /// A fact of the place, with its arguments in the order of its parameters.
     Fact {
         fact: u32,
+        /// Whether the host is asked for it with the name of the file.
+        of_file: bool,
         args: Vec<At>,
     },
     /// A kept value of the file, by its number among them: what the host keeps

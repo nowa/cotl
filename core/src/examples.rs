@@ -694,6 +694,17 @@ impl Facts for Noting<'_> {
         value
     }
 
+    fn fact_of_file(&mut self, file: &str, name: &str) -> Fallible<Value> {
+        let value = self.facts.fact_of_file(file, name);
+        let said = if *file == *self.loaded.main().name {
+            name.to_owned()
+        } else {
+            format!("{name} of {file}")
+        };
+        self.read.note(said, value.as_ref().ok());
+        value
+    }
+
     fn kept(&mut self, file: &str, name: &str) -> Option<Value> {
         let value = self.facts.kept(file, name);
         if *file == *self.loaded.main().name {
