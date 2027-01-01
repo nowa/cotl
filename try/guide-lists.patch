@@ -1,0 +1,1607 @@
+diff --git c/Cargo.lock w/Cargo.lock
+index dae1d7af..9b55d5d1 100644
+--- c/Cargo.lock
++++ w/Cargo.lock
+@@ -4,7 +4,7 @@ version = 4
+ 
+ [[package]]
+ name = "cotl"
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ dependencies = [
+  "cotl-core",
+  "cotl-lsp",
+@@ -17,7 +17,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-bench"
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ dependencies = [
+  "cotl-core",
+  "cotl-lsp",
+@@ -27,7 +27,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-compat"
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ dependencies = [
+  "cotl-core",
+  "cotl-rules",
+@@ -36,7 +36,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-core"
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ dependencies = [
+  "cotl-core",
+  "cotl-made",
+@@ -44,18 +44,18 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-lsp"
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ dependencies = [
+  "cotl-core",
+ ]
+ 
+ [[package]]
+ name = "cotl-made"
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ 
+ [[package]]
+ name = "cotl-rules"
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ dependencies = [
+  "cotl-core",
+  "cotl-std",
+@@ -63,7 +63,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-run"
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ dependencies = [
+  "cotl-core",
+  "cotl-rules",
+@@ -73,14 +73,14 @@ dependencies = [
+ 
+ [[package]]
+ name = "cotl-std"
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ dependencies = [
+  "cotl-core",
+ ]
+ 
+ [[package]]
+ name = "cotl-wasm"
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ dependencies = [
+  "cotl-core",
+  "cotl-lsp",
+diff --git c/Cargo.toml w/Cargo.toml
+index 32c64e86..d042988e 100644
+--- c/Cargo.toml
++++ w/Cargo.toml
+@@ -6,7 +6,7 @@ members = ["core", "std", "rules", "run", "lsp", "cli", "made", "wasm", "bench",
+ exclude = ["editors"]
+ 
+ [workspace.package]
+-version = "0.2.3-alpha.5"
++version = "0.2.3-alpha.10"
+ edition = "2024"
+ # The version with which GitHub builds and tests every commit.
+ rust-version = "1.100"
+@@ -21,11 +21,11 @@ libc = "0.2"
+ # their version or a later one of 0.2, so that a host may have a newer `cotl-core` than they
+ # do (docs/en/releases/compatibility.md). All of these are raised with the version above, and
+ # `cotl run tasks.cotl verify` holds that.
+-cotl-core = { path = "core", version = "=0.2.3-alpha.5" }
+-cotl-lsp = { path = "lsp", version = "=0.2.3-alpha.5" }
+-cotl-rules = { path = "rules", version = "=0.2.3-alpha.5" }
+-cotl-run = { path = "run", version = "=0.2.3-alpha.5" }
+-cotl-std = { path = "std", version = "=0.2.3-alpha.5" }
++cotl-core = { path = "core", version = "=0.2.3-alpha.10" }
++cotl-lsp = { path = "lsp", version = "=0.2.3-alpha.10" }
++cotl-rules = { path = "rules", version = "=0.2.3-alpha.10" }
++cotl-run = { path = "run", version = "=0.2.3-alpha.10" }
++cotl-std = { path = "std", version = "=0.2.3-alpha.10" }
+ 
+ [workspace.lints.rust]
+ unsafe_op_in_unsafe_fn = "deny"
+diff --git c/cli/guide/language.md w/cli/guide/language.md
+index 8de761a3..f1352078 100644
+--- c/cli/guide/language.md
++++ w/cli/guide/language.md
+@@ -589,6 +589,20 @@ example release(json.parse("[1, 2]")) ?? none gives none
+ - A record cannot contain itself, and has no methods. What it says of numbers is their kind:
+   ask for a range with an `if` and `fail`.
+ 
++Data that is a list as a whole goes into a record with a field for it. What is no list then
++fails with `bad_input` too, and a `??` takes it. `[review(r) for r in json.parse(out)]` fails
++with `wrong_kind` there, which no `??` takes:
++
++```cotl
++record review { number: int, state: text }
++record answer { reviews: [review] }
++
++fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
++
++example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
++example reviews_of('{"message": "Not Found"}') ?? none gives none
++```
++
+ Where a value is one of several kinds, declare each, and name them behind a `=`:
+ 
+ ```cotl
+@@ -730,7 +744,8 @@ of this page is there. Whether a place has events and whether it keeps is its ow
+ has neither, so a rule and a `keep` are errors there. At level 2, which `cotl serve` has
+ unless its place says 3, every run ends by its form: there is no `while`, no `for` over a
+ stream, and no function or action that reaches itself, by any chain. A host may also set
+-limits on the work of a run and on the number of its calls.
++limits on the work of a run and on the number of its calls, and other limits than the
++defaults for the size of a text, of a list and of a file.
+ 
+ ## Words of other languages
+ 
+diff --git c/core/src/examples.rs w/core/src/examples.rs
+index 7261a39c..cc2192ee 100644
+--- c/core/src/examples.rs
++++ w/core/src/examples.rs
+@@ -330,22 +330,22 @@ fn no_event_of(rule: &Rule, given: &Record) -> Option<String> {
+ }
+ 
+ /// Whether a rule is set off with what is given: whether its `when` holds, worked
+-/// out as its steps are. A condition that fails does not hold. The failure that is given is
+-/// that of [`Tried::missed`].
++/// out as its steps are. A condition that fails does not hold, and its failure is given in the
++/// place of that. The outer failure is that of [`Tried::missed`].
+ fn set_off(
+     loaded: &Loaded,
+     rule: &Rule,
+     given: &Said<'_>,
+     host: &Host,
+     zone: &dyn Zone,
+-) -> Result<bool, Box<Failure>> {
++) -> Result<Fallible<bool>, Box<Failure>> {
+     let Some(when) = rule.when else {
+-        return Ok(true);
++        return Ok(Ok(true));
+     };
+     let outcome = work_out(loaded, when, given, host, zone);
+     match outcome.missed {
+         Some(missed) => Err(missed),
+-        None => Ok(outcome.ended.is_ok_and(|value| value.holds())),
++        None => Ok(outcome.ended.map(|value| value.holds())),
+     }
+ }
+ 
+@@ -912,6 +912,17 @@ fn failed(failure: &Failure) -> String {
+     format!("`{}`: {}", failure.code.as_str(), failure.message)
+ }
+ 
++/// The same with the step that failed, where there is one: by its line in the file of the
++/// example, and by its file as well in one that this one uses.
++fn failed_in(failure: &Failure, main: &str) -> String {
++    let failed = failed(failure);
++    match &failure.at {
++        Some(at) if *at.file == *main => format!("at line {} with {failed}", at.line),
++        Some(at) => format!("at {}:{} with {failed}", at.file, at.line),
++        None => format!("with {failed}"),
++    }
++}
++
+ /// Computes the examples of a file, and gives a finding for each that does not hold:
+ /// its own, and before them those of the files that it uses.
+ pub(crate) fn compute(loaded: &Loaded, source: &str, host: &Host, zone: &dyn Zone) -> Vec<Finding> {
+@@ -920,6 +931,7 @@ pub(crate) fn compute(loaded: &Loaded, source: &str, host: &Host, zone: &dyn Zon
+     for (span, _, bad) in not_held(loaded, host, zone) {
+         let mut found = Found::error(Code::BadExample, span, bad.message).nearest(bad.nearest);
+         found.hint = bad.hint;
++        found.failure = bad.failure;
+         findings.push(found.place(&lines));
+     }
+     findings
+@@ -946,7 +958,7 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
+         }
+         computed[at] = true;
+         let bad = not_held(&loaded.used(at), host, zone);
+-        let Some((_, first, Bad { message, .. })) = bad.first() else {
++        let Some((_, first, Bad { message, failure, .. })) = bad.first() else {
+             return;
+         };
+         let file = if at == through.form as usize {
+@@ -968,7 +980,9 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
+                 first.line, first.column
+             ),
+         };
+-        findings.push(Found::error(Code::BadExample, through.span, message).place(lines));
++        let mut found = Found::error(Code::BadExample, through.span, message);
++        found.failure.clone_from(failure);
++        findings.push(found.place(lines));
+     };
+     // A file that the file names itself is told of where it is named.
+     for used in &forms[main].uses {
+@@ -995,6 +1009,7 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
+ /// wrong with it.
+ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Position, Bad)> {
+     let units = Some(loaded.units.unwrap_or(UNITS));
++    let main = &*loaded.main().name;
+     let mut findings = Vec::new();
+     let mut near = NEAR_WORK;
+     // What is given, and what is wanted, are computed with nothing given.
+@@ -1051,7 +1066,7 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
+         if example.fails {
+             let mut work = Work::new(units, loaded.limits);
+             let otherwise = Failing::of(&wanted, &mut near).and_then(|wanted| {
+-                wanted.held(gave.value.as_ref().map_err(Box::as_ref), &mut work)
++                wanted.held(gave.value.as_ref().map_err(Box::as_ref), main, &mut work)
+             });
+             if let Err(otherwise) = otherwise {
+                 findings.push((example.span, example.at, otherwise));
+@@ -1074,11 +1089,14 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
+                     Err(failure) => bad(not_compared(&failure)),
+                 }
+             }
+-            Err(failure) => bad(format!(
+-                "the example fails with {}, and was to give {}",
+-                failed(&failure),
+-                written(&wanted)
+-            )),
++            Err(failure) => {
++                let message = format!(
++                    "the example fails {}, and was to give {}",
++                    failed_in(&failure, main),
++                    written(&wanted)
++                );
++                findings.push((example.span, example.at, Bad::from(message).of(&failure)));
++            }
+         }
+     }
+     for example in &loaded.main().action_examples {
+@@ -1169,12 +1187,21 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
+                 continue;
+             }
+         };
+-        let is_set_off = rule.map_or(Ok(true), |rule| set_off(loaded, rule, &said, host, zone));
+-        let not_set_off = matches!(is_set_off, Ok(false));
++        let is_set_off =
++            rule.map_or(Ok(Ok(true)), |rule| set_off(loaded, rule, &said, host, zone));
+         let outcome = match is_set_off {
+-            Ok(true) => work_out(loaded, example.action, &said, host, zone),
++            Ok(Ok(true)) => work_out(loaded, example.action, &said, host, zone),
+             _ => held_back(),
+         };
++        let not_set_off = match &is_set_off {
++            Ok(Ok(true)) | Err(_) => None,
++            Ok(Ok(false)) => Some(Bad::from("the rule is not set off".to_owned())),
++            Ok(Err(failure)) => {
++                let why = failed(failure);
++                let message = format!("the rule is not set off, since its condition fails with {why}");
++                Some(Bad::from(message).of(failure))
++            }
++        };
+         if let Some(missed) = is_set_off.err().or(outcome.missed) {
+             bad(missed.message.clone());
+             continue;
+@@ -1189,49 +1216,56 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
+             match kept.held(&keeps, &mut nothing, zone, &mut work) {
+                 Ok(otherwise) if otherwise.is_empty() => None,
+                 Ok(otherwise) => {
+-                    let mut message = otherwise.join("; ");
+-                    if not_set_off {
+-                        message.insert_str(0, "the rule is not set off: ");
+-                    }
+-                    // Where the example says no failure, one that came is what kept it so.
+-                    if let (false, Err(failure)) = (example.fails, &outcome.ended) {
+-                        message.push_str(&format!("; the run fails with {}", failed(failure)));
+-                    }
+-                    Some(Bad::from(message))
++                    let otherwise = otherwise.join("; ");
++                    Some(match (&not_set_off, &outcome.ended) {
++                        (Some(not), _) => not.and(": ", &otherwise),
++                        // Where the example says no failure, one that came may be why.
++                        (None, Err(failure)) if !example.fails => {
++                            let why = failed_in(failure, main);
++                            Bad::from(format!("{otherwise}; the run failed {why}")).of(failure)
++                        }
++                        _ => Bad::from(otherwise),
++                    })
+                 }
+                 Err(bad) => Some(bad),
+             }
+         });
+-        let mut bad = |message: String| {
+-            findings.push((example.span, example.at, Bad::from(message)));
+-        };
++        let mut tell = |bad: Bad| findings.push((example.span, example.at, bad));
++        let was_to = |not: &Bad, what: String| not.and(", and the example was to ", &what);
+         match (must, outcome.ended) {
+             (Must::Any, _) => {}
+-            // A rule that is not set off has not failed.
+-            (Must::Fail(failure), _) if not_set_off => bad(format!(
+-                "the rule is not set off, and the example was to fail with {failure}"
+-            )),
+-            (Must::Fail(failure), ended) => {
+-                if let Err(otherwise) = failure.held(ended.as_ref().map_err(Box::as_ref), &mut work)
+-                {
+-                    findings.push((example.span, example.at, otherwise));
++            (Must::Fail(failure), ended) => match &not_set_off {
++                // A rule that is not set off has not failed.
++                Some(not) => tell(was_to(not, format!("fail with {failure}"))),
++                None => {
++                    let ended = ended.as_ref().map_err(Box::as_ref);
++                    if let Err(otherwise) = failure.held(ended, main, &mut work) {
++                        tell(otherwise);
++                    }
++                }
++            },
++            (Must::Use(calls, wanted), ended) => {
++                match (held(&outcome.used, &calls, wanted, &mut work), &not_set_off) {
++                    (Ok(None), _) => {}
++                    (Ok(Some(_)), Some(not)) => {
++                        tell(was_to(not, format!("use {}", written(wanted))));
++                    }
++                    // What was used before the run failed is not all that the rule would use.
++                    (Ok(Some(message)), None) => tell(match &ended {
++                        Err(failure) => {
++                            let why = failed_in(failure, main);
++                            Bad::from(format!("{message}: the run failed {why}")).of(failure)
++                        }
++                        Ok(_) => Bad::from(message),
++                    }),
++                    (Err(failure), _) => tell(Bad::from(not_compared(&failure))),
+                 }
+             }
+-            (Must::Use(calls, wanted), _) => match held(&outcome.used, &calls, wanted, &mut work) {
+-                Ok(None) => {}
+-                Ok(Some(_)) if not_set_off => bad(format!(
+-                    "the rule is not set off, and the example was to use {}",
+-                    written(wanted)
+-                )),
+-                Ok(Some(message)) => bad(message),
+-                Err(failure) => bad(not_compared(&failure)),
+-            },
+             (Must::Give(wanted), Ok(gave)) => match as_written(&gave, wanted, false, &mut work) {
+                 Ok(true) => {}
+-                Ok(false) if not_set_off => bad(format!(
+-                    "the rule is not set off, and the example was to give {}",
+-                    written(wanted)
+-                )),
++                Ok(false) if let Some(not) = &not_set_off => {
++                    tell(was_to(not, format!("give {}", written(wanted))));
++                }
+                 Ok(false) => {
+                     let message = format!(
+                         "the example gives {}, and not {}",
+@@ -1239,19 +1273,21 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
+                         written(wanted)
+                     );
+                     let hint = keeping::meant(loaded, &gave, wanted);
+-                    let bad = Bad {
++                    tell(Bad {
+                         hint,
+                         ..Bad::from(message)
+-                    };
+-                    findings.push((example.span, example.at, bad));
++                    });
+                 }
+-                Err(failure) => bad(not_compared(&failure)),
++                Err(failure) => tell(Bad::from(not_compared(&failure))),
+             },
+-            (Must::Give(wanted), Err(failure)) => bad(format!(
+-                "the example fails with {}, and was to give {}",
+-                failed(&failure),
+-                written(wanted)
+-            )),
++            (Must::Give(wanted), Err(failure)) => {
++                let message = format!(
++                    "the example fails {}, and was to give {}",
++                    failed_in(&failure, main),
++                    written(wanted)
++                );
++                tell(Bad::from(message).of(&failure));
++            }
+         }
+         findings.extend(of_kept.map(|bad| (example.span, example.at, bad)));
+     }
+diff --git c/core/src/examples/calls.rs w/core/src/examples/calls.rs
+index a403937c..204f6fa9 100644
+--- c/core/src/examples/calls.rs
++++ w/core/src/examples/calls.rs
+@@ -2,7 +2,8 @@
+ //! each the arguments that must be as written.
+ 
+ use super::{Call, written};
+-use crate::failure::{Fallible, Work};
++use crate::failure::{Failure, Fallible, Work};
++use crate::finding::FailedWith;
+ use crate::host::{Host, Mounted, nearest_within};
+ use crate::ops;
+ use crate::pack::Action;
+@@ -14,6 +15,25 @@ pub(super) struct Bad {
+     pub(super) message: String,
+     pub(super) hint: Option<String>,
+     pub(super) nearest: Vec<String>,
++    /// The failure with which what was tried ended, where the message tells of it.
++    pub(super) failure: Option<Box<FailedWith>>,
++}
++
++impl Bad {
++    /// The same, which tells of a failure.
++    pub(super) fn of(mut self, failure: &Failure) -> Self {
++        self.failure = Some(FailedWith::of(failure));
++        self
++    }
++
++    /// The same with more behind it.
++    pub(super) fn and(&self, between: &str, more: &str) -> Self {
++        Self {
++            message: format!("{}{between}{more}", self.message),
++            failure: self.failure.clone(),
++            ..Self::default()
++        }
++    }
+ }
+ 
+ impl From<String> for Bad {
+diff --git c/core/src/examples/failing.rs w/core/src/examples/failing.rs
+index 3190547d..942730ad 100644
+--- c/core/src/examples/failing.rs
++++ w/core/src/examples/failing.rs
+@@ -4,7 +4,7 @@
+ use std::fmt;
+ 
+ use super::calls::{Bad, as_written};
+-use super::{failed, not_compared, written};
++use super::{failed_in, not_compared, written};
+ use crate::failure::{Failure, FailureCode, Fallible, Work, is_code};
+ use crate::host::nearest_within;
+ use crate::value::{Record, Text, Value};
+@@ -98,8 +98,14 @@ impl<'w> Failing<'w> {
+         Ok(failing)
+     }
+ 
+-    /// Holds how a value or a run ended to the failure, and gives what is otherwise.
+-    pub(super) fn held(&self, ended: Result<&Value, &Failure>, work: &mut Work) -> Result<(), Bad> {
++    /// Holds how a value or a run ended to the failure, and gives what is otherwise. `main` is
++    /// the file of the example.
++    pub(super) fn held(
++        &self,
++        ended: Result<&Value, &Failure>,
++        main: &str,
++        work: &mut Work,
++    ) -> Result<(), Bad> {
+         let failure = match ended {
+             Ok(gave) => {
+                 return Err(Bad::from(format!(
+@@ -128,10 +134,11 @@ impl<'w> Failing<'w> {
+         } else {
+             format!(" {}", written(&Value::Record(more)))
+         };
+-        Err(Bad::from(format!(
+-            "the example fails with {}{more}, and was to fail with {self}",
+-            failed(failure)
+-        )))
++        let otherwise = Bad::from(format!(
++            "the example fails {}{more}, and was to fail with {self}",
++            failed_in(failure, main)
++        ));
++        Err(otherwise.of(failure))
+     }
+ 
+     /// Whether a failure is the one that is said.
+diff --git c/core/src/examples/failing/tests.rs w/core/src/examples/failing/tests.rs
+index 607a8b15..3ee1af23 100644
+--- c/core/src/examples/failing/tests.rs
++++ w/core/src/examples/failing/tests.rs
+@@ -156,9 +156,10 @@ fn a_rule_that_is_not_set_off_has_not_failed() {
+         "on came when event.n > 1 { fail \"many\" }\nexample {event: {n: 1}} fails {code: \"not_there\"}",
+         message,
+     );
++    // Why its condition fails is said, since that is what the author looks for.
+     tells(
+         "on came when [1][event.n] == 1 { say \"x\" }\nexample {event: {n: 7}} fails {code: \"not_there\"}",
+-        message,
++        r#"the rule is not set off, since its condition fails with `not_there`: the list has no element 7, and the example was to fail with {code: "not_there"}"#,
+     );
+ }
+ 
+@@ -272,3 +273,79 @@ fn a_result_that_holds_more_than_can_be_gone_through_is_not_compared() {
+         "{all:?}"
+     );
+ }
++
++/// A run that failed on its way used fewer actions than the example names. Why it failed is
++/// said, since the mistake is often in the data, and neither in the rule nor in the list.
++#[test]
++fn a_run_that_failed_says_so_where_its_calls_are_others() {
++    const RULE: &str = "on came {\n  say \"a\"\n  say json.parse(\"1\")\n  say \"b\"\n}\n";
++    let first = FILE.lines().count() + 1;
++    let (line, example) = (first + 2, first + 5);
++    let all = findings(&format!("{RULE}example {{}} gives [\"say\", \"say\", \"say\"]"));
++    let [finding] = all.as_slice() else {
++        panic!("{all:?}")
++    };
++    assert_eq!(
++        finding.message,
++        format!(
++            r#"the example uses ["say"], and not ["say", "say", "say"]: the run failed at line {line} with `bad_arguments`: `text` of `say` takes a text, and this is an int"#
++        )
++    );
++    let failure = finding.failure.as_ref().expect("the failure");
++    assert_eq!(failure.code.as_str(), "bad_arguments");
++    assert_eq!(failure.at.as_ref().map(|at| at.line as usize), Some(line));
++    assert!(failure.about.is_some());
++    let json = finding.to_json("a.cotl");
++    let has = format!(
++        r#", "failure": {{"code": "bad_arguments", "message": "`text` of `say` takes a text, and this is an int", "by": "language", "about": {}, "file": "a.cotl", "line": {line}}}}}"#,
++        failure.about.as_ref().expect("the parts").to_json()
++    );
++    assert!(json.ends_with(&has), "{json}\n{has}");
++    assert!(json.contains(&format!(r#""line": {example}, "#)), "{json}");
++    // A list that holds says nothing of it, as before.
++    holds(&format!("{RULE}example {{}} gives [\"say\"]"));
++    // The run that ends well has no failure to tell.
++    let all = findings("on came { say \"a\" }\nexample {} gives []");
++    assert_eq!(all[0].message, r#"the example uses ["say"], and not []"#);
++    assert_eq!(all[0].failure, None);
++}
++
++/// A step of another file is named with its file, and an example of a used file that does not
++/// hold carries its failure to where the file is named.
++#[test]
++fn a_failure_in_another_file_says_which() {
++    struct Lib;
++    impl Files for Lib {
++        fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
++            let held = path == "held.cotl";
++            let wrong = "example {n: 1} gives [\"say\", \"say\"]\n";
++            let text = format!(
++                "action loud(n: any) {{\n  say \"a\"\n  say n\n}}\n{}",
++                if held { "" } else { wrong }
++            );
++            Ok(Used {
++                name: path.to_owned(),
++                text,
++            })
++        }
++    }
++    let place = r#"{"place": "p", "level": 3, "packs": ["p"], "units": 20000, "calls": 20}"#;
++    let host = Host::new(
++        Place::from_json(place).unwrap(),
++        vec![Pack::from_json(PACK).unwrap()],
++    )
++    .unwrap();
++    let source = "use \"held.cotl\" as lib\non came { lib.loud 1 }\nexample {} gives [\"say\", \"say\"]\n";
++    let all = check_file("a.cotl", source, &host, &mut Lib);
++    assert_eq!(all.len(), 1, "{all:?}");
++    assert!(
++        all[0].message.contains(": the run failed at held.cotl:3 with `bad_arguments`: "),
++        "{}",
++        all[0].message
++    );
++    let source = "use \"wrong.cotl\" as lib\non came { lib.loud \"x\" }\n";
++    let all = check_file("a.cotl", source, &host, &mut Lib);
++    assert_eq!(all.len(), 1, "{all:?}");
++    let failure = all[0].failure.as_ref().expect("that of the example");
++    assert_eq!(failure.at.as_ref().map(|at| (&*at.file, at.line)), Some(("wrong.cotl", 3)));
++}
+diff --git c/core/src/examples/keeping/tests.rs w/core/src/examples/keeping/tests.rs
+index a026e223..7993716a 100644
+--- c/core/src/examples/keeping/tests.rs
++++ w/core/src/examples/keeping/tests.rs
+@@ -113,7 +113,7 @@ fn each_kept_value_that_is_otherwise_is_told() {
+     // A failure that the example does not say is what kept it so.
+     tells(
+         r#"example {event: {to: "on", n: 7}} keeps {seen: {last: {to: "on", n: 7}}}"#,
+-        r#"`seen` is kept as {}, and was to be {last: {to: "on", n: 7}}; the run fails with `failed`: seven"#,
++        r#"`seen` is kept as {}, and was to be {last: {to: "on", n: 7}}; the run failed at line 10 with `failed`: seven"#,
+     );
+     tells(
+         r#"example {event: {to: "on", n: 7}} fails "seven" keeps {count: 2}"#,
+diff --git c/core/src/finding.rs w/core/src/finding.rs
+index b7ccd120..4a7e4dc6 100644
+--- c/core/src/finding.rs
++++ w/core/src/finding.rs
+@@ -6,9 +6,10 @@
+ 
+ use std::fmt;
+ 
+-use crate::about::About;
++use crate::about::{About, By};
++use crate::failure::{Failure, FailureCode};
+ use crate::json;
+-use crate::span::{Lines, Position, Span};
++use crate::span::{Lines, Origin, Position, Span};
+ use std::fmt::Write as _;
+ 
+ /// How much a finding weighs: a file with an error is not loaded.
+@@ -172,6 +173,7 @@ pub(crate) struct Found {
+     pub(crate) nearest: Vec<String>,
+     pub(crate) fix: Option<String>,
+     pub(crate) about: Option<Box<About>>,
++    pub(crate) failure: Option<Box<FailedWith>>,
+ }
+ 
+ impl Found {
+@@ -185,6 +187,7 @@ impl Found {
+             nearest: Vec::new(),
+             fix: None,
+             about: None,
++            failure: None,
+         }
+     }
+ 
+@@ -198,6 +201,7 @@ impl Found {
+             nearest: Vec::new(),
+             fix: None,
+             about: None,
++            failure: None,
+         }
+     }
+ 
+@@ -241,6 +245,7 @@ impl Found {
+             nearest: self.nearest,
+             fix: self.fix,
+             about: self.about,
++            failure: self.failure,
+         }
+     }
+ }
+@@ -369,6 +374,55 @@ pub struct Finding {
+     /// What it is about, in the parts that the message is made of, where it says
+     /// something: for a host that says it in another language.
+     pub about: Option<Box<About>>,
++    /// The failure with which what was tried ended, where an example does not hold and that
++    /// is why, or may be.
++    pub failure: Option<Box<FailedWith>>,
++}
++
++/// The failure that a [`Finding`] tells of.
++#[derive(Clone, Debug, PartialEq, Eq)]
++#[non_exhaustive]
++pub struct FailedWith {
++    /// Its code.
++    pub code: FailureCode,
++    /// What went wrong, for a person.
++    pub message: String,
++    /// Who gave it.
++    pub by: By,
++    /// The step of the run that failed with it. That of a value has none.
++    pub at: Option<Origin>,
++    /// What it is about, where the language made it and knows.
++    pub about: Option<Box<About>>,
++}
++
++impl FailedWith {
++    pub(crate) fn of(failure: &Failure) -> Box<Self> {
++        Box::new(Self {
++            code: failure.code.clone(),
++            message: failure.message.clone(),
++            by: failure.by,
++            at: failure.at.clone(),
++            about: failure.about.clone(),
++        })
++    }
++
++    /// The object of JSON that says it, with the fields of the line `failure` of `cotl try`.
++    fn write(&self, out: &mut String) {
++        out.push_str("{\"code\": ");
++        json::write_text(out, self.code.as_str());
++        out.push_str(", \"message\": ");
++        json::write_text(out, &self.message);
++        let _ = write!(out, ", \"by\": \"{}\"", self.by);
++        if let Some(about) = &self.about {
++            let _ = write!(out, ", \"about\": {}", about.to_json());
++        }
++        if let Some(at) = &self.at {
++            out.push_str(", \"file\": ");
++            json::write_text(out, &at.file);
++            let _ = write!(out, ", \"line\": {}", at.line);
++        }
++        out.push('}');
++    }
+ }
+ 
+ /// The finding as one line without the name of its file: where it begins, its level,
+@@ -445,6 +499,10 @@ impl Finding {
+         if let Some(about) = &self.about {
+             let _ = write!(out, ", \"about\": {}", about.to_json());
+         }
++        if let Some(failure) = &self.failure {
++            out.push_str(", \"failure\": ");
++            failure.write(&mut out);
++        }
+         if fixed {
+             out.push_str(", \"fixed\": true");
+         }
+diff --git c/core/src/lib.rs w/core/src/lib.rs
+index f926ccfd..c2ace4d9 100644
+--- c/core/src/lib.rs
++++ w/core/src/lib.rs
+@@ -75,7 +75,7 @@ pub use describe::Entry;
+ pub use effects::{Effect, Piece};
+ pub use examples::{Call, Condition, READS, Tried};
+ pub use failure::{Failure, FailureCode, Fallible, StopWord};
+-pub use finding::{Code, Finding, Level};
++pub use finding::{Code, FailedWith, Finding, Level};
+ pub use fits::{Misfit, Taker};
+ pub use functions::KindSet;
+ pub use head::{ActionHead, HeadParam, ParamType};
+@@ -1092,7 +1092,8 @@ impl Loaded {
+     /// the run began to wait, or once it knows what became of the call. The run does
+     /// not ask for that call again. What is wrong is told in a few words: the text has
+     /// no such rule, step or name any more, a call has arguments that its action does
+-    /// not take any more, or what was written is not what this crate writes. A host
++    /// not take any more, the place lets actions stand less deep inside one another than
++    /// the run does, or what was written is not what this crate writes. A host
+     /// then lets the run go, as RFC 0017 says of a run whose file is no longer the
+     /// same. That the text of the file is the same is for the host to see, by a hash
+     /// that it keeps with the run.
+@@ -1146,7 +1147,8 @@ impl Loaded {
+             }
+         };
+         let uses = written.get_str("uses").ok_or("the run has no uses")?;
+-        let again = || reference::steps::Machine::resumed(self.files(), of.0, uses);
++        let deepest = self.limits.depth;
++        let again = || reference::steps::Machine::resumed(self.files(), of.0, uses, deepest);
+         let twin = CHECKS.then(again).transpose()?;
+         let before = run::Before {
+             units: count("units")?,
+diff --git c/core/src/reference/steps/beside.rs w/core/src/reference/steps/beside.rs
+index de35c779..fddddf0a 100644
+--- c/core/src/reference/steps/beside.rs
++++ w/core/src/reference/steps/beside.rs
+@@ -164,6 +164,9 @@ enum Turned {
+     Asks(Needs),
+     /// The use goes on, and waits.
+     Waits,
++    /// The use has failed, and is tried again at once. It is said, and not done where it is
++    /// found: a file may say a million tries, and each would stand in the one before it.
++    Again,
+     /// The use is over.
+     Ended,
+ }
+@@ -326,8 +329,8 @@ impl Beside {
+         if let Some((id, reply)) = answer {
+             match self.uses.iter().position(|one| one.awaits(id)) {
+                 Some(at) => {
+-                    if let Turned::Asks(needs) = self.answered(around, cx, counts, at, (id, reply))
+-                    {
++                    let answer = Some((id, reply));
++                    if let Turned::Asks(needs) = self.turn(around, cx, counts, at, answer) {
+                         return Went::Asks(needs);
+                     }
+                 }
+@@ -342,10 +345,10 @@ impl Beside {
+                     at += 1;
+                     continue;
+                 }
+-                match self.goes(around, cx, counts, at, None) {
++                match self.turn(around, cx, counts, at, None) {
+                     Turned::Asks(needs) => return Went::Asks(needs),
+                     Turned::Waits => at += 1,
+-                    Turned::Ended => {}
++                    Turned::Ended | Turned::Again => {}
+                 }
+             }
+             // The run has reached a limit: the step fails with it, whatever else
+@@ -367,7 +370,7 @@ impl Beside {
+             if room && !self.dry && !self.ending && self.fell.is_none() {
+                 match self.begin(around, cx, counts) {
+                     Turned::Asks(needs) => return Went::Asks(needs),
+-                    Turned::Waits | Turned::Ended => continue,
++                    Turned::Waits | Turned::Ended | Turned::Again => continue,
+                 }
+             }
+             let none_begins = self.dry || self.ending || self.fell.is_some();
+@@ -379,6 +382,26 @@ impl Beside {
+         }
+     }
+ 
++    /// A turn of a use, with the answer that it waited for or without one, and with the tries
++    /// that come of it.
++    fn turn(
++        &mut self,
++        around: &mut Around<'_>,
++        cx: &mut Reference<'_>,
++        counts: &mut Counts,
++        at: usize,
++        answer: Option<(u32, Reply)>,
++    ) -> Turned {
++        let turned = match answer {
++            Some(answer) => self.answered(around, cx, counts, at, answer),
++            None => self.goes(around, cx, counts, at, None),
++        };
++        match turned {
++            Turned::Again => self.tries(around, cx, counts, at),
++            turned => turned,
++        }
++    }
++
+     /// The next element for which the action is used, and its use.
+     fn begin(
+         &mut self,
+@@ -463,13 +486,29 @@ impl Beside {
+         self.tries(around, cx, counts, self.uses.len() - 1)
+     }
+ 
+-    /// One try of a use.
++    /// The tries of a use, until one of them waits, or is the last.
+     fn tries(
+         &mut self,
+         around: &mut Around<'_>,
+         cx: &mut Reference<'_>,
+         counts: &mut Counts,
+         at: usize,
++    ) -> Turned {
++        loop {
++            match self.one_try(around, cx, counts, at) {
++                Turned::Again => {}
++                turned => return turned,
++            }
++        }
++    }
++
++    /// One try of a use.
++    fn one_try(
++        &mut self,
++        around: &mut Around<'_>,
++        cx: &mut Reference<'_>,
++        counts: &mut Counts,
++        at: usize,
+     ) -> Turned {
+         if self.is_spent(counts) {
+             return self.ended(around, cx, counts, at, Err(Fell::Reached));
+@@ -695,7 +734,7 @@ impl Beside {
+             {
+                 one.tries -= 1;
+                 let Some(wait) = around.call.retry.as_ref().and_then(|retry| retry.wait) else {
+-                    return self.tries(around, cx, counts, at);
++                    return Turned::Again;
+                 };
+                 // The time is computed before each try, with the element of this use.
+                 around.slots[around.each.slot as usize] = one.element.clone();
+diff --git c/core/src/reference/steps/written.rs w/core/src/reference/steps/written.rs
+index 3833f350..6e50099c 100644
+--- c/core/src/reference/steps/written.rs
++++ w/core/src/reference/steps/written.rs
+@@ -405,16 +405,27 @@ impl Machine {
+     /// loaded now: `action` is the action of the outermost use, in the file itself.
+     /// They wait as they waited, for what has the number that [`Machine::waiting`]
+     /// says. What is wrong is told in a few words: the text has no such step any
+-    /// more, or what was written is not what this writes.
+-    pub(crate) fn resumed(forms: &[Form], action: u32, written: &Value) -> Result<Self, String> {
++    /// more, what was written is not what this writes, or the run stands deeper than `deepest`,
++    /// the most that the place lets stand inside one another.
++    pub(crate) fn resumed(
++        forms: &[Form],
++        action: u32,
++        written: &Value,
++        deepest: u32,
++    ) -> Result<Self, String> {
+         // All that the run holds now came from the host, which may keep what it gave.
+         written.hand_over();
+         let Value::List(uses) = written else {
+             return Err("the uses of the run are no list".to_owned());
+         };
+-        let deepest = crate::pack::Limits::default().depth as usize;
+-        if uses.is_empty() || uses.len() > deepest {
+-            return Err(format!("the run is inside {} uses", uses.len()));
++        if uses.is_empty() {
++            return Err("the run is inside no use of an action".to_owned());
++        }
++        if uses.len() as u64 > u64::from(deepest) {
++            return Err(format!(
++                "the actions of the run stand {} deep inside one another, and {deepest} deep at most here",
++                uses.len()
++            ));
+         }
+         let mut at = (forms.len().saturating_sub(1) as u32, action);
+         let mut frames = Vec::with_capacity(uses.len());
+diff --git c/core/tests/answers.rs w/core/tests/answers.rs
+index aa7bfc2c..29d8eb9a 100644
+--- c/core/tests/answers.rs
++++ w/core/tests/answers.rs
+@@ -407,3 +407,49 @@ fn a_run_that_was_made_again_at_a_call_is_ended() {
+     let needs = goes(&mut run, Some((id, Reply::Gave(Value::None))));
+     assert!(matches!(needs, Needs::Stopped), "{needs:?}");
+ }
++
++/// The actions of a run that is made again stand as deep inside one another as the place
++/// lets them, and no deeper: the place says it, and not the default.
++#[test]
++fn a_run_is_made_again_as_deep_as_its_place_lets_it_stand() {
++    const DOWN: &str = "action down(n: int) {\n  if n > 1 { down n - 1 } else { wait 1s }\n}\naction main(n: int) { down n }\n";
++    let at_depth = |depth: u32| {
++        let place = format!(
++            r#"{{"place": "desk", "level": 3, "packs": [], "keeps": true, "limits": {{"depth": {depth}}}}}"#
++        );
++        let place = Place::from_json(&place).expect("the place");
++        let host = Host::new(place, Vec::new()).expect("the host");
++        load("steps.cotl", DOWN, &host, &mut NoFiles).expect("the file")
++    };
++    // `main` stands around so many uses of `down`.
++    let waiting = |loaded: &Loaded, inside: i64| {
++        let mut args = Record::default();
++        args.set("n".into(), Value::Int(inside));
++        let mut run = loaded.start("main", args).expect("main");
++        let (line, _) = said(goes(&mut run, None));
++        (line, run)
++    };
++    let high = at_depth(100);
++    for inside in [1, 62, 63, 64, 80, 99] {
++        let (line, run) = waiting(&high, inside);
++        assert_eq!(line, "wait 1000000", "{inside} inside");
++        let written = run.written().expect("it waits");
++        let mut again = high.resume(&written).expect("as deep as it stood");
++        let Some(Waiting::Time { id, .. }) = again.waits() else {
++            panic!("it waits for a time")
++        };
++        let ended = said(goes(&mut again, Some((id, Reply::Go)))).0;
++        assert_eq!(ended, "done none", "{inside} inside");
++        // A place that lets less stand inside one another does not take it up.
++        for depth in [16, 64] {
++            let by_now = at_depth(depth).resume(&written);
++            assert_eq!(by_now.is_ok(), inside < i64::from(depth), "{inside} at {depth}");
++            if let Err(why) = by_now {
++                let why = why.to_string();
++                assert!(why.contains(&format!("{depth} deep at most here")), "{why}");
++            }
++        }
++    }
++    let (line, _) = waiting(&high, 100);
++    assert!(line.contains("more than 100 deep"), "{line}");
++}
+diff --git c/core/tests/blocks.rs w/core/tests/blocks.rs
+index 91875af0..aac961c8 100644
+--- c/core/tests/blocks.rs
++++ w/core/tests/blocks.rs
+@@ -2,6 +2,7 @@
+ //! value of several lines stands in one, what is told of one that is written wrong, and what
+ //! is counted.
+ 
++use std::sync::OnceLock;
+ use std::time::{Duration, Instant};
+ 
+ use cotl_core::{
+@@ -466,6 +467,16 @@ fn the_layout_moves_the_margin_and_nothing_else() {
+     }
+ }
+ 
++/// How long this thread has worked: what else the machine does adds next to nothing to it.
++/// Where the system does not say so, it is the time on the wall.
++fn worked() -> Duration {
++    static BEGAN: OnceLock<Instant> = OnceLock::new();
++    let said = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
++    let said = said.and_then(|said| said.split(' ').next()?.parse().ok());
++    let on_the_wall = || BEGAN.get_or_init(Instant::now).elapsed();
++    said.map_or_else(on_the_wall, Duration::from_nanos)
++}
++
+ /// A text eight times as long takes eight times as long to read, or to refuse. Of one that
+ /// was looked through again for each of its parts it would be 64 times.
+ #[test]
+@@ -478,9 +489,9 @@ fn a_long_block_is_read_once() {
+         }
+     };
+     let read = |source: &str| {
+-        let begun = Instant::now();
++        let begun = worked();
+         let _ = read_text(source);
+-        begun.elapsed()
++        worked().saturating_sub(begun)
+     };
+     let wide = " ".repeat(2_000);
+     // Values at the head of a line whose end is far away.
+@@ -519,7 +530,6 @@ fn a_long_block_is_read_once() {
+     for source in sources {
+         let (short, long) = (source(125_000), source(1_000_000));
+         let least = (0..3).map(|_| read(&short)).min().unwrap_or_default();
+-        // A machine with other work makes a reading longer, and none shorter.
+         let most = least * 20 + Duration::from_millis(50);
+         let is_quick = (0..8).any(|_| read(&long) < most);
+         assert!(
+diff --git c/core/tests/steps.rs w/core/tests/steps.rs
+index 8700c095..78cbbd69 100644
+--- c/core/tests/steps.rs
++++ w/core/tests/steps.rs
+@@ -3102,6 +3102,45 @@ action empty() {
+     assert_ran(&ran, &[], "done []");
+ }
+ 
++/// A use beside others that fails at once is tried again as often as the call says: a try takes
++/// no room that the one before it still has.
++#[test]
++fn a_use_beside_others_has_as_many_tries_as_it_is_given() {
++    let source = r#"
++action _fails(n: int) { fail f"no {n}" }
++action all(each: int) {
++  _fails n retry 20_000 each n in [1, 2] concurrent each else { say failed.message }
++}
++"#;
++    for most in [1, 2] {
++        let most = [("each", Value::Int(most))];
++        let ran = ran_at(source, ", \"parallel\": 8", "all", &most);
++        assert_ran(&ran, &[r#"say text="no 1""#], "done null");
++        // Three units for each of the 20,001 tries.
++        assert_eq!(ran.units, 60_010);
++    }
++    // A use that fails once its host has answered is tried again as well, whether it is that of
++    // an action of a pack or one of the file.
++    let source = r#"
++action _takes(key: text, times: int) {
++  flaky key times=times as got
++  return got
++}
++action of_pack() { flaky f"p{x}" times=x retry 2 each x in [1, 2] concurrent 2 as all
++  return all
++}
++action of_file() { _takes f"f{x}" times=x retry 2 each x in [1, 2] concurrent 2 as all
++  return all
++}
++"#;
++    for (action, key) in [("of_pack", 'p'), ("of_file", 'f')] {
++        let ran = ran_at(source, ", \"parallel\": 8", action, &[]);
++        let tries = [1, 1, 2, 2, 2].map(|x| format!(r#"flaky key="{key}{x}" times={x}"#));
++        let gave = format!(r#"done ["ok:{key}1", "ok:{key}2"]"#);
++        assert_ran(&ran, &tries.each_ref().map(String::as_str), &gave);
++    }
++}
++
+ #[test]
+ fn a_parallel_that_is_no_number_of_uses() {
+     let source = r#"
+diff --git c/docs/en/design/embedding.md w/docs/en/design/embedding.md
+index 74362585..85dcfb7a 100644
+--- c/docs/en/design/embedding.md
++++ w/docs/en/design/embedding.md
+@@ -72,6 +72,8 @@ A state is given before the call and the answer that build on it. So a program t
+ 
+ ### The limits of a place
+ 
++How much a file may take is for your program to say. The sizes of texts, of lists and of files have [defaults](../reference/limits.md), which a place may lower or raise, and the work and the calls of a run are set by the place alone. [Setting the limits](../reference/limits.md#setting-the-limits) has the fields.
++
+ - **Units measure work, and not time.** For a condition that is computed at each key, decide how long it may take, measure on the slowest machine that you support how many units that is, and set `units` by it.
+ - **Take the limits of actions from real data.** Record the events of some time, play them with `cotl try --events`, and leave room for several times the most that one run used.
+ - **Set `calls` by itself.** It limits what is done outside, as how many messages a rule may send. `cotl effects` says already how often most calls are made at most.
+diff --git c/docs/en/guide/language.md w/docs/en/guide/language.md
+index 0cf51108..c03cda0a 100644
+--- c/docs/en/guide/language.md
++++ w/docs/en/guide/language.md
+@@ -281,6 +281,20 @@ example release(json.parse("[1, 2]")) ?? none gives none
+ 
+ A field that is left out has the value after `=`, one that is not declared is dropped, and what does not fit fails with `bad_input`. `cotl check` knows the fields then, so `r.tagname` is an error before anything runs, also where a `??` stands behind it ([Checks before a run](../reference/types.md)). How a declaration is written and read: [Records that a file declares](../reference/records.md). Where such a value is one of several kinds, `record change = added | removed` reads it as the one that its text `kind` names, and `match c { added => c.path; removed => none }` has a part for each: `cotl check` says which one is missing ([One of several records](../reference/records.md#one-of-several-records)).
+ 
++Where the data is a list as a whole, as the answers of many services are, put it into a record with a field for the list, and read that:
++
++```cotl
++record review { number: int, state: text }
++record answer { reviews: [review] }
++
++fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
++
++example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
++example reviews_of('{"message": "Not Found"}') ?? none gives none
++```
++
++A service that fails often gives a record that says why, and no list. Read in this way, data that is no list and an element that does not fit both fail with `bad_input`, which says where, and a `??` behind it takes either. `[review(r) for r in json.parse(out)]` is another matter: where it has no list to go through it fails with `wrong_kind`, which no `??` takes.
++
+ Action and rule examples verify control-flow traces without executing external commands:
+ 
+ ```cotl
+diff --git c/docs/en/guide/testing.md w/docs/en/guide/testing.md
+index 2b6dcb93..7ae0d49b 100644
+--- c/docs/en/guide/testing.md
++++ w/docs/en/guide/testing.md
+@@ -144,7 +144,7 @@ With the same rules each run and each call comes as it did, with its time and wh
+ 
+ ## How near the limits are
+ 
+-Each place limits the [units and the calls](../reference/limits.md) of a run. Short data never comes near a limit, and the data of a real day may, so test with the largest that you expect.
++Each place limits the [units and the calls](../reference/limits.md) of a run, and its host sets how many. Short data never comes near a limit, and the data of a real day may, so test with the largest that you expect.
+ 
+ The place in `place.json` gives a run 100,000 units. The second example of this `build.cotl` is the longest output that is expected. An expression makes it, so it need not be written out:
+ 
+diff --git c/docs/en/reference/cli.md w/docs/en/reference/cli.md
+index b9eec4a6..867714b4 100644
+--- c/docs/en/reference/cli.md
++++ w/docs/en/reference/cli.md
+@@ -378,7 +378,7 @@ Each line is an object with `kind`:
+ | `function` | `describe function` | `name`, `params`, `gives`, `description` |
+ | `action`, `function`, `let` | `describe FILE` | `file`, `line`, that of the name, `name`; `params`, but for a `let`, each with `name`, `optional`, `type`, which a parameter of a function without a type has not, and `default`, the value after its `=` as the file writes it; `gives`, the kinds of value that it may give, as `int or num`, `none` for an action that returns nothing, `pattern` for a `let` that names a pattern and `any` where the text does not say it, and left out where it fails each time; and `description`, the comment lines directly above it; of an action also `schema`, the JSON Schema of its arguments, as for a record |
+ | `record` | `describe FILE` | `file`, `line`, `name`, `description`; `fields`, each with `name`, `type`, `optional`, `default` and `description`; `one_of`, the names of the records behind its `=`, where it has one; and `schema`, its JSON Schema, or `null` where that would pass [its limits](limits.md) |
+-| `finding` | `check` | `file`, `line`, `column`, `end_line`, `end_column`, `level`, which is `error` or `warning`, `code`, `message`, `hint`, `nearest`, up to three names that are there and close to one that was not found, and `fix`, the text to put there, where the fix is mechanical; `about`, [what the error is about](#what-an-error-is-about), where it says something; and `fixed`, which is `true`, where `--fix` put it there |
++| `finding` | `check` | `file`, `line`, `column`, `end_line`, `end_column`, `level`, which is `error` or `warning`, `code`, `message`, `hint`, `nearest`, up to three names that are there and close to one that was not found, and `fix`, the text to put there, where the fix is mechanical; `about`, [what the error is about](#what-an-error-is-about), where it says something; `failure`, for an example that does not hold where the run or the value failed, or the condition of the rule: `code`, `message`, `by`, and `about`, `file` and `line` where it has them, as in the line `failure`; and `fixed`, which is `true`, where `--fix` put it there |
+ | `not_read` | `check` of packs alone | `file`, the pack; `at`, the place of the field in it, as `facts[0].gives`; `field`, its name; and `near`, the name that was probably meant, where there is one |
+ | `not_held` | `check` of packs alone | `file`, the pack; `at`, the place of the word in it, as `actions[0].params.properties.width`; and `word`, the word |
+ | `no_effect` | `check` of packs alone | `file`, the pack, and `name`, an action for which it has no `effect` |
+diff --git c/docs/en/reference/files.md w/docs/en/reference/files.md
+index 09cb89fd..a405d8e9 100644
+--- c/docs/en/reference/files.md
++++ w/docs/en/reference/files.md
+@@ -67,4 +67,4 @@ A host knows the place at which it reads a file. A tool that reads a file and st
+   - The fields of the record are the names of kept values. One that is not written is not compared. One that is written must be equal to what is kept, as a whole, also where it is a record. This is not as with `gives`.
+   - What is compared is what is kept once the deferred steps are done. What a run had set before it failed counts. Where a rule is not set off, it is what the example gives, and for a kept value that the example does not give, that of its `keep`.
+   - It is `bad_example` where what stands after `keeps` is no written record, or an empty one; where a field is no kept value of the file, with `nearest` where one is close; and where the example is one of a value.
+-- An example that does not hold is an error of its file, `bad_example`, which names both values, each with 1,000 bytes at most and `…` for the rest. The two values are compared within the units of an example: values that hold their parts in several places may hold more than can be gone through, and the finding then says that they were not compared. An example with `fails` names the failure that was to come and the one that came, or the value where nothing failed. An example with `keeps` names each kept value that is not as written, with what was to be kept and what was.
++- An example that does not hold is an error of its file, `bad_example`, which names both values, each with 1,000 bytes at most and `…` for the rest. The two values are compared within the units of an example: values that hold their parts in several places may hold more than can be gone through, and the finding then says that they were not compared. An example with `fails` names the failure that was to come and the one that came, or the value where nothing failed. An example with `keeps` names each kept value that is not as written, with what was to be kept and what was. Where a run was to use other actions, or to keep other values, and failed, the error names that failure and the line of its step as well, with the file of the step where that is another one. Of a rule that was not set off since its condition failed, it names the failure of the condition.
+diff --git c/docs/en/reference/limits.md w/docs/en/reference/limits.md
+index 932dcca9..c95c04d4 100644
+--- c/docs/en/reference/limits.md
++++ w/docs/en/reference/limits.md
+@@ -4,24 +4,55 @@ weight: 80
+ description: "How much a file, a value and a run may take at each level."
+ ---
+ 
+-| What | Limit | At the limit |
+-|---|---|---|
+-| A text, and bytes | 1 MiB | The value fails with `limit`. |
+-| A list, and the fields of a record | 100,000 | The value fails with `limit`. |
+-| Values, steps and brackets inside one another | 64 deep | The file is not read: `syntax`. |
+-| The fields of a declared record, with those of the records that it names, or of which it is one, counted wherever they are named; and types inside one another | 1,000; 64 deep | The file is not read: `syntax`. |
+-| The records that the declarations with `=` of a file name, counted wherever they are named: their fields, and the texts that the types of these name | 100,000, together | The declaration that passes it has an error with the code `limit`, and the file is not loaded. |
+-| The records and the written texts that the `match`es of a file go through: for each `match` the records of the declaration by which its value was read, or the texts of the type of its value where one of them has no part, and for each part the texts by which it is told from the others. A text counts one for each 64 bytes, or part of them | 1,000,000, together | The `match` that passes it has an error with the code `limit`, and the file is not loaded. |
+-| The values after `=` in the declared records of a file, as their types read them | 1,000,000 elements and fields, together | The value that passes it has an error with the code `limit`, and the file is not loaded. |
+-| A file | 1 MiB | The file is not read: `syntax`. |
+-| Functions, actions and `let`s of a file inside one another, at every level | 64 deep | The value or the run fails with `limit`. |
+-| The work of one value, and of one run between two waits | The place's `units`, where it sets them | The value or the run fails with `limit`. |
+-| The calls of one run: each use of an action of a pack, also each of a `retry`. A use of an action of the file is no call | The place's `calls`, where it sets them | The run fails with `limit`. |
+-| An example, and a run that is worked out and not done, at a place that sets no `units` or no `calls` | 10,000,000 units; 10,000 calls | It ends there, and the finding or the output says so. |
+-| The deferred steps of one run | They count in the run's `units` and `calls`, as its other steps do. Once the run has reached one of the two, its deferred steps together have a tenth of the place's `units` and a tenth of its `calls` beside those, each rounded up to a whole one; in an example and in a run that is worked out, a tenth of the numbers of the row above | Past that tenth, the deferred steps that are left are not done, and the run ends as failed: with `limit`, unless it had failed before. |
+-| The deferred steps of a run that the host ends | A time that the host states | The deferred steps that are left are not done. |
+-| What a place that keeps holds for one file: its kept values and its runs that wait, counted as they would be written in JSON, with bytes as base64 in quotes | 16 MiB | A `set` of a kept value that would pass it fails with `limit`, and the kept value stays as it was. A run that would pass it by beginning to wait, in `wait`, `wait until`, `held` or `every`, fails with `limit` where it would have waited. A `set` that makes what is kept smaller is never refused. |
+-| The list of what a file may use, as `cotl effects` gives it | 65,536 uses; 64 MiB as it is written | There is no list of the file, and a finding with the code `limit` stands in its place. The file is loaded, checked and run as any other. |
+-| The JSON Schemas of a file, as `cotl describe --json` gives them | 16 MiB as they are written, together; 64 levels, with the line that holds one | The `schema` of the name that would pass it is `null`. Past 16 MiB, so is that of each name behind it. |
++The numbers below are **defaults**. A program that has cotl inside sets most of them for each of its [places](packs.md#places), lower or higher, and the third column names the field. Those with "No" are the same for every host.
+ 
+-A unit is one operation, one use of a function, one step begun, one test of a `while`, one element gone through, or each 64 bytes, or part of 64 bytes, of a text or of bytes that an operation or a function goes through or makes. Bytes are counted in another way in four places: a `bytes.part`, and a `slice` of bytes, count one, however long they are, since a reader takes what is left again and again, and with units for its length the whole would count the square of it; a `split` of bytes with `max` counts the bytes that it goes through, up to its last cut, or all of them where there are fewer cuts; `bytes.list(b)` and `split(b, x"")` count one for each element; and `hash.sha256` and `hash.hmac_sha256` count four for each block of 64 bytes that SHA-256 goes through, those of the `key` among them, and with no content there is one block at least. `find` counts what it goes through: each 64 bytes, or part of 64 bytes, from the place `from` up to the end of what it finds, or up to the end of `x` where it finds nothing, and in a list each element from `from` through the one that it finds, or to the end of the list, with what the comparison of two values counts. What stands before `from` and behind what is found counts nothing, so a file that goes from one place to the next counts the length of the whole about once. Units are counted from the text, and not from how an implementation runs it: the same file, with the same facts and the same results of its actions, counts the same wherever it runs. A list that is given to a parameter of type `words` counts a unit for each element, before the elements are looked at: it counts the same where one of them does not fit. So does the list after `=` where none is given, and so does one with which a host begins an action, beside what that counts as a value that the host hands over. Where a declaration reads a record, that counts a unit for each field that is declared, and where a `[TYPE]` reads a list, one for each element, in both cases before they are looked at. A value of another kind counts none of these. What stands inside counts in the same way when the reading comes to it. A field that is not declared counts nothing. What the reading makes is held to the limits of a record and of a list. A value after `=` in a declaration is held to them as the file is checked, and counts nothing in a run. A fact that is read counts as a function that made what it gives: the texts in it, and the elements and the fields of the lists and the records in it. So does everything else that a host hands a run: the arguments that it begins an action with, what an action gave, the message of a failure and what it carries, and each element of a stream. Each is held to the sizes of values as well. Where a pattern is matched, the units of the text that the match goes through, and one at least, are multiplied by the size of the pattern, which for a pattern with stars is its length. So an empty text counts the size of the pattern once, and so does a match that ends where the text begins. One use of a function counts that once, however many matches it finds. A logarithm, a `math.exp`, a `math.sin`, a `math.cos`, a `math.atan2`, and a `pow` other than of two `int`s with a `power` not below 0 count 100 units each, for their results are worked out to many more places than a `num` has. A `set` that gives a name its own value with something added at the end, `set NAME += VALUE` or `set NAME = NAME + VALUE`, counts what is added, and the rest of the value only where something else still holds it. Something else is another part of the run, or its host. For bytes, a part of more than 64 bytes that shares what it was taken from holds those underlying bytes until it is copied, and adding to such a part counts the rest of it as well. A value that went between a run and its host, in either direction, counts as held by the host, with all that lies in it, until the run changes it: so what a run counts does not turn on whether its host still holds the value. That is so of what a fact, an action or a stream gave and of what each was used with, of what an action began with, of a kept value, and of all that a run holds at a wait where its host may write it down: a run that was made again from what was written counts what one counts that went on. What an action of a file does while a run uses it counts in that run. The work of a run is counted anew after a wait in which time passes: a `wait`, a `wait until` that waited, and the `wait` of a `retry`. One of no time or less begins no new count, and neither does the wait for an element of a stream. A host may set the limits of a text, of a list, of values inside one another and of a file lower for a place, the first two of these also higher, and that of what a place keeps either way, and must say so in the place. The numbers are provisional until they are measured in cotty.
++| What | Default | May a host set it? | At the limit |
++|---|---|---|---|
++| A text, and bytes | 1 MiB | `limits.text` | The value fails with `limit`. |
++| A list, and the fields of a record | 100,000 | `limits.list` | The value fails with `limit`. |
++| Values, steps and brackets inside one another | 64 deep | No | The file is not read: `syntax`. |
++| The fields of a declared record, with those of the records that it names, or of which it is one, counted wherever they are named; and types inside one another | 1,000; 64 deep | No | The file is not read: `syntax`. |
++| The records that the declarations with `=` of a file name, counted wherever they are named: their fields, and the texts that the types of these name | 100,000, together | No | The declaration that passes it has an error with the code `limit`, and the file is not loaded. |
++| The records and the written texts that the `match`es of a file go through: for each `match` the records of the declaration by which its value was read, or the texts of the type of its value where one of them has no part, and for each part the texts by which it is told from the others. A text counts one for each 64 bytes, or part of them | 1,000,000, together | No | The `match` that passes it has an error with the code `limit`, and the file is not loaded. |
++| The values after `=` in the declared records of a file, as their types read them | 1,000,000 elements and fields, together | No | The value that passes it has an error with the code `limit`, and the file is not loaded. |
++| A file | 1 MiB | `limits.file` | The file is not read: `syntax`. |
++| Functions, actions and `let`s of a file inside one another, at every level | 64 deep | `limits.depth` | The value or the run fails with `limit`. |
++| The work of one value, and of one run between two waits | The place's `units`, where it sets them | `units` | The value or the run fails with `limit`. |
++| The calls of one run: each use of an action of a pack, also each of a `retry`. A use of an action of the file is no call | The place's `calls`, where it sets them | `calls` | The run fails with `limit`. |
++| An example, and a run that is worked out and not done, at a place that sets no `units` or no `calls` | 10,000,000 units; 10,000 calls | By setting `units` and `calls` | It ends there, and the finding or the output says so. |
++| The deferred steps of one run | They count in the run's `units` and `calls`, as its other steps do. Once the run has reached one of the two, its deferred steps together have a tenth of the place's `units` and a tenth of its `calls` beside those, each rounded up to a whole one; in an example and in a run that is worked out, a tenth of the numbers of the row above | With `units` and `calls`; the tenth is fixed | Past that tenth, the deferred steps that are left are not done, and the run ends as failed: with `limit`, unless it had failed before. |
++| The deferred steps of a run that the host ends | A time that the host states | Yes, the host states it | The deferred steps that are left are not done. |
++| What a place that keeps holds for one file: its kept values and its runs that wait, counted as they would be written in JSON, with bytes as base64 in quotes | 16 MiB | `limits.kept` | A `set` of a kept value that would pass it fails with `limit`, and the kept value stays as it was. A run that would pass it by beginning to wait, in `wait`, `wait until`, `held` or `every`, fails with `limit` where it would have waited. A `set` that makes what is kept smaller is never refused. |
++| The list of what a file may use, as `cotl effects` gives it | 65,536 uses; 64 MiB as it is written | No | There is no list of the file, and a finding with the code `limit` stands in its place. The file is loaded, checked and run as any other. |
++| The JSON Schemas of a file, as `cotl describe --json` gives them | 16 MiB as they are written, together; 64 levels, with the line that holds one | No | The `schema` of the name that would pass it is `null`. Past 16 MiB, so is that of each name behind it. |
++
++## Setting the limits
++
++A host writes what it sets into the definition of the place. What does not stand there keeps its default:
++
++```json
++{"place": "report", "level": 2, "packs": ["report"], "units": 5000000, "calls": 200,
++ "limits": {"text": 8388608, "list": 500000}}
++```
++
++- **`units` and `calls` have no default.** A place of level 1 sets `units`, and one of level 2 sets both. A place of level 3 may leave out either, and then has no such limit. `parallel`, the most calls that go on beside one another in a run, is 1 where it is left out.
++- **Each place has its own.** A program may read its own files at a place with much room, and those of others at one with little.
++- **A file cannot change them,** and no `else` takes a failure with the code `limit`.
++- **A higher limit is paid for by the host.** `limits.text` and `limits.list` bound how large one text and one list may be, and so how much memory a file can use, and `units` bounds how long a run may compute. So raise them only as far as the data needs.
++- **The checks use the same place.** `cotl check --place FILE` works out the examples with the limits of that file, and `cotl describe place --place FILE` prints those that hold there.
++
++The places of the tool itself:
++
++| | `cotl run` | `cotl serve` |
++|---|---|---|
++| A text, and bytes | 64 MiB | 64 MiB |
++| A list, and the fields of a record | 1,000,000 | 1,000,000 |
++| `units` | No limit | 10,000,000 |
++| `calls` | No limit | 10,000 |
++| `parallel` | 64 | 64 |
++
++The others are the defaults above. `--place FILE` may lower each of them and raise none. `cotl serve` also takes a place that leaves out `units` and `calls`. Who needs more than that builds a host of their own, as [Embedding](../design/embedding.md) shows.
++
++## What a unit is
++
++A unit is one operation, one use of a function, one step begun, one test of a `while`, one element gone through, or each 64 bytes, or part of 64 bytes, of a text or of bytes that an operation or a function goes through or makes. Bytes are counted in another way in four places: a `bytes.part`, and a `slice` of bytes, count one, however long they are, since a reader takes what is left again and again, and with units for its length the whole would count the square of it; a `split` of bytes with `max` counts the bytes that it goes through, up to its last cut, or all of them where there are fewer cuts; `bytes.list(b)` and `split(b, x"")` count one for each element; and `hash.sha256` and `hash.hmac_sha256` count four for each block of 64 bytes that SHA-256 goes through, those of the `key` among them, and with no content there is one block at least. `find` counts what it goes through: each 64 bytes, or part of 64 bytes, from the place `from` up to the end of what it finds, or up to the end of `x` where it finds nothing, and in a list each element from `from` through the one that it finds, or to the end of the list, with what the comparison of two values counts. What stands before `from` and behind what is found counts nothing, so a file that goes from one place to the next counts the length of the whole about once. Units are counted from the text, and not from how an implementation runs it: the same file, with the same facts and the same results of its actions, counts the same wherever it runs. A list that is given to a parameter of type `words` counts a unit for each element, before the elements are looked at: it counts the same where one of them does not fit. So does the list after `=` where none is given, and so does one with which a host begins an action, beside what that counts as a value that the host hands over. Where a declaration reads a record, that counts a unit for each field that is declared, and where a `[TYPE]` reads a list, one for each element, in both cases before they are looked at. A value of another kind counts none of these. What stands inside counts in the same way when the reading comes to it. A field that is not declared counts nothing. What the reading makes is held to the limits of a record and of a list. A value after `=` in a declaration is held to them as the file is checked, and counts nothing in a run. A fact that is read counts as a function that made what it gives: the texts in it, and the elements and the fields of the lists and the records in it. So does everything else that a host hands a run: the arguments that it begins an action with, what an action gave, the message of a failure and what it carries, and each element of a stream. Each is held to the sizes of values as well. Where a pattern is matched, the units of the text that the match goes through, and one at least, are multiplied by the size of the pattern, which for a pattern with stars is its length. So an empty text counts the size of the pattern once, and so does a match that ends where the text begins. One use of a function counts that once, however many matches it finds. A logarithm, a `math.exp`, a `math.sin`, a `math.cos`, a `math.atan2`, and a `pow` other than of two `int`s with a `power` not below 0 count 100 units each, for their results are worked out to many more places than a `num` has. A `set` that gives a name its own value with something added at the end, `set NAME += VALUE` or `set NAME = NAME + VALUE`, counts what is added, and the rest of the value only where something else still holds it. Something else is another part of the run, or its host. For bytes, a part of more than 64 bytes that shares what it was taken from holds those underlying bytes until it is copied, and adding to such a part counts the rest of it as well. A value that went between a run and its host, in either direction, counts as held by the host, with all that lies in it, until the run changes it: so what a run counts does not turn on whether its host still holds the value. That is so of what a fact, an action or a stream gave and of what each was used with, of what an action began with, of a kept value, and of all that a run holds at a wait where its host may write it down: a run that was made again from what was written counts what one counts that went on. What an action of a file does while a run uses it counts in that run. The work of a run is counted anew after a wait in which time passes: a `wait`, a `wait until` that waited, and the `wait` of a `retry`. One of no time or less begins no new count, and neither does the wait for an element of a stream.
+diff --git c/docs/en/reference/packs.md w/docs/en/reference/packs.md
+index 141d5b1d..9dd8d6a7 100644
+--- c/docs/en/reference/packs.md
++++ w/docs/en/reference/packs.md
+@@ -108,7 +108,7 @@ A place is a JSON object:
+ | `keeps` | Whether the place takes `keep`, and keeps the runs that wait for when the host starts again. |
+ | `units`, `calls` | The limits of work of [The language: limits](limits.md). A place of level 3 may leave either out, and then has no such limit. |
+ | `parallel` | The most uses of calls for each element that go on at a time in a run, with `concurrent` and with `parallel` together. Without it, 1: the uses follow one another. |
+-| `limits` | The limits of a text, a file, a list and of values inside one another, where the place sets them otherwise: an object with any of `text` and `file`, in bytes, `list` and `depth`. It may also have `kept`, in bytes, for what a place that keeps holds for one file. |
++| `limits` | The limits of a text, of a file, of a list, and of functions, actions and `let`s inside one another, where the place sets them [otherwise than the defaults](limits.md#setting-the-limits), lower or higher: an object with any of `text` and `file`, in bytes, `list` and `depth`. It may also have `kept`, in bytes, for what a place that keeps holds for one file. |
+ 
+ - **Level 1** takes a value. Of a file it takes `let`, `fn`, `example`, and the rules that have `=>` and no modifier. Anything else is an error when the file is read, `not_here`.
+ - **Level 2** takes steps as well: everything but what is of level 3.
+diff --git c/docs/en/releases/_index.md w/docs/en/releases/_index.md
+index 848c8446..c4ee46b0 100644
+--- c/docs/en/releases/_index.md
++++ w/docs/en/releases/_index.md
+@@ -7,6 +7,46 @@ description: "What changed in cotl, version by version."
+ 
+ Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
+ 
++## 0.2.3-alpha.10
++
++1 January 2027.
++
++### Changed
++
++- **The guide says how to read data that is a list as a whole** ([cotl on one page](../guide/language.md)): inside a record with a field for the list, so that an answer that is no list fails with `bad_input`, which `??` takes.
++
++## 0.2.3-alpha.9
++
++1 January 2027.
++
++### Changed
++
++- **An example that does not hold says why the run failed** ([Files](../reference/files.md#examples)). It only said that the run used other actions than the example names. Now the failure stands behind that, with its line, and with its file where that is another one. So does the failure of a rule's condition, which was not told either. In `cotl check --json`, and in `Finding` for a program that has cotl inside, it has a field of its own, `failure`.
++
++## 0.2.3-alpha.8
++
++1 January 2027.
++
++### Mended
++
++- **A run that waits is taken up again as deep as its place lets it stand.** Where a place had raised `limits.depth`, a run that waited with its actions more than 64 deep inside one another was written down, and was lost at the next start of the host. Where a place had lowered it, a run that stood deeper was taken up all the same.
++
++## 0.2.3-alpha.7
++
++1 January 2027.
++
++### Changed
++
++- **The page on limits says which of them a host may set.** The sizes of a text, of a list and of a file, how deep functions stand inside one another, and what a place keeps are defaults, which a place may lower or raise ([Limits](../reference/limits.md)). The page also has the numbers of `cotl run` and `cotl serve`. Nothing changes in what a host takes: the text had said of two of them that they could only be lowered.
++
++## 0.2.3-alpha.6
++
++1 January 2027.
++
++### Mended
++
++- **A call with `concurrent` or `parallel` tries again as often as its `retry` says.** Where each try failed at once, every one took room on the stack beside the one before it, and ten thousand of them ended the program of the host. A file could do that to any host since 0.1.0.
++
+ ## 0.2.3-alpha.5
+ 
+ 1 January 2027.
+diff --git c/docs/en/rfcs/0017-a-language-for-rules-and-steps.md w/docs/en/rfcs/0017-a-language-for-rules-and-steps.md
+index 46f73572..bc5dff34 100644
+--- c/docs/en/rfcs/0017-a-language-for-rules-and-steps.md
++++ w/docs/en/rfcs/0017-a-language-for-rules-and-steps.md
+@@ -849,7 +849,7 @@ A host knows the place at which it reads a file. A tool that reads a file and st
+   - The fields of the record are the names of kept values. One that is not written is not compared. One that is written must be equal to what is kept, as a whole, also where it is a record. This is not as with `gives`.
+   - What is compared is what is kept once the deferred steps are done. What a run had set before it failed counts. Where a rule is not set off, it is what the example gives, and for a kept value that the example does not give, that of its `keep`.
+   - It is `bad_example` where what stands after `keeps` is no written record, or an empty one; where a field is no kept value of the file, with `nearest` where one is close; and where the example is one of a value.
+-- An example that does not hold is an error of its file, `bad_example`, which names both values, each with 1,000 bytes at most and `…` for the rest. The two values are compared within the units of an example: values that hold their parts in several places may hold more than can be gone through, and the finding then says that they were not compared. An example with `fails` names the failure that was to come and the one that came, or the value where nothing failed. An example with `keeps` names each kept value that is not as written, with what was to be kept and what was.
++- An example that does not hold is an error of its file, `bad_example`, which names both values, each with 1,000 bytes at most and `…` for the rest. The two values are compared within the units of an example: values that hold their parts in several places may hold more than can be gone through, and the finding then says that they were not compared. An example with `fails` names the failure that was to come and the one that came, or the value where nothing failed. An example with `keeps` names each kept value that is not as written, with what was to be kept and what was. Where a run was to use other actions, or to keep other values, and failed, the error names that failure and the line of its step as well, with the file of the step where that is another one. Of a rule that was not set off since its condition failed, it names the failure of the condition.
+ 
+ #### The language: limits
+ 
+@@ -873,7 +873,7 @@ A host knows the place at which it reads a file. A tool that reads a file and st
+ | The list of what a file may use, as `cotl effects` gives it | 65,536 uses; 64 MiB as it is written | There is no list of the file, and a finding with the code `limit` stands in its place. The file is loaded, checked and run as any other. |
+ | The JSON Schemas of a file, as `cotl describe --json` gives them | 16 MiB as they are written, together; 64 levels, with the line that holds one | The `schema` of the name that would pass it is `null`. Past 16 MiB, so is that of each name behind it. |
+ 
+-A unit is one operation, one use of a function, one step begun, one test of a `while`, one element gone through, or each 64 bytes, or part of 64 bytes, of a text or of bytes that an operation or a function goes through or makes. Bytes are counted in another way in four places: a `bytes.part`, and a `slice` of bytes, count one, however long they are, since a reader takes what is left again and again, and with units for its length the whole would count the square of it; a `split` of bytes with `max` counts the bytes that it goes through, up to its last cut, or all of them where there are fewer cuts; `bytes.list(b)` and `split(b, x"")` count one for each element; and `hash.sha256` and `hash.hmac_sha256` count four for each block of 64 bytes that SHA-256 goes through, those of the `key` among them, and with no content there is one block at least. `find` counts what it goes through: each 64 bytes, or part of 64 bytes, from the place `from` up to the end of what it finds, or up to the end of `x` where it finds nothing, and in a list each element from `from` through the one that it finds, or to the end of the list, with what the comparison of two values counts. What stands before `from` and behind what is found counts nothing, so a file that goes from one place to the next counts the length of the whole about once. Units are counted from the text, and not from how an implementation runs it: the same file, with the same facts and the same results of its actions, counts the same wherever it runs. A list that is given to a parameter of type `words` counts a unit for each element, before the elements are looked at: it counts the same where one of them does not fit. So does the list after `=` where none is given, and so does one with which a host begins an action, beside what that counts as a value that the host hands over. Where a declaration reads a record, that counts a unit for each field that is declared, and where a `[TYPE]` reads a list, one for each element, in both cases before they are looked at. A value of another kind counts none of these. What stands inside counts in the same way when the reading comes to it. A field that is not declared counts nothing. What the reading makes is held to the limits of a record and of a list. A value after `=` in a declaration is held to them as the file is checked, and counts nothing in a run. A fact that is read counts as a function that made what it gives: the texts in it, and the elements and the fields of the lists and the records in it. So does everything else that a host hands a run: the arguments that it begins an action with, what an action gave, the message of a failure and what it carries, and each element of a stream. Each is held to the sizes of values as well. Where a pattern is matched, the units of the text that the match goes through, and one at least, are multiplied by the size of the pattern, which for a pattern with stars is its length. So an empty text counts the size of the pattern once, and so does a match that ends where the text begins. One use of a function counts that once, however many matches it finds. A logarithm, a `math.exp`, a `math.sin`, a `math.cos`, a `math.atan2`, and a `pow` other than of two `int`s with a `power` not below 0 count 100 units each, for their results are worked out to many more places than a `num` has. A `set` that gives a name its own value with something added at the end, `set NAME += VALUE` or `set NAME = NAME + VALUE`, counts what is added, and the rest of the value only where something else still holds it. Something else is another part of the run, or its host. For bytes, a part of more than 64 bytes that shares what it was taken from holds those underlying bytes until it is copied, and adding to such a part counts the rest of it as well. A value that went between a run and its host, in either direction, counts as held by the host, with all that lies in it, until the run changes it: so what a run counts does not turn on whether its host still holds the value. That is so of what a fact, an action or a stream gave and of what each was used with, of what an action began with, of a kept value, and of all that a run holds at a wait where its host may write it down: a run that was made again from what was written counts what one counts that went on. What an action of a file does while a run uses it counts in that run. The work of a run is counted anew after a wait in which time passes: a `wait`, a `wait until` that waited, and the `wait` of a `retry`. One of no time or less begins no new count, and neither does the wait for an element of a stream. A host may set the limits of a text, of a list, of values inside one another and of a file lower for a place, the first two of these also higher, and that of what a place keeps either way, and must say so in the place. The numbers are provisional until they are measured in cotty.
++A unit is one operation, one use of a function, one step begun, one test of a `while`, one element gone through, or each 64 bytes, or part of 64 bytes, of a text or of bytes that an operation or a function goes through or makes. Bytes are counted in another way in four places: a `bytes.part`, and a `slice` of bytes, count one, however long they are, since a reader takes what is left again and again, and with units for its length the whole would count the square of it; a `split` of bytes with `max` counts the bytes that it goes through, up to its last cut, or all of them where there are fewer cuts; `bytes.list(b)` and `split(b, x"")` count one for each element; and `hash.sha256` and `hash.hmac_sha256` count four for each block of 64 bytes that SHA-256 goes through, those of the `key` among them, and with no content there is one block at least. `find` counts what it goes through: each 64 bytes, or part of 64 bytes, from the place `from` up to the end of what it finds, or up to the end of `x` where it finds nothing, and in a list each element from `from` through the one that it finds, or to the end of the list, with what the comparison of two values counts. What stands before `from` and behind what is found counts nothing, so a file that goes from one place to the next counts the length of the whole about once. Units are counted from the text, and not from how an implementation runs it: the same file, with the same facts and the same results of its actions, counts the same wherever it runs. A list that is given to a parameter of type `words` counts a unit for each element, before the elements are looked at: it counts the same where one of them does not fit. So does the list after `=` where none is given, and so does one with which a host begins an action, beside what that counts as a value that the host hands over. Where a declaration reads a record, that counts a unit for each field that is declared, and where a `[TYPE]` reads a list, one for each element, in both cases before they are looked at. A value of another kind counts none of these. What stands inside counts in the same way when the reading comes to it. A field that is not declared counts nothing. What the reading makes is held to the limits of a record and of a list. A value after `=` in a declaration is held to them as the file is checked, and counts nothing in a run. A fact that is read counts as a function that made what it gives: the texts in it, and the elements and the fields of the lists and the records in it. So does everything else that a host hands a run: the arguments that it begins an action with, what an action gave, the message of a failure and what it carries, and each element of a stream. Each is held to the sizes of values as well. Where a pattern is matched, the units of the text that the match goes through, and one at least, are multiplied by the size of the pattern, which for a pattern with stars is its length. So an empty text counts the size of the pattern once, and so does a match that ends where the text begins. One use of a function counts that once, however many matches it finds. A logarithm, a `math.exp`, a `math.sin`, a `math.cos`, a `math.atan2`, and a `pow` other than of two `int`s with a `power` not below 0 count 100 units each, for their results are worked out to many more places than a `num` has. A `set` that gives a name its own value with something added at the end, `set NAME += VALUE` or `set NAME = NAME + VALUE`, counts what is added, and the rest of the value only where something else still holds it. Something else is another part of the run, or its host. For bytes, a part of more than 64 bytes that shares what it was taken from holds those underlying bytes until it is copied, and adding to such a part counts the rest of it as well. A value that went between a run and its host, in either direction, counts as held by the host, with all that lies in it, until the run changes it: so what a run counts does not turn on whether its host still holds the value. That is so of what a fact, an action or a stream gave and of what each was used with, of what an action began with, of a kept value, and of all that a run holds at a wait where its host may write it down: a run that was made again from what was written counts what one counts that went on. What an action of a file does while a run uses it counts in that run. The work of a run is counted anew after a wait in which time passes: a `wait`, a `wait until` that waited, and the `wait` of a `retry`. One of no time or less begins no new count, and neither does the wait for an element of a stream. The limits of a text, of a list, of a file, of functions, actions and `let`s inside one another, and of what a place keeps are defaults: a host may set each of them lower or higher for a place, and must say so in the place. `units`, `calls` and `parallel` are set by the place as well. The other limits of the table are the same at every host. The numbers are provisional until they are measured in cotty.
+ 
+ #### Packs
+ 
+@@ -967,7 +967,7 @@ A place is a JSON object:
+ | `keeps` | Whether the place takes `keep`, and keeps the runs that wait for when the host starts again. |
+ | `units`, `calls` | The limits of work of [The language: limits](#the-language-limits). A place of level 3 may leave either out, and then has no such limit. |
+ | `parallel` | The most uses of calls for each element that go on at a time in a run, with `concurrent` and with `parallel` together. Without it, 1: the uses follow one another. |
+-| `limits` | The limits of a text, a file, a list and of values inside one another, where the place sets them otherwise: an object with any of `text` and `file`, in bytes, `list` and `depth`. It may also have `kept`, in bytes, for what a place that keeps holds for one file. |
++| `limits` | The limits of a text, of a file, of a list, and of functions, actions and `let`s inside one another, where the place sets them otherwise than the defaults, lower or higher: an object with any of `text` and `file`, in bytes, `list` and `depth`. It may also have `kept`, in bytes, for what a place that keeps holds for one file. |
+ 
+ - **Level 1** takes a value. Of a file it takes `let`, `fn`, `example`, and the rules that have `=>` and no modifier. Anything else is an error when the file is read, `not_here`.
+ - **Level 2** takes steps as well: everything but what is of level 3.
+@@ -2016,3 +2016,5 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
+ - 2027-01-01: Text blocks, `"""`, `'''`, `f"""` and `f'''`, and `f'…'` on one line (see [The language: its text](#the-language-its-text)). To write an SVG, an XML or a configuration file, a program had to put each line into a list and `join` them, or to have the indentation of its code in the text; and in a text with values each double quote needed a backslash. The maintainer confirmed this revision on 2027-01-01.
+ - 2027-01-01: A fact of a pack may have `of_file` (see [Packs](#packs)), which `script.here` of RFC 0018 uses. The maintainer confirmed this revision on 2027-01-01.
+ - 2027-01-01: The function `re.places` gives the places of the matches (see [The language: functions](#the-language-functions)). Where the same text matched more than once, nothing said where each match was. The results of `re.all` get no new field: examples that hold today would no longer hold. The maintainer confirmed this revision on 2027-01-01.
++- 2027-01-01: A place may set each of its `limits` lower or higher (see [The language: limits](#the-language-limits)). The text let a host raise those of a text, of a list and of what is kept, and lower those of a file and of `depth` only, while the implementation has taken either way for all five since the first version, and no reason was given for the difference. It also called `depth` the nesting of values, which is fixed: it is that of functions, actions and `let`s. The maintainer confirmed this revision on 2027-01-01.
++- 2027-01-01: An example that does not hold names the failure of the run, or of the condition, where there was one (see [The language: examples](#the-language-examples)). It only said that other actions were used, and the author looked for the mistake in the rule.
+diff --git c/docs/zh/design/embedding.md w/docs/zh/design/embedding.md
+index 36b99a5a..898a7416 100644
+--- c/docs/zh/design/embedding.md
++++ w/docs/zh/design/embedding.md
+@@ -72,6 +72,8 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
+ 
+ ### 为挂载点设定限额
+ 
++一份文件最多能用多少资源，由你的程序决定。文本、列表和文件的大小有[默认上限](../reference/limits.md)，挂载点可以调低，也可以调高；一次运行的步数与调用次数则完全由挂载点设定。各个字段见[调整上限](../reference/limits.md#调整上限)。
++
+ - **步数衡量工作量，不是时间。** 每次按键都要求值的条件，先定下可以接受的时间，在你支持的最慢的机器上量出它相当于多少步，再据此设 `units`。
+ - **动作的限额从真实数据来。** 录下一段时间的事件，用 `cotl try --events` 播放，在单次运行最多的用量之上留出几倍余量。
+ - **`calls` 单独设。** 它限制的是对外的影响，例如一条规则最多发出多少条消息；`cotl effects` 已经写明大多数调用最多执行几次。
+diff --git c/docs/zh/guide/language.md w/docs/zh/guide/language.md
+index ff4b11fe..286815c6 100644
+--- c/docs/zh/guide/language.md
++++ w/docs/zh/guide/language.md
+@@ -281,6 +281,20 @@ example release(json.parse("[1, 2]")) ?? none gives none
+ 
+ 调用方省略的字段取 `=` 之后的值，没有声明的字段会被去掉，不符合声明的数据以 `bad_input` 失败。此后 `cotl check` 知道有哪些字段，写成 `r.tagname` 在运行之前就会报错，后面跟着 `??` 也一样（见[运行前的类型检查](../reference/types.md)）。声明的写法与读取规则见[用 record 声明记录的字段](../reference/records.md)。数据是几种情形之一时，`record change = added | removed` 会按 `kind` 的文本选用对应的声明来读取，`match c { added => c.path; removed => none }` 为每一种各写一支，漏写时 `cotl check` 会指出（见[几种记录之一与 match](../reference/records.md#几种记录之一与-match)）。
+ 
++数据的最外层是列表时（许多服务的应答是这样），把它放进一个有列表字段的记录，再按声明读取：
++
++```cotl
++record review { number: int, state: text }
++record answer { reviews: [review] }
++
++fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
++
++example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
++example reviews_of('{"message": "Not Found"}') ?? none gives none
++```
++
++服务出错时，往往用一个记录说明原因，而不是返回列表。这样读取时，无论整个数据不是列表，还是其中某一项不符合声明，都以 `bad_input` 失败并指出位置，后面的 `??` 接得住。`[review(r) for r in json.parse(out)]` 则不同：要遍历的不是列表时以 `wrong_kind` 失败，`??` 不处理这种失败。
++
+ 紧跟在动作或规则之后的 `example` 在读取文件时即自动校验控制流轨迹，不启动任何真实外部命令：
+ 
+ ```cotl
+diff --git c/docs/zh/guide/testing.md w/docs/zh/guide/testing.md
+index ceb37223..ac508070 100644
+--- c/docs/zh/guide/testing.md
++++ w/docs/zh/guide/testing.md
+@@ -144,7 +144,7 @@ cotl try --events night.jsonl hall.cotl
+ 
+ ## 离限额还有多远
+ 
+-每个挂载点都限制一次运行的[步数与调用次数](../reference/limits.md)。短数据试不出问题，真实数据变长后才会超限，所以要用预期中最大的数据来测。
++每个挂载点都限制一次运行的[步数与调用次数](../reference/limits.md)，具体数值由宿主设定。短数据试不出问题，真实数据变长后才会超限，所以要用预期中最大的数据来测。
+ 
+ `place.json` 中的挂载点把一次运行限制在 100,000 步。下面是 `build.cotl`，第二个示例是预期中最长的输出，用表达式生成，不必写出全文：
+ 
+diff --git c/docs/zh/reference/cli.md w/docs/zh/reference/cli.md
+index 0d85132a..d41a8dd8 100644
+--- c/docs/zh/reference/cli.md
++++ w/docs/zh/reference/cli.md
+@@ -378,7 +378,7 @@ used 160 of 10,000,000 units, 2 of 10,000 calls
+ | `function` | `describe function` | `name`、`params`、`gives`、`description` |
+ | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行）；动作另有 `schema`，即其参数的 JSON Schema，上限同 `record` |
+ | `record` | `describe FILE` | `file`、`line`、`name`、`description`；`fields`，每个字段含 `name`、`type`、`optional`、`default` 与 `description`；带 `=` 的声明另有 `one_of`，即 `=` 之后写出的各个名称；`schema`，对应的 JSON Schema，超出[上限](limits.md)时为 `null` |
+-| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
++| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略）、`failure`（例子不成立，且运行、求值或规则的条件以失败告终时的那个失败：`code`、`message`、`by`，有内容时另有 `about`、`file` 与 `line`，与 `failure` 行相同），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
+ | `not_read` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（字段所在位置，如 `facts[0].gives`）；`field`（字段名）；有相近的字段名时另有 `near` |
+ | `not_held` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（关键字所在位置，如 `actions[0].params.properties.width`）；`word`（关键字） |
+ | `no_effect` | 只检查能力包的 `check` | `file`（能力包文件）；`name`（没有声明 `effect` 的动作） |
+diff --git c/docs/zh/reference/files.md w/docs/zh/reference/files.md
+index 573e786a..253aef7d 100644
+--- c/docs/zh/reference/files.md
++++ w/docs/zh/reference/files.md
+@@ -67,4 +67,4 @@ use "report.cotl" as report only ["file.read", "out.*"]
+   - 记录以保留值的名称为字段。没有写出的保留值不比较；写出的必须与运行后的值完全相等，其中的记录也不例外，这一点与 `gives` 不同。
+   - 比较的是延迟步骤完成之后的值。运行以失败告终时，此前已经设置的值仍然算数。规则没有触发时，就是例子给定的值；例子没有给定的，是其 `keep` 的初始值。
+   - 以下情形报 `bad_example`：`keeps` 之后不是直接写出的记录，或者是空记录；字段不是本文件的保留值，拼写相近时给出 `nearest`；以及在纯值的例子中使用 `keeps`。
+-- **断言失败报告：** 示例未通过时作为所属文件的静态加载错误报 `bad_example`，同时列出期望值与实际值（各自最多截取前 1,000 字节，超出部分省略为 `…`）。两值相等性比较同样受单条示例的步数配额约束：若遇到内部存在大量共享引用的超深复合值导致在配额内无法遍历比完，诊断消息会明确指出因超出配额未能完成比对。用 `fails` 的例子同时列出期望的失败与实际的失败；没有失败时，列出实际得到的值。用 `keeps` 的例子逐个列出不相等的保留值，以及期望值与实际值。
++- **断言失败报告：** 示例未通过时作为所属文件的静态加载错误报 `bad_example`，同时列出期望值与实际值（各自最多截取前 1,000 字节，超出部分省略为 `…`）。两值相等性比较同样受单条示例的步数配额约束：若遇到内部存在大量共享引用的超深复合值导致在配额内无法遍历比完，诊断消息会明确指出因超出配额未能完成比对。用 `fails` 的例子同时列出期望的失败与实际的失败；没有失败时，列出实际得到的值。用 `keeps` 的例子逐个列出不相等的保留值，以及期望值与实际值。使用的动作或保留值与期望不符，而这次运行以失败告终时，还列出该失败与它所在步骤的行号；步骤在别的文件里时，一并给出文件名。规则因条件求值失败而没有触发时，列出条件的失败。
+diff --git c/docs/zh/reference/limits.md w/docs/zh/reference/limits.md
+index 1f732487..ed2e417f 100644
+--- c/docs/zh/reference/limits.md
++++ w/docs/zh/reference/limits.md
+@@ -4,24 +4,55 @@ weight: 80
+ description: "文件、值与运行在各级别下的资源上限。"
+ ---
+ 
+-| 受限对象 | 默认上限 | 触及上限时的行为 |
+-|---|---|---|
+-| 单个字符串（`text`），单个字节序列（`bytes`） | 1 MiB | 当前求值以 `limit` 失败。 |
+-| 单个列表长度，或单个记录的字段数 | 100,000 | 当前求值以 `limit` 失败。 |
+-| 表达式、步骤与括号的语法嵌套深度 | 64 层 | 拒绝加载文件，报 `syntax` 错误。 |
+-| 一个 `record` 声明的字段总数（所用到的其他声明，以及带 `=` 时写出的各种记录，每引用一次计一次）；类型的嵌套深度 | 1,000；64 层 | 拒绝加载文件，报 `syntax` 错误。 |
+-| 单个文件中所有带 `=` 的 `record` 声明所写的各种记录（每写一次计一次）：它们的字段，以及字段类型中写明的文本 | 合计 100,000 | 在超出上限的声明处报 `limit` 错误，文件不加载。 |
+-| 单个文件中各个 `match` 核对时经过的记录与写明的文本：每个 `match` 计入读取其值的声明所写的各种记录；值的类型写明了几个文本而其中有的没有对应分支时，计入这些文本；每一支再计入用来区分它的文本。文本每 64 字节计 1，不足 64 字节按 1 计 | 合计 1,000,000 | 在超出上限的 `match` 处报 `limit` 错误，文件不加载。 |
+-| 单个文件中所有 `record` 声明的默认值（按类型读取之后） | 合计 1,000,000 个元素与字段 | 在超出上限的默认值处报 `limit` 错误，文件不加载。 |
+-| 单个源码文件体积 | 1 MiB | 拒绝加载文件，报 `syntax` 错误。 |
+-| 文件内函数、动作与顶层 `let` 的运行时调用嵌套深度（所有级别均适用） | 64 层 | 当前求值或运行以 `limit` 失败。 |
+-| 单次值求值的工作量，以及单次运行在两次真实时间等待之间的工作量 | 挂载点配置的 `units`（若已配置） | 当前求值或运行以 `limit` 失败。 |
+-| 单次运行的外部调用次数（每次调用能力包动作计 1 次，含 `retry` 的每次重试；调用文件自定义动作本身不计入） | 挂载点配置的 `calls`（若已配置） | 当前运行以 `limit` 失败。 |
+-| 在未设 `units` 或 `calls` 的挂载点下，执行单条 `example` 断言或 `try` 干跑推演的工作量 | 10,000,000 步数单位；10,000 次调用 | 立即中止推演，并在诊断项或干跑输出中注明触及上限。 |
+-| 单次运行中 `defer` 延迟清理步骤的配额 | 正常情况下与普通步骤共用本次运行的 `units` 与 `calls`；一旦主流程耗尽任一上限转入清理阶段，全部待执行的 `defer` 合计额外获得挂载点 `units` 与 `calls` 各十分之一的紧急清理配额（向上取整，在 `example` 与干跑中取上一行额度的十分之一） | 若连额外十分之一配额也耗尽，剩余未执行的 `defer` 步骤直接放弃，整次运行以失败告终（若此前尚未因其他错误失败，错误码记为 `limit`）。 |
+-| 宿主主动中止运行时留给 `defer` 清理步骤的宽限时长 | 由各宿主明确声明的固定秒数 | 超时后剩余未执行的 `defer` 步骤直接放弃。 |
+-| 支持状态持久化的挂载点为单个文件保存的数据总量（含全部保留值与等待中的运行，按序列化 JSON 字节数统计；字节按带引号的 base64 文本计） | 16 MiB | 若对保留值执行 `set` 会导致总体积超限，该步以 `limit` 失败且原保留值维持不变；若某次运行在即将进入 `wait`、`wait until`、`held` 或 `every` 挂起落盘时会导致超限，则在该等待点直接以 `limit` 失败。令持久化总体积缩小的 `set` 操作绝不会被拒绝。 |
+-| 单个文件的效果清单（即 `cotl effects` 列出的内容） | 65,536 处调用；写出后 64 MiB | 不给出该文件的清单，在原位置输出错误码为 `limit` 的诊断项。文件仍可照常加载、检查和运行。 |
+-| 单个文件的全部 JSON Schema（即 `cotl describe --json` 给出的 `schema`） | 写出后合计 16 MiB；连同所在的一行，嵌套不超过 64 层 | 超出上限的名称，其 `schema` 为 `null`。总大小超出时，后面各名称的也为 `null`。 |
++下表的数值是**默认值**。嵌入 cotl 的程序可以为自己的每个[挂载点](packs.md#挂载点place规范)调整其中的大部分，调高、调低都可以，第三列给出对应的字段。标“否”的各项在所有宿主中都相同。
+ 
+-**步数单位（unit）的精确计量口径：** 每执行一次基本运算、调用一次函数、启动一个步骤、判断一次 `while` 循环条件、遍历访问一个容器元素，或由运算与函数扫描、构造的字符串每满（及不足）64 字节，各计为 1 个步数单位，字节序列与字符串相同。字节序列有四处例外：`bytes.part` 与用于字节的 `slice` 固定计 1，与长度无关，因为解析时会反复取“余下的部分”，若按长度计步，总步数会与内容长度的平方成正比；`split` 用于字节并带有 `max` 时，按它查找时走过的字节计步，到最后一处切分位置为止，分隔符不够时是全部；`bytes.list(b)` 与 `split(b, x"")` 每个元素计 1；`hash.sha256` 与 `hash.hmac_sha256` 按 SHA-256 处理的 64 字节块计步，每块计 4，`key` 的块也计入，空内容也至少有一块。`find` 只计实际经过的部分：从 `from` 起，到找到的内容末尾为止，找不到则到 `x` 的末尾，每 64 字节（不足 64 字节按 64 字节计）计一步；在列表中，每个经过的元素计一步，另加比较两个值的步数。`from` 之前和找到的内容之后都不计，因此从头到尾依次查找，总步数大致就是全文长度的一遍。步数完全按源码语义层面统一计量，与底层解释器具体实现方式无关——同一份文件在相同输入事实与相同动作返回结果下，无论运行在哪个宿主或平台上，计出的步数都分毫不差。把列表传给类型为 `words` 的形参时，先按每个元素 1 个步数单位计步，再检查元素，因此即使有元素不符合，步数也相同。省略该形参时，默认值给出的列表同样计步；宿主启动动作时传入的列表也是如此，并且另外照常计入宿主传入数据的步数。按声明读取时，如果传入的值是记录，先按声明的每个字段 1 个步数单位计步；`[TYPE]` 读取的值是列表时，先按每个元素计步；然后再逐个核对。传入其他类型的值不计这些步数。读到内部的记录与列表时照此计步。没有声明的字段不计步。读取构造出的记录与列表受各自的大小上限约束。声明中的默认值在检查文件时就受这些上限约束，运行时不计步。读取宿主事实时，按“构造该返回值所需的工作量”（即其中各字符串长度、列表元素数与记录字段数之和）计步；宿主向运行传入的一切其他外部数据——包括动作启动入参、外部动作返回值、失败消息及其附带数据、流式事实每次产出的元素——均按同一标准计步并受单值体积上限约束。执行模式匹配时，按“匹配所经过文本的步数单位（至少为 1）× 模式大小”相乘计步，通配符模式的大小即其字符长度。因此匹配空文本，或者匹配在文本开头就已结束时，也要按模式大小计一次；一次函数调用无论找到多少处匹配，这个保底单位只计一次。一次对数、一次 `math.exp`、一次 `math.sin`、一次 `math.cos`、一次 `math.atan2`，以及除两个 `int` 且 `power` 不小于 0 以外的一次 `pow`，各计 100 个步数单位，因为它们要算到远多于 `num` 所能表示的位数，才能确定结果。执行尾部追加赋值（`set NAME += VALUE` 或 `set NAME = NAME + VALUE`）时，若原值当前无其他引用共享，仅对新增部分计步；仅当原值仍被别处共享持有时才额外计入复制原值的步数。“别处”指本次运行的其他部分，或宿主。对字节序列来说，与原内容共用内存的片段（超过 64 字节且短于原内容）在被复制之前一直持有最底层的原内容，对这类片段自身追加时也计入它的原值。凡在运行与宿主之间传递过的值，不论方向，连同其内部的全部内容，在运行首次修改它之前一律视为仍被宿主持有；因此计出的步数与宿主是否还留着这个值无关。这包括：事实、动作与流给出的值，使用它们时传入的参数，动作启动时的入参，`keep` 保存的值，以及运行进入可由宿主持久化保存的等待时所持有的全部值。因此，恢复后的运行与从未中断的运行计出的步数相同。调用文件自定义动作期间消耗的一切步数直接计入当前运行。每当运行经历一次**实际流逝了正数时间**的等待（包括正时长的 `wait`、确实发生了挂起等待的 `wait until`，以及 `retry` 中的 `wait`）后，其 `units` 工作量计数器即清零重新起算；时长小于等于 `0` 的等待以及流式 `for` 等待下一个元素到来均**不会**重置工作量计数器。宿主可以为某个挂载点调低字符串、列表、语法嵌套与源码文件这四项上限，其中前两项也可以调高；持久化容量的上限则可以向两个方向调整。这些调整都必须在挂载点定义中写明。表中具体数值在完成 cotty 实测标定前均为暂定值。
++| 受限对象 | 默认上限 | 宿主能否调整 | 触及上限时的行为 |
++|---|---|---|---|
++| 单个字符串（`text`），单个字节序列（`bytes`） | 1 MiB | `limits.text` | 当前求值以 `limit` 失败。 |
++| 单个列表长度，或单个记录的字段数 | 100,000 | `limits.list` | 当前求值以 `limit` 失败。 |
++| 表达式、步骤与括号的语法嵌套深度 | 64 层 | 否 | 拒绝加载文件，报 `syntax` 错误。 |
++| 一个 `record` 声明的字段总数（所用到的其他声明，以及带 `=` 时写出的各种记录，每引用一次计一次）；类型的嵌套深度 | 1,000；64 层 | 否 | 拒绝加载文件，报 `syntax` 错误。 |
++| 单个文件中所有带 `=` 的 `record` 声明所写的各种记录（每写一次计一次）：它们的字段，以及字段类型中写明的文本 | 合计 100,000 | 否 | 在超出上限的声明处报 `limit` 错误，文件不加载。 |
++| 单个文件中各个 `match` 核对时经过的记录与写明的文本：每个 `match` 计入读取其值的声明所写的各种记录；值的类型写明了几个文本而其中有的没有对应分支时，计入这些文本；每一支再计入用来区分它的文本。文本每 64 字节计 1，不足 64 字节按 1 计 | 合计 1,000,000 | 否 | 在超出上限的 `match` 处报 `limit` 错误，文件不加载。 |
++| 单个文件中所有 `record` 声明的默认值（按类型读取之后） | 合计 1,000,000 个元素与字段 | 否 | 在超出上限的默认值处报 `limit` 错误，文件不加载。 |
++| 单个源码文件体积 | 1 MiB | `limits.file` | 拒绝加载文件，报 `syntax` 错误。 |
++| 文件内函数、动作与顶层 `let` 的运行时调用嵌套深度（所有级别均适用） | 64 层 | `limits.depth` | 当前求值或运行以 `limit` 失败。 |
++| 单次值求值的工作量，以及单次运行在两次真实时间等待之间的工作量 | 挂载点配置的 `units`（若已配置） | `units` | 当前求值或运行以 `limit` 失败。 |
++| 单次运行的外部调用次数（每次调用能力包动作计 1 次，含 `retry` 的每次重试；调用文件自定义动作本身不计入） | 挂载点配置的 `calls`（若已配置） | `calls` | 当前运行以 `limit` 失败。 |
++| 在未设 `units` 或 `calls` 的挂载点下，执行单条 `example` 断言或 `try` 干跑推演的工作量 | 10,000,000 步数单位；10,000 次调用 | 设置 `units` 与 `calls` | 立即中止推演，并在诊断项或干跑输出中注明触及上限。 |
++| 单次运行中 `defer` 延迟清理步骤的配额 | 正常情况下与普通步骤共用本次运行的 `units` 与 `calls`；一旦主流程耗尽任一上限转入清理阶段，全部待执行的 `defer` 合计额外获得挂载点 `units` 与 `calls` 各十分之一的紧急清理配额（向上取整，在 `example` 与干跑中取上一行额度的十分之一） | 随 `units` 与 `calls` 变化，十分之一的比例固定 | 若连额外十分之一配额也耗尽，剩余未执行的 `defer` 步骤直接放弃，整次运行以失败告终（若此前尚未因其他错误失败，错误码记为 `limit`）。 |
++| 宿主主动中止运行时留给 `defer` 清理步骤的宽限时长 | 由各宿主明确声明的固定秒数 | 是，由宿主声明 | 超时后剩余未执行的 `defer` 步骤直接放弃。 |
++| 支持状态持久化的挂载点为单个文件保存的数据总量（含全部保留值与等待中的运行，按序列化 JSON 字节数统计；字节按带引号的 base64 文本计） | 16 MiB | `limits.kept` | 若对保留值执行 `set` 会导致总体积超限，该步以 `limit` 失败且原保留值维持不变；若某次运行在即将进入 `wait`、`wait until`、`held` 或 `every` 挂起落盘时会导致超限，则在该等待点直接以 `limit` 失败。令持久化总体积缩小的 `set` 操作绝不会被拒绝。 |
++| 单个文件的效果清单（即 `cotl effects` 列出的内容） | 65,536 处调用；写出后 64 MiB | 否 | 不给出该文件的清单，在原位置输出错误码为 `limit` 的诊断项。文件仍可照常加载、检查和运行。 |
++| 单个文件的全部 JSON Schema（即 `cotl describe --json` 给出的 `schema`） | 写出后合计 16 MiB；连同所在的一行，嵌套不超过 64 层 | 否 | 超出上限的名称，其 `schema` 为 `null`。总大小超出时，后面各名称的也为 `null`。 |
++
++## 调整上限
++
++宿主把要调整的项写进挂载点的定义，没有写出的项保持默认值：
++
++```json
++{"place": "report", "level": 2, "packs": ["report"], "units": 5000000, "calls": 200,
++ "limits": {"text": 8388608, "list": 500000}}
++```
++
++- **`units` 与 `calls` 没有默认值。** 第 1 级挂载点必须写明 `units`，第 2 级两项都必须写明；第 3 级可以省略其中任一项，省略即不限。`parallel` 是一次运行中同时进行的调用数上限，省略时为 1。
++- **每个挂载点各自设定。** 同一个程序可以用宽松的挂载点读取自己的文件，用严格的挂载点读取别人提供的文件。
++- **文件不能更改上限，** `else` 也接不住错误码为 `limit` 的失败。
++- **调高的代价由宿主承担。** `limits.text` 与 `limits.list` 决定单个文本和单个列表最多能有多大，也就影响一份文件能占用多少内存；`units` 决定一次运行最多计算多久。因此，只调高到数据确实需要的程度。
++- **检查时用的是同一组上限。** `cotl check --place FILE` 按该文件中的上限计算示例，`cotl describe place --place FILE` 会打印实际生效的各项数值。
++
++命令行工具自带的两个挂载点使用以下数值：
++
++| | `cotl run` | `cotl serve` |
++|---|---|---|
++| 单个字符串，单个字节序列 | 64 MiB | 64 MiB |
++| 单个列表长度，或单个记录的字段数 | 1,000,000 | 1,000,000 |
++| `units` | 不限 | 10,000,000 |
++| `calls` | 不限 | 10,000 |
++| `parallel` | 64 | 64 |
++
++其余各项与上文的默认值相同。`--place FILE` 可以调低其中任何一项，但不能调高；唯一的例外是 `cotl serve` 接受省略 `units` 与 `calls` 的挂载点。如果需要更高的上限，就要编写自己的宿主，见[嵌入](../design/embedding.md)。
++
++## 步数单位的计量方式
++
++每执行一次基本运算、调用一次函数、启动一个步骤、判断一次 `while` 循环条件、遍历访问一个容器元素，或由运算与函数扫描、构造的字符串每满（及不足）64 字节，各计为 1 个步数单位，字节序列与字符串相同。字节序列有四处例外：`bytes.part` 与用于字节的 `slice` 固定计 1，与长度无关，因为解析时会反复取“余下的部分”，若按长度计步，总步数会与内容长度的平方成正比；`split` 用于字节并带有 `max` 时，按它查找时走过的字节计步，到最后一处切分位置为止，分隔符不够时是全部；`bytes.list(b)` 与 `split(b, x"")` 每个元素计 1；`hash.sha256` 与 `hash.hmac_sha256` 按 SHA-256 处理的 64 字节块计步，每块计 4，`key` 的块也计入，空内容也至少有一块。`find` 只计实际经过的部分：从 `from` 起，到找到的内容末尾为止，找不到则到 `x` 的末尾，每 64 字节（不足 64 字节按 64 字节计）计一步；在列表中，每个经过的元素计一步，另加比较两个值的步数。`from` 之前和找到的内容之后都不计，因此从头到尾依次查找，总步数大致就是全文长度的一遍。步数完全按源码语义层面统一计量，与底层解释器具体实现方式无关——同一份文件在相同输入事实与相同动作返回结果下，无论运行在哪个宿主或平台上，计出的步数都分毫不差。把列表传给类型为 `words` 的形参时，先按每个元素 1 个步数单位计步，再检查元素，因此即使有元素不符合，步数也相同。省略该形参时，默认值给出的列表同样计步；宿主启动动作时传入的列表也是如此，并且另外照常计入宿主传入数据的步数。按声明读取时，如果传入的值是记录，先按声明的每个字段 1 个步数单位计步；`[TYPE]` 读取的值是列表时，先按每个元素计步；然后再逐个核对。传入其他类型的值不计这些步数。读到内部的记录与列表时照此计步。没有声明的字段不计步。读取构造出的记录与列表受各自的大小上限约束。声明中的默认值在检查文件时就受这些上限约束，运行时不计步。读取宿主事实时，按“构造该返回值所需的工作量”（即其中各字符串长度、列表元素数与记录字段数之和）计步；宿主向运行传入的一切其他外部数据——包括动作启动入参、外部动作返回值、失败消息及其附带数据、流式事实每次产出的元素——均按同一标准计步并受单值体积上限约束。执行模式匹配时，按“匹配所经过文本的步数单位（至少为 1）× 模式大小”相乘计步，通配符模式的大小即其字符长度。因此匹配空文本，或者匹配在文本开头就已结束时，也要按模式大小计一次；一次函数调用无论找到多少处匹配，这个保底单位只计一次。一次对数、一次 `math.exp`、一次 `math.sin`、一次 `math.cos`、一次 `math.atan2`，以及除两个 `int` 且 `power` 不小于 0 以外的一次 `pow`，各计 100 个步数单位，因为它们要算到远多于 `num` 所能表示的位数，才能确定结果。执行尾部追加赋值（`set NAME += VALUE` 或 `set NAME = NAME + VALUE`）时，若原值当前无其他引用共享，仅对新增部分计步；仅当原值仍被别处共享持有时才额外计入复制原值的步数。“别处”指本次运行的其他部分，或宿主。对字节序列来说，与原内容共用内存的片段（超过 64 字节且短于原内容）在被复制之前一直持有最底层的原内容，对这类片段自身追加时也计入它的原值。凡在运行与宿主之间传递过的值，不论方向，连同其内部的全部内容，在运行首次修改它之前一律视为仍被宿主持有；因此计出的步数与宿主是否还留着这个值无关。这包括：事实、动作与流给出的值，使用它们时传入的参数，动作启动时的入参，`keep` 保存的值，以及运行进入可由宿主持久化保存的等待时所持有的全部值。因此，恢复后的运行与从未中断的运行计出的步数相同。调用文件自定义动作期间消耗的一切步数直接计入当前运行。每当运行经历一次**实际流逝了正数时间**的等待（包括正时长的 `wait`、确实发生了挂起等待的 `wait until`，以及 `retry` 中的 `wait`）后，其 `units` 工作量计数器即清零重新起算；时长小于等于 `0` 的等待以及流式 `for` 等待下一个元素到来均**不会**重置工作量计数器。
+diff --git c/docs/zh/reference/packs.md w/docs/zh/reference/packs.md
+index 394c1c62..32237042 100644
+--- c/docs/zh/reference/packs.md
++++ w/docs/zh/reference/packs.md
+@@ -108,7 +108,7 @@ description: "宿主用来声明事实、动作、事件与挂载点的 JSON 格
+ | `keeps` | 布尔值，声明该挂载点是否支持 `keep` 保留值，以及是否在宿主重启后恢复等待中的运行。 |
+ | `units`、`calls` | 对应[资源与执行上限](limits.md)中的步数与调用次数配额。第 3 级挂载点可省略其中任一项或两项，省略即代表不设该项上限。 |
+ | `parallel` | 单次运行内所有 `each` 批量调用（合并统计 `concurrent` 与 `parallel`）允许同时在途执行的最大并发度；省略时默认为 `1`（即串行执行）。 |
+-| `limits` | 按需覆盖默认上限的对象，可包含 `text`（字节）、`file`（字节）、`list` 与 `depth`；若开启了状态持久化，还可包含 `kept`（字节）以覆盖单文件持久化总容量上限。 |
++| `limits` | [覆盖默认上限](limits.md#调整上限)的对象，调高、调低都可以，可包含 `text`（字节）、`file`（字节）、`list` 与 `depth`（函数、动作与顶层 `let` 的调用嵌套深度）；若开启了状态持久化，还可包含 `kept`（字节）以覆盖单文件持久化总容量上限。 |
+ 
+ - **第 1 级** 仅开放纯值求值；用于解析完整文件时，仅允许顶层 `let`、`fn`、`example` 以及使用 `=>` 且不带修饰符的纯表达式规则，出现其他任何结构在加载时一律报 `not_here` 错误。
+ - **第 2 级** 进一步开放全部执行步骤与完整规则，仅禁止第 3 级专属特性。
+diff --git c/docs/zh/releases/_index.md w/docs/zh/releases/_index.md
+index 6811e43a..d281e79d 100644
+--- c/docs/zh/releases/_index.md
++++ w/docs/zh/releases/_index.md
+@@ -7,6 +7,46 @@ description: "cotl 各版本的变化。"
+ 
+ 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
+ 
++## 0.2.3-alpha.10
++
++2027 年 1 月 1 日。
++
++### 变更
++
++- **指南写明了怎样读取最外层是列表的数据**（见[一页读完 cotl](../guide/language.md)）：把它放进一个有列表字段的记录再读取。这样应答不是列表时也以 `bad_input` 失败，`??` 接得住。
++
++## 0.2.3-alpha.9
++
++2027 年 1 月 1 日。
++
++### 变更
++
++- **例子不成立时，说明运行为什么失败**（见[文件](../reference/files.md#内联示例断言example)）。此前只说使用的动作与例子写的不同。现在会在后面写出失败的原因和行号，步骤在别的文件里时还有文件名；规则的条件求值失败时也会说明。在 `cotl check --json` 的输出中，以及嵌入 cotl 的程序使用的 `Finding` 中，它单独列在 `failure` 字段里。
++
++## 0.2.3-alpha.8
++
++2027 年 1 月 1 日。
++
++### 修复
++
++- **恢复等待中的运行时，按挂载点的 `limits.depth` 检查嵌套深度。** 此前固定按 64 层检查：挂载点调高了这一项时，嵌套超过 64 层时等待的运行虽然已经保存，宿主重启后却无法恢复；调低了这一项时，超出上限的运行仍会恢复。
++
++## 0.2.3-alpha.7
++
++2027 年 1 月 1 日。
++
++### 变更
++
++- **资源上限的文档写明了哪些上限可以由宿主调整。** 字符串、列表、源码文件的大小、函数的调用嵌套深度，以及持久化容量，都只是默认值，挂载点可以调低，也可以调高（见[资源上限](../reference/limits.md)）。同一页还给出了 `cotl run` 与 `cotl serve` 使用的数值。宿主的行为没有变化：此前的文字误称其中两项只能调低。
++
++## 0.2.3-alpha.6
++
++2027 年 1 月 1 日。
++
++### 修复
++
++- **带 `concurrent` 或 `parallel` 的调用，按 `retry` 写明的次数重试。** 此前如果每次尝试都立即失败，每次重试都会多占一层栈，一万次就会让宿主进程崩溃。自 0.1.0 起，任何宿主都可能因为一个文件而遇到这个问题。
++
+ ## 0.2.3-alpha.5
+ 
+ 2027 年 1 月 1 日。
+diff --git c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
+index ecf2ae1f..723fded1 100644
+--- c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
++++ w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
+@@ -849,7 +849,7 @@ fn inline_code(line) {
+   - 记录以保留值的名称为字段。没有写出的保留值不比较；写出的必须与运行后的值完全相等，其中的记录也不例外，这一点与 `gives` 不同。
+   - 比较的是延迟步骤完成之后的值。运行以失败告终时，此前已经设置的值仍然算数。规则没有触发时，就是例子给定的值；例子没有给定的，是其 `keep` 的初始值。
+   - 以下情形报 `bad_example`：`keeps` 之后不是直接写出的记录，或者是空记录；字段不是本文件的保留值，拼写相近时给出 `nearest`；以及在纯值的例子中使用 `keeps`。
+-- **断言失败报告：** 示例未通过时作为所属文件的静态加载错误报 `bad_example`，同时列出期望值与实际值（各自最多截取前 1,000 字节，超出部分省略为 `…`）。两值相等性比较同样受单条示例的步数配额约束：若遇到内部存在大量共享引用的超深复合值导致在配额内无法遍历比完，诊断消息会明确指出因超出配额未能完成比对。用 `fails` 的例子同时列出期望的失败与实际的失败；没有失败时，列出实际得到的值。用 `keeps` 的例子逐个列出不相等的保留值，以及期望值与实际值。
++- **断言失败报告：** 示例未通过时作为所属文件的静态加载错误报 `bad_example`，同时列出期望值与实际值（各自最多截取前 1,000 字节，超出部分省略为 `…`）。两值相等性比较同样受单条示例的步数配额约束：若遇到内部存在大量共享引用的超深复合值导致在配额内无法遍历比完，诊断消息会明确指出因超出配额未能完成比对。用 `fails` 的例子同时列出期望的失败与实际的失败；没有失败时，列出实际得到的值。用 `keeps` 的例子逐个列出不相等的保留值，以及期望值与实际值。使用的动作或保留值与期望不符，而这次运行以失败告终时，还列出该失败与它所在步骤的行号；步骤在别的文件里时，一并给出文件名。规则因条件求值失败而没有触发时，列出条件的失败。
+ 
+ #### 资源与执行上限
+ 
+@@ -873,7 +873,7 @@ fn inline_code(line) {
+ | 单个文件的效果清单（即 `cotl effects` 列出的内容） | 65,536 处调用；写出后 64 MiB | 不给出该文件的清单，在原位置输出错误码为 `limit` 的诊断项。文件仍可照常加载、检查和运行。 |
+ | 单个文件的全部 JSON Schema（即 `cotl describe --json` 给出的 `schema`） | 写出后合计 16 MiB；连同所在的一行，嵌套不超过 64 层 | 超出上限的名称，其 `schema` 为 `null`。总大小超出时，后面各名称的也为 `null`。 |
+ 
+-**步数单位（unit）的精确计量口径：** 每执行一次基本运算、调用一次函数、启动一个步骤、判断一次 `while` 循环条件、遍历访问一个容器元素，或由运算与函数扫描、构造的字符串每满（及不足）64 字节，各计为 1 个步数单位，字节序列与字符串相同。字节序列有四处例外：`bytes.part` 与用于字节的 `slice` 固定计 1，与长度无关，因为解析时会反复取“余下的部分”，若按长度计步，总步数会与内容长度的平方成正比；`split` 用于字节并带有 `max` 时，按它查找时走过的字节计步，到最后一处切分位置为止，分隔符不够时是全部；`bytes.list(b)` 与 `split(b, x"")` 每个元素计 1；`hash.sha256` 与 `hash.hmac_sha256` 按 SHA-256 处理的 64 字节块计步，每块计 4，`key` 的块也计入，空内容也至少有一块。`find` 只计实际经过的部分：从 `from` 起，到找到的内容末尾为止，找不到则到 `x` 的末尾，每 64 字节（不足 64 字节按 64 字节计）计一步；在列表中，每个经过的元素计一步，另加比较两个值的步数。`from` 之前和找到的内容之后都不计，因此从头到尾依次查找，总步数大致就是全文长度的一遍。步数完全按源码语义层面统一计量，与底层解释器具体实现方式无关——同一份文件在相同输入事实与相同动作返回结果下，无论运行在哪个宿主或平台上，计出的步数都分毫不差。把列表传给类型为 `words` 的形参时，先按每个元素 1 个步数单位计步，再检查元素，因此即使有元素不符合，步数也相同。省略该形参时，默认值给出的列表同样计步；宿主启动动作时传入的列表也是如此，并且另外照常计入宿主传入数据的步数。按声明读取时，如果传入的值是记录，先按声明的每个字段 1 个步数单位计步；`[TYPE]` 读取的值是列表时，先按每个元素计步；然后再逐个核对。传入其他类型的值不计这些步数。读到内部的记录与列表时照此计步。没有声明的字段不计步。读取构造出的记录与列表受各自的大小上限约束。声明中的默认值在检查文件时就受这些上限约束，运行时不计步。读取宿主事实时，按“构造该返回值所需的工作量”（即其中各字符串长度、列表元素数与记录字段数之和）计步；宿主向运行传入的一切其他外部数据——包括动作启动入参、外部动作返回值、失败消息及其附带数据、流式事实每次产出的元素——均按同一标准计步并受单值体积上限约束。执行模式匹配时，按“匹配所经过文本的步数单位（至少为 1）× 模式大小”相乘计步，通配符模式的大小即其字符长度。因此匹配空文本，或者匹配在文本开头就已结束时，也要按模式大小计一次；一次函数调用无论找到多少处匹配，这个保底单位只计一次。一次对数、一次 `math.exp`、一次 `math.sin`、一次 `math.cos`、一次 `math.atan2`，以及除两个 `int` 且 `power` 不小于 0 以外的一次 `pow`，各计 100 个步数单位，因为它们要算到远多于 `num` 所能表示的位数，才能确定结果。执行尾部追加赋值（`set NAME += VALUE` 或 `set NAME = NAME + VALUE`）时，若原值当前无其他引用共享，仅对新增部分计步；仅当原值仍被别处共享持有时才额外计入复制原值的步数。“别处”指本次运行的其他部分，或宿主。对字节序列来说，与原内容共用内存的片段（超过 64 字节且短于原内容）在被复制之前一直持有最底层的原内容，对这类片段自身追加时也计入它的原值。凡在运行与宿主之间传递过的值，不论方向，连同其内部的全部内容，在运行首次修改它之前一律视为仍被宿主持有；因此计出的步数与宿主是否还留着这个值无关。这包括：事实、动作与流给出的值，使用它们时传入的参数，动作启动时的入参，`keep` 保存的值，以及运行进入可由宿主持久化保存的等待时所持有的全部值。因此，恢复后的运行与从未中断的运行计出的步数相同。调用文件自定义动作期间消耗的一切步数直接计入当前运行。每当运行经历一次**实际流逝了正数时间**的等待（包括正时长的 `wait`、确实发生了挂起等待的 `wait until`，以及 `retry` 中的 `wait`）后，其 `units` 工作量计数器即清零重新起算；时长小于等于 `0` 的等待以及流式 `for` 等待下一个元素到来均**不会**重置工作量计数器。宿主可以为某个挂载点调低字符串、列表、语法嵌套与源码文件这四项上限，其中前两项也可以调高；持久化容量的上限则可以向两个方向调整。这些调整都必须在挂载点定义中写明。表中具体数值在完成 cotty 实测标定前均为暂定值。
++**步数单位（unit）的精确计量口径：** 每执行一次基本运算、调用一次函数、启动一个步骤、判断一次 `while` 循环条件、遍历访问一个容器元素，或由运算与函数扫描、构造的字符串每满（及不足）64 字节，各计为 1 个步数单位，字节序列与字符串相同。字节序列有四处例外：`bytes.part` 与用于字节的 `slice` 固定计 1，与长度无关，因为解析时会反复取“余下的部分”，若按长度计步，总步数会与内容长度的平方成正比；`split` 用于字节并带有 `max` 时，按它查找时走过的字节计步，到最后一处切分位置为止，分隔符不够时是全部；`bytes.list(b)` 与 `split(b, x"")` 每个元素计 1；`hash.sha256` 与 `hash.hmac_sha256` 按 SHA-256 处理的 64 字节块计步，每块计 4，`key` 的块也计入，空内容也至少有一块。`find` 只计实际经过的部分：从 `from` 起，到找到的内容末尾为止，找不到则到 `x` 的末尾，每 64 字节（不足 64 字节按 64 字节计）计一步；在列表中，每个经过的元素计一步，另加比较两个值的步数。`from` 之前和找到的内容之后都不计，因此从头到尾依次查找，总步数大致就是全文长度的一遍。步数完全按源码语义层面统一计量，与底层解释器具体实现方式无关——同一份文件在相同输入事实与相同动作返回结果下，无论运行在哪个宿主或平台上，计出的步数都分毫不差。把列表传给类型为 `words` 的形参时，先按每个元素 1 个步数单位计步，再检查元素，因此即使有元素不符合，步数也相同。省略该形参时，默认值给出的列表同样计步；宿主启动动作时传入的列表也是如此，并且另外照常计入宿主传入数据的步数。按声明读取时，如果传入的值是记录，先按声明的每个字段 1 个步数单位计步；`[TYPE]` 读取的值是列表时，先按每个元素计步；然后再逐个核对。传入其他类型的值不计这些步数。读到内部的记录与列表时照此计步。没有声明的字段不计步。读取构造出的记录与列表受各自的大小上限约束。声明中的默认值在检查文件时就受这些上限约束，运行时不计步。读取宿主事实时，按“构造该返回值所需的工作量”（即其中各字符串长度、列表元素数与记录字段数之和）计步；宿主向运行传入的一切其他外部数据——包括动作启动入参、外部动作返回值、失败消息及其附带数据、流式事实每次产出的元素——均按同一标准计步并受单值体积上限约束。执行模式匹配时，按“匹配所经过文本的步数单位（至少为 1）× 模式大小”相乘计步，通配符模式的大小即其字符长度。因此匹配空文本，或者匹配在文本开头就已结束时，也要按模式大小计一次；一次函数调用无论找到多少处匹配，这个保底单位只计一次。一次对数、一次 `math.exp`、一次 `math.sin`、一次 `math.cos`、一次 `math.atan2`，以及除两个 `int` 且 `power` 不小于 0 以外的一次 `pow`，各计 100 个步数单位，因为它们要算到远多于 `num` 所能表示的位数，才能确定结果。执行尾部追加赋值（`set NAME += VALUE` 或 `set NAME = NAME + VALUE`）时，若原值当前无其他引用共享，仅对新增部分计步；仅当原值仍被别处共享持有时才额外计入复制原值的步数。“别处”指本次运行的其他部分，或宿主。对字节序列来说，与原内容共用内存的片段（超过 64 字节且短于原内容）在被复制之前一直持有最底层的原内容，对这类片段自身追加时也计入它的原值。凡在运行与宿主之间传递过的值，不论方向，连同其内部的全部内容，在运行首次修改它之前一律视为仍被宿主持有；因此计出的步数与宿主是否还留着这个值无关。这包括：事实、动作与流给出的值，使用它们时传入的参数，动作启动时的入参，`keep` 保存的值，以及运行进入可由宿主持久化保存的等待时所持有的全部值。因此，恢复后的运行与从未中断的运行计出的步数相同。调用文件自定义动作期间消耗的一切步数直接计入当前运行。每当运行经历一次**实际流逝了正数时间**的等待（包括正时长的 `wait`、确实发生了挂起等待的 `wait until`，以及 `retry` 中的 `wait`）后，其 `units` 工作量计数器即清零重新起算；时长小于等于 `0` 的等待以及流式 `for` 等待下一个元素到来均**不会**重置工作量计数器。字符串、列表、源码文件、函数、动作与顶层 `let` 的调用嵌套，以及持久化容量，这五项上限是默认值：宿主可以为某个挂载点调低或调高其中任何一项，并且必须在挂载点定义中写明。`units`、`calls` 与 `parallel` 同样由挂载点设定。表中其余各项在所有宿主中都相同。表中具体数值在完成 cotty 实测标定前均为暂定值。
+ 
+ #### 能力包（pack）规范
+ 
+@@ -967,7 +967,7 @@ fn inline_code(line) {
+ | `keeps` | 布尔值，声明该挂载点是否支持 `keep` 保留值，以及是否在宿主重启后恢复等待中的运行。 |
+ | `units`、`calls` | 对应[资源与执行上限](#资源与执行上限)中的步数与调用次数配额。第 3 级挂载点可省略其中任一项或两项，省略即代表不设该项上限。 |
+ | `parallel` | 单次运行内所有 `each` 批量调用（合并统计 `concurrent` 与 `parallel`）允许同时在途执行的最大并发度；省略时默认为 `1`（即串行执行）。 |
+-| `limits` | 按需覆盖默认上限的对象，可包含 `text`（字节）、`file`（字节）、`list` 与 `depth`；若开启了状态持久化，还可包含 `kept`（字节）以覆盖单文件持久化总容量上限。 |
++| `limits` | 覆盖默认上限的对象，调高、调低都可以，可包含 `text`（字节）、`file`（字节）、`list` 与 `depth`（函数、动作与顶层 `let` 的调用嵌套深度）；若开启了状态持久化，还可包含 `kept`（字节）以覆盖单文件持久化总容量上限。 |
+ 
+ - **第 1 级** 仅开放纯值求值；用于解析完整文件时，仅允许顶层 `let`、`fn`、`example` 以及使用 `=>` 且不带修饰符的纯表达式规则，出现其他任何结构在加载时一律报 `not_here` 错误。
+ - **第 2 级** 进一步开放全部执行步骤与完整规则，仅禁止第 3 级专属特性。
+@@ -2016,3 +2016,5 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
+ - 2027-01-01：新增文本块 `"""`、`'''`、`f"""`、`f'''` 与单行的 `f'…'`（见[语言语法与词法](#语言语法与词法)）。此前生成 SVG、XML 或配置文件时，只能逐行写进列表再用 `join` 连接，或者让代码的缩进进入文本；带值的文本里，每个双引号都要转义。维护者已于 2027-01-01 确认本次修订。
+ - 2027-01-01：能力包的事实可以声明 `of_file`（见[能力包](#能力包pack规范)），RFC 0018 的 `script.here` 使用它。维护者已于 2027-01-01 确认本次修订。
+ - 2027-01-01：新增函数 `re.places`，给出匹配的位置（见[内置函数](#内置函数)）。此前同样的文本匹配多次时，无法知道每次匹配在哪里。没有给 `re.all` 的结果增加字段，因为已有的示例会因此不再成立。维护者已于 2027-01-01 确认本次修订。
++- 2027-01-01：挂载点的 `limits` 各项都可以调低或调高（见[资源与执行上限](#资源与执行上限)）。此前的文字只允许调高字符串、列表与持久化容量，源码文件与 `depth` 只能调低；而实现从第一版起就接受两个方向，文字也没有说明为什么要区别对待。此前还把 `depth` 写成语法嵌套的上限，那一项其实是固定的；`depth` 限制的是函数、动作与顶层 `let` 的调用嵌套。维护者已于 2027-01-01 确认本次修订。
++- 2027-01-01：例子不成立时，如果运行或条件以失败告终，一并说明这个失败（见[内联示例断言](#内联示例断言example)）。此前只说使用的动作不同，作者会在规则里找错误。
+diff --git c/rules/Cargo.toml w/rules/Cargo.toml
+index 520ee2eb..051f71b3 100644
+--- c/rules/Cargo.toml
++++ w/rules/Cargo.toml
+@@ -14,7 +14,7 @@ categories = ["date-and-time", "development-tools"]
+ exclude = ["/tests"]
+ 
+ [dependencies]
+-cotl-core = { path = "../core", version = "0.2.3-alpha.5" }
++cotl-core = { path = "../core", version = "0.2.3-alpha.10" }
+ 
+ [dev-dependencies]
+ # The tests run with a language that checks itself.
+diff --git c/std/Cargo.toml w/std/Cargo.toml
+index 91849d07..49ec0b7d 100644
+--- c/std/Cargo.toml
++++ w/std/Cargo.toml
+@@ -14,7 +14,7 @@ categories = ["compilers"]
+ exclude = ["/tests"]
+ 
+ [dependencies]
+-cotl-core = { path = "../core", version = "0.2.3-alpha.5" }
++cotl-core = { path = "../core", version = "0.2.3-alpha.10" }
+ 
+ [dev-dependencies]
+ # The tests run with a language that checks itself.
+@@ -22,7 +22,7 @@ cotl-core = { workspace = true, features = ["checks"] }
+ 
+ [build-dependencies]
+ # The build script reads the packs of this crate and writes the Rust that makes them.
+-cotl-core = { path = "../core", version = "0.2.3-alpha.5" }
++cotl-core = { path = "../core", version = "0.2.3-alpha.10" }
+ 
+ [lints]
+ workspace = true

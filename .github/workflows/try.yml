@@ -6,13 +6,13 @@ permissions:
   contents: read
 env:
   RUST: 1.100.1
-  BASE: 534b0c15a77e05ec7168f188962d8aa440d4adfc
+  BASE: 21ada3fdfd3455be1f40d7452b6b89128cda4465
 jobs:
   whole:
     strategy:
       fail-fast: false
       matrix:
-        piece: [script-here, re-places]
+        piece: [retry-in-place, resume-depth, example-failed, guide-lists]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
