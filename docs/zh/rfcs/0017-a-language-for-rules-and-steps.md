@@ -324,6 +324,7 @@ type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "bytes" | "l
           | text { "|" text } | "[" type "]" | [ word "." ] word
 record    = "record" word "{" member { "," member } [ "," ] "}"
           | "record" word "=" name "|" name { "|" name }
+          | "record" word "=" "[" type "]"
 member    = ( word | text ) ":" type [ "=" written ]
 written   = text | [ "-" ] ( number | duration ) | bytes | "true" | "false" | "none"
           | "[" [ written { "," written } [ "," ] ] "]"
@@ -573,6 +574,29 @@ example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
 - **两种位置的写法用反时**报 `syntax`。在步骤位置写 `added => index.put c.path`，`fix` 改为 `added { index.put c.path }`；在值的位置写 `added { c.path }`，花括号内是一个值时，`fix` 改为 `added => c.path`，是步骤时只给 `hint`。
 
 `match` 的步数按找到相符分支之前所做的比较计算，被判断的值只计算一次。
+
+#### 整体读取的列表
+
+服务返回的数据常常整体就是一个列表，出错时却返回一个记录。`record NAME = [TYPE]` 按类型读取整个列表：
+
+```text
+record review { user: text, state: text = "open" }
+record reviews = [review]
+
+fn open(answer) = [r.user for r in reviews(answer) ?? [] where r.state == "open"]
+
+example open([{user: "a"}, {user: "b", state: "closed"}]) gives ["a"]
+example open({message: "Not Found"}) gives []
+example reviews(json.parse('[{"user": 3}]')) fails {code: "bad_input"}
+```
+
+- **方括号里的类型**与形参、字段的 `[TYPE]` 相同：`record` 声明、几种记录之一、内置类型、写明的几个文本，或者再套一层列表。写 `[any]` 报 `syntax`，因为它没有说明元素是什么。
+- **`reviews(x)`** 依次读取每个元素，返回一个列表。元素的读取方式与 `review(x)` 相同：补齐省略的字段，去掉没有声明的字段。
+- **失败的方式与记录相同。** `reviews(none)` 以 `not_there` 失败；值不是列表，或者某个元素不符合类型，以 `bad_input` 失败，信息中指出位置：`` `reviews`: `[3].user` is an int, and takes a text ``。因此 `reviews(x) ?? []` 能处理不是列表的应答。`[review(r) for r in x]` 则不能：把记录当作列表遍历以 `wrong_kind` 失败，这表示程序写错了。
+- **用作类型时，** 名称可以出现在写类型的任何位置：形参 `all: reviews`、字段的类型、另一个列表的元素。命令行给这种形参传值的方式与 `[TYPE]` 相同（见 [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md#命令行解析)）。
+- **运行前已知的内容**与 `[TYPE]` 相同：按上面的声明，`reviews(x)[0].usr` 报 `no_field`。
+- **不能出现在 `a | b` 中，** 也不能作为 `match` 的一支：这两处判断的是记录的标签，列表没有标签。写了报 `syntax`。
+- **不能直接或间接包含自身，** 与记录相同，否则报 `cycle`。
 
 #### 内置函数
 
@@ -1260,7 +1284,7 @@ while (is == COTL_NEEDS_CALL) {
 | `cotl` | `describe`（首行） | `version`（工具版本号）、`language`（语言版本号） |
 | `function` | `describe function` | `name`、`params`、`gives`、`description` |
 | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行）；动作另有 `schema`，即其参数的 JSON Schema，上限同 `record` |
-| `record` | `describe FILE` | `file`、`line`、`name`、`description`；`fields`，每个字段含 `name`、`type`、`optional`、`default` 与 `description`；带 `=` 的声明另有 `one_of`，即 `=` 之后写出的各个名称；`schema`，对应的 JSON Schema，超出[上限](#资源与执行上限)时为 `null` |
+| `record` | `describe FILE` | `file`、`line`、`name`、`description`；`fields`，每个字段含 `name`、`type`、`optional`、`default` 与 `description`；`=` 之后是几个名称时另有 `one_of`，即这些名称；`=` 之后是方括号时另有 `list_of`，即括号里的类型；`schema`，对应的 JSON Schema，超出[上限](#资源与执行上限)时为 `null` |
 | `not_read` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（字段所在位置，如 `facts[0].gives`）；`field`（字段名）；有相近的字段名时另有 `near` |
 | `not_held` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（关键字所在位置，如 `actions[0].params.properties.width`）；`word`（关键字） |
 | `no_effect` | 只检查能力包的 `check` | `file`（能力包文件）；`name`（没有声明 `effect` 的动作） |
@@ -2208,3 +2232,4 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
 - 2027-01-01：为不是用 Rust 编写的宿主增加进程内的 C 接口。此前这样的程序只能把 `cotl serve` 作为子进程启动：规则无法向它查询事实，每次调用都要在两个进程之间往返，不允许启动子进程的系统则完全不能使用。与之一起增加“当场完成的调用”：宿主可以立即给出动作的结果，运行不必停下；这不改变文件的含义，也不改变计数。值以固定为 16 字节的结构公开，数字与真假不必调用函数就能读写。登记的函数带有各自的 `fn_user`，因为有些语言不能在运行时创建 C 函数指针。维护者已于 2027-01-01 确认本次修订。
 - 2027-01-01：示例与 `--assume` 可以让一个事实或动作以指定的失败告终，写作 `"proc.read": fails "no repository"`（见[内联示例断言](#内联示例断言example)）。此前 `else` 分支、`retry` 与 `failed` 的各个字段都写不出示例。维护者已于 2027-01-02 确认本次修订。
 - 2027-01-01：示例读取了没有给定的时间时，发出告警 `fact_not_given`（见[内联示例断言](#内联示例断言example)）。这个时间在 1970 年，几乎任何别的时间都比它晚，写反的比较因此不会被发现。维护者已于 2027-01-02 确认本次修订。
+- 2027-01-01：文件可以声明整体读取的列表，写作 `record NAME = [TYPE]`（见[整体读取的列表](#整体读取的列表)）。此前按类型读取列表要在外面套一个记录，否则不是列表的应答会以 `wrong_kind` 失败，`??` 不处理它。维护者已于 2027-01-02 确认本次修订。

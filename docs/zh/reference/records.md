@@ -85,3 +85,26 @@ example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
 - **两种位置的写法用反时**报 `syntax`。在步骤位置写 `added => index.put c.path`，`fix` 改为 `added { index.put c.path }`；在值的位置写 `added { c.path }`，花括号内是一个值时，`fix` 改为 `added => c.path`，是步骤时只给 `hint`。
 
 `match` 的步数按找到相符分支之前所做的比较计算，被判断的值只计算一次。
+
+## 整体读取的列表
+
+服务返回的数据常常整体就是一个列表，出错时却返回一个记录。`record NAME = [TYPE]` 按类型读取整个列表：
+
+```text
+record review { user: text, state: text = "open" }
+record reviews = [review]
+
+fn open(answer) = [r.user for r in reviews(answer) ?? [] where r.state == "open"]
+
+example open([{user: "a"}, {user: "b", state: "closed"}]) gives ["a"]
+example open({message: "Not Found"}) gives []
+example reviews(json.parse('[{"user": 3}]')) fails {code: "bad_input"}
+```
+
+- **方括号里的类型**与形参、字段的 `[TYPE]` 相同：`record` 声明、几种记录之一、内置类型、写明的几个文本，或者再套一层列表。写 `[any]` 报 `syntax`，因为它没有说明元素是什么。
+- **`reviews(x)`** 依次读取每个元素，返回一个列表。元素的读取方式与 `review(x)` 相同：补齐省略的字段，去掉没有声明的字段。
+- **失败的方式与记录相同。** `reviews(none)` 以 `not_there` 失败；值不是列表，或者某个元素不符合类型，以 `bad_input` 失败，信息中指出位置：`` `reviews`: `[3].user` is an int, and takes a text ``。因此 `reviews(x) ?? []` 能处理不是列表的应答。`[review(r) for r in x]` 则不能：把记录当作列表遍历以 `wrong_kind` 失败，这表示程序写错了。
+- **用作类型时，** 名称可以出现在写类型的任何位置：形参 `all: reviews`、字段的类型、另一个列表的元素。命令行给这种形参传值的方式与 `[TYPE]` 相同（见 [命令行解析](run.md#命令行解析)）。
+- **运行前已知的内容**与 `[TYPE]` 相同：按上面的声明，`reviews(x)[0].usr` 报 `no_field`。
+- **不能出现在 `a | b` 中，** 也不能作为 `match` 的一支：这两处判断的是记录的标签，列表没有标签。写了报 `syntax`。
+- **不能直接或间接包含自身，** 与记录相同，否则报 `cycle`。

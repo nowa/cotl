@@ -157,6 +157,8 @@ fn of_type(
                 put(&mut more, "oneOf", one_of(several, or_none, room)?);
                 None
             }
+            // No type holds the declaration of a list: it holds what that reads.
+            Of::List(..) => return None,
         },
     };
     let mut schema = Record::default();
@@ -319,10 +321,13 @@ fn written(schema: Record) -> String {
     written.expect("a schema holds no bytes, and its text has no limit")
 }
 
-/// The JSON Schema of a declared record, on one line. Nothing where it has no room in the
+/// The JSON Schema of a declared record or list, on one line. Nothing where it has no room in the
 /// bytes that are left, or stands deeper than JSON is read.
 pub(crate) fn of_record(of: &Declaration, left: &mut u64) -> Option<String> {
     within(left, |room| {
+        if let Of::List(reads, _) = &of.of {
+            return of_type(reads, None, &of.description, room);
+        }
         let mut schema = Record::default();
         if let Of::Several(several) = &of.of {
             describes(&mut schema, &of.description, room)?;

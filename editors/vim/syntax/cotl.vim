@@ -130,6 +130,12 @@ syn match cotlOneOf /\v%([A-Za-z_][A-Za-z0-9_]*[ \t]*\.[ \t]*)@<=[A-Za-z_][A-Za-
 syn region cotlSeveral matchgroup=cotlOperator start=/=/ matchgroup=NONE excludenl end=/\v$%(\_s*\|)@!/ contained transparent contains=cotlOneOf,cotlOperator,cotlComment
 syn match cotlSeveralName /[A-Za-z_][A-Za-z0-9_]*/ contained nextgroup=cotlSeveral skipwhite
 syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=record%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@=/ nextgroup=cotlSeveralName skipwhite
+" A list that is read as a whole, by the type of its elements.
+syn match cotlListType /\v%(\.[ \t]*)@<!%([A-Za-z0-9_])@1<!%(text|int|num|duration|time|bytes|bool|list|words|record|any)%([A-Za-z0-9_]|[ \t]*\.)@!/ contained
+syn region cotlElements matchgroup=cotlBracket start=/\[/ end=/\]/ contained transparent contains=cotlElements,cotlOneOf,cotlListType,cotlOperator,cotlComment,cotlText
+syn match cotlListIs /=/ contained nextgroup=cotlElements skipwhite
+syn match cotlListName /[A-Za-z_][A-Za-z0-9_]*/ contained nextgroup=cotlListIs skipwhite
+syn match cotlItemWord /\v%(^%ufeff?[ \t]*)@<=record%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=[ \t]*\[)@=/ nextgroup=cotlListName skipwhite
 
 " The line that says the place.
 syn match cotlPlaceWord /\v%([A-Za-z0-9_.])@1<!%(pack|lines)%([A-Za-z0-9_])@!/ contained
@@ -179,6 +185,9 @@ hi def link cotlDeclared Type
 hi def link cotlRecordName Type
 hi def link cotlSeveralName Type
 hi def link cotlOneOf Type
+hi def link cotlListName Type
+hi def link cotlListType Type
+hi def link cotlListIs Operator
 hi def link cotlCase Type
 
 let b:current_syntax = 'cotl'

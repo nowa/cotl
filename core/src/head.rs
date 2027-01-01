@@ -5,6 +5,8 @@
 //! of one from somewhere: a command line, a binding, a call of an agent. For both it
 //! needs the head as the file writes it, and nothing of the steps.
 
+use std::sync::Arc;
+
 /// The type that a parameter of an action is written with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -38,6 +40,9 @@ pub enum ParamType {
     /// A record that the file declares, by its name, or one of a file that it uses, behind
     /// its name for that file: `lib.release`.
     Named(Box<str>),
+    /// A list that the file declares, `record NAME = [TYPE]`, by its name as [`Self::Named`]
+    /// has one, with the type of its elements as the file that declares it writes it.
+    NamedList(Box<str>, Arc<Self>),
 }
 
 impl ParamType {
@@ -56,7 +61,7 @@ impl ParamType {
             Self::Words => "words".to_owned(),
             Self::Record => "record".to_owned(),
             Self::ListOf(of) => format!("[{}]", of.written()),
-            Self::Named(name) => name.to_string(),
+            Self::Named(name) | Self::NamedList(name, _) => name.to_string(),
             Self::OneOf(texts) => {
                 let texts: Vec<String> = texts
                     .iter()

@@ -19,7 +19,13 @@ impl<'a> Finder<'a> {
     fn names_a_record(&mut self, name: &'a Name) {
         let shown = name.text();
         if let Some(record) = self.records.named(name, self.used) {
-            if record.fields().is_none() {
+            if record.elements().is_some() {
+                let message = format!(
+                    "`{shown}` is a list, and a part names a record that is declared with fields"
+                );
+                let hint = "`if kind(VALUE) == \"list\"` asks whether a value is one";
+                self.report(Found::syntax(name.span(), message).hint(hint));
+            } else if record.fields().is_none() {
                 let message = format!(
                     "`{shown}` is itself one of several records, and a part names those that are declared with fields"
                 );

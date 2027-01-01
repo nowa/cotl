@@ -17,7 +17,8 @@ use crate::functions::KindSet;
 use crate::head::ParamType;
 use crate::host::Host;
 use crate::json::write_text;
-use crate::names::{lower, records};
+use crate::names::lower;
+use crate::names::records::{self, Records};
 use crate::parse;
 use crate::reads::{Declaration, Reads};
 use crate::schemas::{self, Property};
@@ -56,7 +57,8 @@ impl PublicKind {
     }
 }
 
-/// A parameter of a public action or function, or a field of a declared record.
+/// A parameter of a public action or function, or a field of a declared record. A type that
+/// is a list which another file declares is a [`ParamType::Named`] here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PublicParam {
@@ -92,12 +94,14 @@ pub struct PublicName {
     /// The records of which a declared one is one, as the file names them. None for one that
     /// is declared with fields.
     pub one_of: Vec<String>,
+    /// The type of its elements, of a declared list: `record NAME = [TYPE]`.
+    pub list_of: Option<ParamType>,
     /// The kinds of value that it may give, as far as the text says them, in the order
     /// of [`Kind::ALL`]: every kind where nothing is known, and none where it fails
     /// each time. An action that returns nothing gives `none`, and a pattern has no kind.
     pub gives: Vec<Kind>,
     /// The JSON Schema, draft 2020-12, of the arguments of an action, or of a declared
-    /// record: an object, as JSON on one line. A function and a `let` have none, nor has
+    /// record or list, as JSON on one line. A function and a `let` have none, nor has
     /// one with which the schemas of the file would have more than 16 MiB together, and each
     /// behind it, nor one that would stand deeper than JSON is read.
     pub schema: Option<String>,
@@ -131,8 +135,8 @@ impl PublicParam {
 impl PublicName {
     /// The head as a file writes it: `action build(target: text, fast: bool = false)`,
     /// `fn width(t)`, `let limit`. Of a declared record it is `record release`, without the
-    /// fields, of which each has a line of its own, and `record change = added | removed` of
-    /// one that is one of several.
+    /// fields, of which each has a line of its own, `record change = added | removed` of one
+    /// that is one of several, and `record releases = [release]` of a list.
     pub fn head(&self) -> String {
         let word = match self.kind {
             PublicKind::Action => "action",
@@ -141,6 +145,13 @@ impl PublicName {
             PublicKind::Let | PublicKind::Pattern => "let",
         };
         let params: Vec<String> = self.params.iter().map(PublicParam::head).collect();
+        match (self.kind, &self.list_of) {
+            (PublicKind::Record, Some(of)) => format!("{word} {} = [{}]", self.name, of.written()),
+            _ => self.head_of_others(word, &params),
+        }
+    }
+
+    fn head_of_others(&self, word: &str, params: &[String]) -> String {
         match self.kind {
             PublicKind::Record if !self.one_of.is_empty() => {
                 format!("{word} {} = {}", self.name, self.one_of.join(" | "))
@@ -168,13 +179,18 @@ impl PublicName {
 }
 
 /// The parameters of a head. One without a type is of the type `untyped`.
-fn params_of(source: &str, params: &[Param], untyped: Option<&ParamType>) -> Vec<PublicParam> {
+fn params_of(
+    source: &str,
+    params: &[Param],
+    untyped: Option<&ParamType>,
+    records: &Records,
+) -> Vec<PublicParam> {
     params
         .iter()
         .map(|param| PublicParam {
             name: param.name.text.to_string(),
             kind: match &param.kind {
-                Some((kind, _)) => Some(lower::type_of(kind)),
+                Some((kind, _)) => Some(lower::type_of(kind, records, &[])),
                 None => untyped.cloned(),
             },
             default: param
@@ -187,12 +203,12 @@ fn params_of(source: &str, params: &[Param], untyped: Option<&ParamType>) -> Vec
 }
 
 /// The fields of a declared record.
-fn fields_of(source: &str, fields: &[Member]) -> Vec<PublicParam> {
+fn fields_of(source: &str, fields: &[Member], records: &Records) -> Vec<PublicParam> {
     let fields = fields.iter().map(|field| {
         let default = field.default.as_ref();
         PublicParam {
             name: field.name.text.to_string(),
-            kind: Some(lower::type_of(&field.kind.0)),
+            kind: Some(lower::type_of(&field.kind.0, records, &[])),
             default: default.map(|value| on_one_line(value.span.of(source))),
             description: lower::description_of(source, &field.comment),
         }
@@ -272,11 +288,13 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
     // Those of the file stand before what it reads of others, and win.
     let made = form.records.iter().rev().map(|of| (of.name.as_str(), of));
     let made_records: HashMap<&str, &Rc<Declaration>> = made.collect();
+    let limits = host.place().limits();
+    let records = records::lists_of(&parsed.file, source, limits);
     let mut left = MOST_OF_SCHEMAS;
-    let mut work = records::reader_of_defaults(host.place().limits());
+    let mut work = records::reader_of_defaults(limits);
     let mut names = Vec::new();
     for item in &parsed.file.items {
-        let (mut schema, mut one_of) = (None, Vec::new());
+        let (mut schema, mut one_of, mut list_of) = (None, Vec::new(), None);
         let (kind, name, params, gives) = match &item.kind {
             ItemKind::Action(action) => {
                 let made = made_actions.get(&*action.name.text);
@@ -285,14 +303,14 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
                 (
                     PublicKind::Action,
                     &action.name,
-                    params_of(source, &action.params, Some(&ParamType::Text)),
+                    params_of(source, &action.params, Some(&ParamType::Text), &records),
                     kinds(&actions, &action.name.text),
                 )
             }
             ItemKind::Function(function) => (
                 PublicKind::Function,
                 &function.name,
-                params_of(source, &function.params, None),
+                params_of(source, &function.params, None, &records),
                 kinds(&functions, &function.name.text),
             ),
             ItemKind::Record(declared) => {
@@ -300,11 +318,17 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
                 schema = made.and_then(|made| schemas::of_record(made, &mut left));
                 let names = declared.several().iter();
                 one_of = names.map(|one| one.text().into_owned()).collect();
+                list_of = made.and_then(|made| Some((**made.elements()?).clone()));
+                let gives = if list_of.is_some() {
+                    Kind::List
+                } else {
+                    Kind::Record
+                };
                 (
                     PublicKind::Record,
                     &declared.name,
-                    fields_of(source, declared.fields()),
-                    vec![Kind::Record],
+                    fields_of(source, declared.fields(), &records),
+                    vec![gives],
                 )
             }
             ItemKind::Let { name, value } => match value.kind {
@@ -323,6 +347,7 @@ pub(crate) fn of(forms: &[Form], source: &str, host: &Host) -> Vec<PublicName> {
             description: lower::description_of(source, &item.comment),
             params,
             one_of,
+            list_of,
             gives,
             schema,
         });

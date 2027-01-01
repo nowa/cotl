@@ -10,8 +10,9 @@ use crate::tables::{HashMap, HashSet};
 use std::borrow::Cow;
 use std::rc::Rc;
 
+use super::records::Records;
 use super::values::{kinds_taken, taken};
-use super::{Finder, Head, Local, listed};
+use super::{Finder, Head, Local, Used, listed};
 use crate::about::{About, Spot, Why};
 use crate::failure::Work;
 use crate::finding::{Code, Found};
@@ -71,10 +72,15 @@ impl<'s> Slot<'s> {
     /// A parameter of a head of the file. One of an action that has no type is a text,
     /// and one of a function takes any value. Where the value after `=` is `none`, the
     /// parameter takes `none` beside its type: that is how a head says "not given".
-    pub(super) fn of_param(param: &'s Param, of_action: bool) -> Self {
+    pub(super) fn of_param(
+        param: &'s Param,
+        of_action: bool,
+        records: &Records,
+        used: &[Used<'_>],
+    ) -> Self {
         let mut schema = match &param.kind {
             Some((Type::Any, _)) => None,
-            Some((kind, _)) => Some(schema_of(kind)),
+            Some((kind, _)) => Some(schema_of(kind, records, used)),
             None if of_action => Some(only(Kinds::TEXT)),
             None => None,
         };
@@ -137,7 +143,7 @@ fn only(kinds: Kinds) -> Schema {
 
 /// What a parameter takes by its type. A value that goes from one unit of a file to
 /// another is no JSON on its way, so each type takes its own kind of value alone.
-fn schema_of(kind: &Type) -> Schema {
+fn schema_of(kind: &Type, records: &Records, used: &[Used<'_>]) -> Schema {
     match kind {
         Type::Any => Schema::any(),
         Type::Text => only(Kinds::TEXT),
@@ -152,10 +158,11 @@ fn schema_of(kind: &Type) -> Schema {
             items: Some(Box::new(only(Kinds::TEXT))),
             ..only(Kinds::ARRAY)
         },
-        // What fields a declared record has is read by its declaration.
+        // What fields a declared record has, and what elements a list, is read by its declaration.
+        Type::Named(name) if records.elements(name, used).is_some() => only(Kinds::ARRAY),
         Type::Record | Type::Named(_) => only(Kinds::OBJECT),
         Type::ListOf(of) => Schema {
-            items: Some(Box::new(schema_of(&of.0))),
+            items: Some(Box::new(schema_of(&of.0, records, used))),
             ..only(Kinds::ARRAY)
         },
         Type::OneOf(texts) => Schema {
@@ -331,7 +338,7 @@ impl<'a> Finder<'a> {
                 continue;
             };
             self.value(default);
-            let slot = Slot::of_param(param, of_action);
+            let slot = Slot::of_param(param, of_action, self.records, self.used);
             let Some(schema) = &slot.schema else { continue };
             let before = self.found.len();
             self.fits(default, schema, &Spot::Of(slot.name, &Spot::Named(of)));

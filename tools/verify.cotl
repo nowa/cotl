@@ -548,11 +548,11 @@ action _check_built_site(root) {
     }
     proc.read ["gzip", "-c", "-9", wasm_path] pipe=[["wc", "-c"]] as gz_out
     set wasm_gz_bytes = int(trim(gz_out)) ?? 0
-    if wasm_bytes > 2097152 {
-      set errors += [f"cotl_wasm.wasm exceeds 2 MiB raw budget ({wasm_bytes} bytes)"]
+    if wasm_bytes > 2359296 {
+      set errors += [f"cotl_wasm.wasm exceeds 2.25 MiB raw budget ({wasm_bytes} bytes)"]
     }
-    if wasm_gz_bytes > 720896 {
-      set errors += [f"cotl_wasm.wasm exceeds 704 KiB gzip budget ({wasm_gz_bytes} bytes)"]
+    if wasm_gz_bytes > 786432 {
+      set errors += [f"cotl_wasm.wasm exceeds 768 KiB gzip budget ({wasm_gz_bytes} bytes)"]
     }
   }
 

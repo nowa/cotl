@@ -1,5 +1,5 @@
-//! The records that a file declares, each ready to be read by, and the types that its heads
-//! are written with (RFC 0017, "The language: records that a file declares").
+//! The records and the lists that a file declares, each ready to be read by, and the types that
+//! its heads are written with (RFC 0017, "The language: records that a file declares").
 //!
 //! A declaration may name one that stands below it, or one of a file that is used. So the
 //! declarations of a file are made in the order in which they need one another, and one that
@@ -7,17 +7,19 @@
 //! the same one: how much a file takes goes by its text, and not by what the text stands for.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::Used;
 use super::arguments::one_of;
-use super::lower::description_of;
+use super::lower::{description_of, type_of};
 use crate::about::{About, Spot};
 use crate::failure::{FailureCode, Fallible, Work};
 use crate::finding::{Code, Found, Kept};
+use crate::head::ParamType;
 use crate::host::nearest_within;
 use crate::ops::negative;
 use crate::pack::{Kinds, Limits};
-use crate::reads::{Declaration, Field, Lack, NoTag, Of, Reads, Refused, Several};
+use crate::reads::{Declaration, Field, Lack, NoTag, Reads, Refused, Several};
 use crate::span::Span;
 use crate::tables::{HashMap, HashSet};
 use crate::tree::{
@@ -95,7 +97,7 @@ fn reads(
         Type::ListOf(of) => Reads::List(Rc::new(reads(&of.0, own, used)?)),
         Type::Words => Reads::List(Rc::new(Reads::Of(Kinds::TEXT))),
         Type::OneOf(texts) => Reads::OneOf(Rc::new(one_of(texts))),
-        Type::Named(name) => Reads::Record(one_named(name, own, used)?),
+        Type::Named(name) => one_named(name, own, used)?.reads(),
         kind => Reads::Of(alone(kind)),
     })
 }
@@ -122,9 +124,14 @@ impl Records {
         self.0.iter().map(|(name, of)| (&**name, of))
     }
 
-    /// The declared record of a name that a part of a `match` has.
+    /// What a name stands for that a type or a part of a `match` has.
     pub(crate) fn named(&self, name: &Name, used: &[Used<'_>]) -> Option<Rc<Declaration>> {
         one_named(name, &|name| self.get(name).cloned(), used)
+    }
+
+    /// The type of the elements, as a host is told of it, where a name stands for a list.
+    pub(crate) fn elements(&self, name: &Name, used: &[Used<'_>]) -> Option<Arc<ParamType>> {
+        self.named(name, used)?.elements().cloned()
     }
 }
 
@@ -186,12 +193,13 @@ fn named(mut kind: &Type) -> Option<&Name> {
     }
 }
 
-/// The names of the records that a declaration needs: those of its fields, or those of which
-/// it is one.
+/// The names of the records that a declaration needs: those of its fields, those of which it is
+/// one, or that of its elements.
 fn names_of(declared: &Declared) -> impl Iterator<Item = &Name> {
     let of_fields = declared.fields().iter();
     let of_fields = of_fields.filter_map(|field| named(&field.kind.0));
-    of_fields.chain(declared.several())
+    let of_list = declared.list().and_then(|(kind, _)| named(kind));
+    of_fields.chain(declared.several()).chain(of_list)
 }
 
 /// The value that is written, as a declaration has it after a `=`. Nothing where one is
@@ -312,6 +320,16 @@ pub(crate) fn declared(
     (making.records, making.found.in_order())
 }
 
+/// The records of a text that is read by its grammar alone, where it declares a list: the type
+/// of its elements belongs to the head of an action. What is wrong with them is not told.
+pub(crate) fn lists_of(file: &File, source: &str, limits: Limits) -> Records {
+    let is_list = |item: &tree::Item| matches!(&item.kind, ItemKind::Record(declared) if declared.list().is_some());
+    if !file.items.iter().any(is_list) {
+        return Records::default();
+    }
+    declared(file, source, limits, &[], Vec::new(), &mut 0).0
+}
+
 /// The warning of a field that is written where a declaration reads the record, which has
 /// none of that name and so drops it. `left` is the work that is left for the nearest names.
 pub(crate) fn no_field(name: &str, span: Span, of: &Declaration, left: &mut u64) -> Found {
@@ -329,7 +347,7 @@ pub(crate) fn no_field(name: &str, span: Span, of: &Declaration, left: &mut u64)
 
 /// The record as which a value that is written is read, where its tag says so.
 fn read_as<'d>(fields: &[tree::Field], of: &'d Rc<Declaration>) -> Option<&'d Rc<Declaration>> {
-    let Of::Several(several) = &of.of else {
+    let Some(several) = of.several_of() else {
         return Some(of);
     };
     let is_tag = |field: &&tree::Field| matches!(&field.key, Key::Word(name) | Key::Text(name) if *name.text == *several.tag.as_str());
@@ -433,8 +451,10 @@ impl<'a> Making<'a> {
     }
 
     fn make(&mut self, declared: &'a Declared) {
-        if let DeclaredOf::Several(names) = &declared.of {
-            return self.make_several(&declared.name, names);
+        match &declared.of {
+            DeclaredOf::Several(names) => return self.make_several(&declared.name, names),
+            DeclaredOf::List(kind, _) => return self.make_list(&declared.name, kind),
+            DeclaredOf::Fields(..) => {}
         }
         let mut fields = Vec::with_capacity(declared.fields().len());
         for field in declared.fields() {
@@ -456,6 +476,28 @@ impl<'a> Making<'a> {
         }
         let name = &declared.name;
         let made = Declaration::new(Text::new(&*name.text), self.description(name), fields);
+        self.keep(name, made);
+    }
+
+    /// Makes the declaration of a list.
+    fn make_list(&mut self, name: &'a Word, kind: &'a Type) {
+        self.names_one(kind);
+        let Some(reads) = self.records.reads(kind, self.used) else {
+            return;
+        };
+        let elements = match type_of(kind, &self.records, self.used) {
+            ParamType::ListOf(of) => *of,
+            // `[any]`, of which the parser told.
+            _ => ParamType::Any,
+        };
+        let description = self.description(name);
+        let name_of = Text::new(&*name.text);
+        let made = Declaration::list(name_of, description, reads, Arc::new(elements));
+        self.keep(name, made);
+    }
+
+    /// Takes a declaration that is made, unless it has too much in it.
+    fn keep(&mut self, name: &Word, made: Declaration) {
         let message = if made.size() > MOST_FIELDS {
             format!(
                 "`{}` has {} fields, with those of the records that it names, and the most are {MOST_FIELDS}",
@@ -497,7 +539,12 @@ impl<'a> Making<'a> {
                 continue;
             };
             let shown = one.text();
-            let found = if made.fields().is_none() {
+            let found = if made.elements().is_some() {
+                let message = format!(
+                    "`{shown}` is a list, and `{of}` names records that are declared with fields"
+                );
+                Found::syntax(one.span(), message)
+            } else if made.fields().is_none() {
                 let message = format!(
                     "`{shown}` is itself one of several records, and `{of}` names those that are declared with fields"
                 );

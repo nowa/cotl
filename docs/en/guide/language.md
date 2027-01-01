@@ -239,7 +239,7 @@ let NAME = VALUE
 fn NAME(a, b) = VALUE   |   fn NAME(a, b: int = 3) { STEPS }
 keep NAME = VALUE
 action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
-record NAME { FIELD: TYPE, FIELD: TYPE = VALUE }   |   record NAME = RECORD | RECORD
+record NAME { FIELD: TYPE, FIELD: TYPE = VALUE }   |   record NAME = RECORD | RECORD   |   record NAME = [TYPE]
 example VALUE gives VALUE   |   example VALUE given {folder: "/srv"} gives VALUE
 on EVENT ["ASKED"] [held 2m] [every 15m] [mode queue 20] [when VALUE] { STEPS }
 on EVENT [when VALUE] => VALUE
@@ -281,13 +281,13 @@ example release(json.parse("[1, 2]")) ?? none gives none
 
 A field that is left out has the value after `=`, one that is not declared is dropped, and what does not fit fails with `bad_input`. `cotl check` knows the fields then, so `r.tagname` is an error before anything runs, also where a `??` stands behind it ([Checks before a run](../reference/types.md)). How a declaration is written and read: [Records that a file declares](../reference/records.md). Where such a value is one of several kinds, `record change = added | removed` reads it as the one that its text `kind` names, and `match c { added => c.path; removed => none }` has a part for each: `cotl check` says which one is missing ([One of several records](../reference/records.md#one-of-several-records)).
 
-Where the data is a list as a whole, as the answers of many services are, put it into a record with a field for the list, and read that:
+Where the data is a list as a whole, as the answers of many services are, name the type of its elements in brackets ([A list that is read as a whole](../reference/records.md#a-list-that-is-read-as-a-whole)):
 
 ```cotl
 record review { number: int, state: text }
-record answer { reviews: [review] }
+record reviews = [review]
 
-fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
+fn reviews_of(out) = reviews(json.parse(out))
 
 example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
 example reviews_of('{"message": "Not Found"}') ?? none gives none

@@ -665,9 +665,11 @@ impl<'a> Finder<'a> {
         match called {
             Called::OfFile(function) => {
                 self.reach(Unit::Function(&function.name.text));
+                let (records, used) = (self.records, self.used);
                 let callee = self.callee(kind::FUNCTION, function, || {
                     let params = function.params.iter();
-                    params.map(|param| Slot::of_param(param, false)).collect()
+                    let slot = |param| Slot::of_param(param, false, records, used);
+                    params.map(slot).collect()
                 });
                 self.in_order(&text, &callee, arguments, span);
             }

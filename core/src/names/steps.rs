@@ -282,9 +282,11 @@ impl<'a> Finder<'a> {
             if let Some(word) = call.each.as_ref().and_then(|each| each.apart) {
                 self.apart.push((word, &action.name.text));
             }
+            let (records, used) = (self.records, self.used);
             let callee = self.callee(kind::ACTION, action, || {
                 let params = action.params.iter();
-                params.map(|param| Slot::of_param(param, true)).collect()
+                let slot = |param| Slot::of_param(param, true, records, used);
+                params.map(slot).collect()
             });
             let main = action.params.first().map(|param| &*param.name.text);
             self.by_name(

@@ -11,10 +11,12 @@
 
 use std::fmt::Write as _;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::about::{self, About, Spot, Step};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::functions::{KindSet, read_base64};
+use crate::head::ParamType;
 use crate::json::{Json, write_text};
 use crate::names::{kinds_taken, taken};
 use crate::one_of::{OneOf, listed};
@@ -36,7 +38,7 @@ pub(crate) enum Reads {
     Record(Rc<Declaration>),
 }
 
-/// A record that a file declares.
+/// What a file declares with `record`.
 #[derive(Debug)]
 pub(crate) struct Declaration {
     pub(crate) name: Text,
@@ -55,6 +57,8 @@ pub(crate) struct Declaration {
 pub(crate) enum Of {
     /// These fields.
     Fields(Fields),
+    /// A list, by what it reads and what its elements are, as a host is told of them.
+    List(Reads, Arc<ParamType>),
     /// One of several records, by the text of a field that each of them has.
     Several(Several),
 }
@@ -372,6 +376,31 @@ impl Declaration {
         }
     }
 
+    /// A list that is read as a whole. `elements` is the type of its elements as a host is told
+    /// of it.
+    pub(crate) fn list(
+        name: Text,
+        description: Vec<String>,
+        reads: Reads,
+        elements: Arc<ParamType>,
+    ) -> Self {
+        Self {
+            name,
+            description,
+            size: reads.size(),
+            depth: reads.depth(),
+            of: Of::List(reads, elements),
+        }
+    }
+
+    /// What its name reads, as a type and as a function.
+    pub(crate) fn reads(self: &Rc<Self>) -> Reads {
+        match &self.of {
+            Of::List(reads, _) => reads.clone(),
+            Of::Fields(_) | Of::Several(_) => Reads::Record(self.clone()),
+        }
+    }
+
     /// What is known of a value that a declaration has read as one of these of its records:
     /// one of them alone, where that says as much, the declaration itself, or a part of it. No
     /// value is read by a part. Of no records there is nothing.
@@ -406,18 +435,34 @@ impl Declaration {
         }))
     }
 
-    /// The fields that it is declared with, where it is not one of several records.
+    /// The fields that it is declared with, where it is not one of several records, or a list.
     pub(crate) const fn fields(&self) -> Option<&Fields> {
         match &self.of {
             Of::Fields(fields) => Some(fields),
-            Of::Several(_) => None,
+            Of::Several(_) | Of::List(..) => None,
+        }
+    }
+
+    /// The records of which it is one, where it is one of several.
+    pub(crate) const fn several_of(&self) -> Option<&Several> {
+        match &self.of {
+            Of::Several(several) => Some(several),
+            Of::Fields(_) | Of::List(..) => None,
+        }
+    }
+
+    /// The type of its elements as a host is told of it, where it is a list.
+    pub(crate) const fn elements(&self) -> Option<&Arc<ParamType>> {
+        match &self.of {
+            Of::List(_, elements) => Some(elements),
+            Of::Fields(_) | Of::Several(_) => None,
         }
     }
 
     /// The records that it may give: itself, or those of which it is one.
     pub(crate) fn each(self: &Rc<Self>) -> &[Rc<Self>] {
         match &self.of {
-            Of::Fields(_) => std::slice::from_ref(self),
+            Of::Fields(_) | Of::List(..) => std::slice::from_ref(self),
             Of::Several(several) => &several.all,
         }
     }
@@ -432,15 +477,14 @@ impl Declaration {
 
     /// What a value becomes that is read by it: see [`Reads::read`].
     fn read(&self, value: &Value, work: &mut Work) -> Read {
-        let Value::Record(record) = value else {
-            return Err(Refused::kind(Kinds::OBJECT, value));
-        };
-        match &self.of {
-            Of::Fields(fields) => fields.read(record, work),
-            Of::Several(several) => {
+        match (&self.of, value) {
+            (Of::Fields(fields), Value::Record(record)) => fields.read(record, work),
+            (Of::Several(several), Value::Record(record)) => {
                 work.count(1)?;
                 several.told(record)?.read(value, work)
             }
+            (Of::List(reads, _), _) => reads.read(value, work),
+            _ => Err(Refused::kind(Kinds::OBJECT, value)),
         }
     }
 
@@ -464,6 +508,8 @@ impl Declaration {
             Of::Fields(fields) => fields,
             // Of one whose tag fits none of them it is told as it is read.
             Of::Several(several) => return several.told(record).ok()?.given_by_host(record),
+            // No type holds the declaration of a list: it holds what that reads.
+            Of::List(..) => return None,
         };
         let mut made: Option<Record> = None;
         for field in &fields.all {

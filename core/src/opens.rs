@@ -434,6 +434,7 @@ fn may_open(kind: &ParamType) -> bool {
         | ParamType::Bytes => false,
         ParamType::OneOf(texts) => texts.iter().any(|text| text.starts_with('-')),
         ParamType::ListOf(of) => may_open(of),
+        ParamType::NamedList(_, of) => may_open(of),
         ParamType::Any
         | ParamType::Named(_)
         | ParamType::Text

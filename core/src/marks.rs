@@ -898,6 +898,9 @@ impl<'a> Marker<'a> {
         for name in declared.several() {
             self.type_name(name);
         }
+        if let Some((kind, span)) = declared.list() {
+            self.kind(kind, span);
+        }
         for field in declared.fields() {
             // One in quotes is a text, as in a record.
             let Span { start, end } = field.name.span;

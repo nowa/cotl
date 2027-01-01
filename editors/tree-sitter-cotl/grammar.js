@@ -135,17 +135,21 @@ module.exports = grammar({
       field('steps', $.block),
     ),
 
-    // A record that the file declares: with its fields, or as one of several records.
+    // A record that the file declares: with its fields, as one of several records, or as a
+    // list that is read as a whole.
     declaration: $ => seq(
       'record',
       field('name', $.word),
       choice(
         seq('{', held($.member), '}'),
         seq('=', $._one_of, repeat1(seq('|', $._one_of))),
+        seq('=', field('type', alias($._list_of, $.type))),
       ),
     ),
 
     _one_of: $ => field('one_of', alias($._name_of_line, $.name)),
+
+    _list_of: $ => seq('[', $.type, ']'),
 
     member: $ => seq(
       field('name', choice($.word, $.text)),
@@ -175,7 +179,7 @@ module.exports = grammar({
       'any',
       'record',
       seq($.text, repeat(seq('|', $.text))),
-      seq('[', $.type, ']'),
+      $._list_of,
       // A record that is declared here or, behind the name of a file, in that one.
       $.name,
     ),

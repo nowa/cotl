@@ -78,8 +78,17 @@ fn duration(word: &str) -> Option<Value> {
 }
 
 /// Whether a parameter gets one element for each word: a `list` or a `[TYPE]`.
-const fn takes_several(kind: &ParamType) -> bool {
-    matches!(kind, ParamType::List | ParamType::ListOf(_))
+fn takes_several(kind: &ParamType) -> bool {
+    matches!(kind, ParamType::List) || elements(kind).is_some()
+}
+
+/// The type of the elements of a `[TYPE]`, or of a list that a file declares.
+fn elements(kind: &ParamType) -> Option<&ParamType> {
+    match kind {
+        ParamType::ListOf(of) => Some(of),
+        ParamType::NamedList(_, of) => Some(of),
+        _ => None,
+    }
 }
 
 /// The value that a word is for a parameter of a type, or for one of its elements, or why it
@@ -116,6 +125,7 @@ fn read(name: &str, kind: &ParamType, word: &str) -> Result<Value, String> {
             _ => no("time of RFC 3339, as `2026-11-30T09:05:00Z`"),
         },
         ParamType::ListOf(of) => read(name, of, word),
+        ParamType::NamedList(_, of) => read(name, of, word),
         // The record is held to its declaration once each argument has its words.
         ParamType::Record | ParamType::Named(_) => match by("json.parse") {
             Ok(value @ Value::Record(_)) => Ok(value),
@@ -140,8 +150,9 @@ fn read(name: &str, kind: &ParamType, word: &str) -> Result<Value, String> {
 fn unsayable(name: &str, kind: &ParamType) -> Option<(String, String)> {
     let several = "a word may be meant as digits, as base64 or as a path";
     let written = kind.written();
-    let element = match kind {
-        ParamType::Bytes => {
+    let element = match elements(kind) {
+        Some(of) => of,
+        None if *kind == ParamType::Bytes => {
             return Some((
                 format!("`{name}` is of type `bytes`, and {several}"),
                 format!(
@@ -149,10 +160,9 @@ fn unsayable(name: &str, kind: &ParamType) -> Option<(String, String)> {
                 ),
             ));
         }
-        ParamType::ListOf(of) => of,
-        _ => return None,
+        None => return None,
     };
-    let why = match &**element {
+    let why = match element {
         ParamType::Bytes => {
             return Some((
                 format!("`{name}` is of type `{written}`, and {several}"),
@@ -162,7 +172,8 @@ fn unsayable(name: &str, kind: &ParamType) -> Option<(String, String)> {
             ));
         }
         ParamType::Bool => "no word is a `bool`",
-        ParamType::List | ParamType::Words | ParamType::ListOf(_) => "no word is a list",
+        ParamType::List | ParamType::Words => "no word is a list",
+        of if elements(of).is_some() => "no word is a list",
         _ => return None,
     };
     Some((
@@ -432,7 +443,7 @@ fn taken(param: &HeadParam) -> String {
         (ParamType::Bool, Some("false")) => option,
         (ParamType::Bool, Some("true")) => format!("--no-{}", param.name.replace('_', "-")),
         (ParamType::Bool, _) => format!("{option}|--no-{}", param.name.replace('_', "-")),
-        (ParamType::List | ParamType::ListOf(_) | ParamType::Words, _) => {
+        (kind, _) if takes_several(kind) || *kind == ParamType::Words => {
             format!("{} …", param.name.to_uppercase())
         }
         _ => param.name.to_uppercase(),

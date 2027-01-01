@@ -121,12 +121,12 @@ impl Exports {
 }
 
 /// What a file gives to one that uses it.
-pub(crate) fn exports(file: &File, records: &Records) -> Exports {
+pub(crate) fn exports(file: &File, records: &Records, used: &[Used<'_>]) -> Exports {
     let heads = |params: &[crate::tree::Param], of_action: bool| -> Vec<Head> {
         params
             .iter()
             .map(|param| {
-                let slot = arguments::Slot::of_param(param, of_action);
+                let slot = arguments::Slot::of_param(param, of_action, records, used);
                 Head {
                     name: slot.name.to_owned(),
                     needed: slot.needed,
@@ -136,9 +136,9 @@ pub(crate) fn exports(file: &File, records: &Records) -> Exports {
             })
             .collect()
     };
-    let records = records.given();
     let mut exports = Exports {
         records: records
+            .given()
             .map(|(name, of)| (name.to_owned(), of.clone()))
             .collect(),
         ..Exports::default()
@@ -882,7 +882,7 @@ impl<'a> Finder<'a> {
         let actions: Vec<&Action> = actions.collect();
         let heads: Vec<ActionHead> = actions
             .iter()
-            .map(|action| lower::head_of(self.source, action, &[]))
+            .map(|action| lower::head_of(self.source, action, &[], self.records, self.used))
             .collect();
         for unfit in rule(&heads) {
             let action = actions.get(unfit.action);

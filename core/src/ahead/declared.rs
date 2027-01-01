@@ -201,6 +201,8 @@ impl Table {
         let several = match &of.of {
             Of::Fields(fields) => return fields.named(name).map(|field| self.of_field(field)),
             Of::Several(several) => several,
+            // A list has no fields, and no shape of this kind.
+            Of::List(..) => return None,
         };
         let asked = self.fields.get(&part).and_then(|known| known.get(name));
         if let Some(known) = asked {
@@ -236,8 +238,11 @@ impl Table {
         said
     }
 
-    /// What a value is that a declared record has read.
+    /// What a value is that a declared record has read, or a declared list.
     fn of_record<'h>(&mut self, of: &Rc<Declaration>) -> Said<'h> {
+        if let Of::List(reads, _) = &of.of {
+            return self.read(reads);
+        }
         let within = match self.record(of) {
             Part::MAX => Within::Any,
             part => Within::Parts(Parts::one(part)),
@@ -382,6 +387,8 @@ impl Shapes {
 fn lacks_in_json(of: &Declaration, way: &mut Vec<Way>) -> Option<Kinds> {
     let fields = match &of.of {
         Of::Fields(fields) => &fields.all,
+        // It may be empty.
+        Of::List(..) => return None,
         Of::Several(several) => {
             let mut first = None;
             for one in &several.all {
@@ -587,11 +594,11 @@ impl<'h> Look<'_, 'h, '_> {
         }
     }
 
-    /// `NAME(x)` of a declared record.
+    /// `NAME(x)` of a declared record, or of a declared list.
     pub(super) fn read(&mut self, of: &Rc<Declaration>, value: At) {
-        let name = of.name.as_str();
+        let (name, reads) = (of.name.as_str(), of.reads());
         if self.said(value) == TEXT {
-            let kinds = Misfit::of_kind(Vec::new(), Kinds::OBJECT, TEXT);
+            let kinds = Misfit::of_kind(Vec::new(), reads.kinds(), TEXT);
             let (message, about) = kinds.said(&Spot::Named(name), &FailureCode::BadArguments);
             let span = self.span(value);
             let source = self.source;
@@ -606,13 +613,7 @@ impl<'h> Look<'_, 'h, '_> {
             let found = Found::error(Code::BadArguments, span, message);
             return self.tell_of(found, Some(hint), about);
         }
-        self.reads(
-            value,
-            &Reads::Record(of.clone()),
-            false,
-            &Spot::Named(name),
-            &mut Vec::new(),
-        );
+        self.reads(value, &reads, false, &Spot::Named(name), &mut Vec::new());
     }
 
     /// A value that a type of the file reads: one that is written is held to it part by part,

@@ -321,8 +321,9 @@ pub(crate) fn description_of(source: &str, comment: &[Span]) -> Vec<String> {
         .collect()
 }
 
-/// The type that a parameter is written with, as a host is told of it.
-pub(crate) fn type_of(kind: &tree::Type) -> ParamType {
+/// The type that a parameter is written with, as a host is told of it. `records` are those of
+/// the file, and `used` the files that it uses.
+pub(crate) fn type_of(kind: &tree::Type, records: &Records, used: &[Used<'_>]) -> ParamType {
     match kind {
         tree::Type::Any => ParamType::Any,
         tree::Type::Text => ParamType::Text,
@@ -338,15 +339,23 @@ pub(crate) fn type_of(kind: &tree::Type) -> ParamType {
         tree::Type::OneOf(texts) => {
             ParamType::OneOf(texts.iter().map(|text| text.to_string()).collect())
         }
-        tree::Type::ListOf(of) => ParamType::ListOf(Box::new(type_of(&of.0))),
-        tree::Type::Named(name) => ParamType::Named(name.text().into()),
+        tree::Type::ListOf(of) => ParamType::ListOf(Box::new(type_of(&of.0, records, used))),
+        tree::Type::Named(name) => match records.elements(name, used) {
+            Some(elements) => ParamType::NamedList(name.text().into(), elements),
+            None => ParamType::Named(name.text().into()),
+        },
     }
 }
 
 /// The head of an action as its file writes it: the comment lines above it, and
-/// each parameter with its type and the text of the value after its `=`. It is read
-/// from the tree alone, so a host has it of a text that it has not read at a place.
-pub(crate) fn head_of(source: &str, action: &tree::Action, comment: &[Span]) -> ActionHead {
+/// each parameter with its type and the text of the value after its `=`.
+pub(crate) fn head_of(
+    source: &str,
+    action: &tree::Action,
+    comment: &[Span],
+    records: &Records,
+    used: &[Used<'_>],
+) -> ActionHead {
     let params = action
         .params
         .iter()
@@ -355,7 +364,7 @@ pub(crate) fn head_of(source: &str, action: &tree::Action, comment: &[Span]) -> 
             kind: param
                 .kind
                 .as_ref()
-                .map_or(ParamType::Text, |(kind, _)| type_of(kind)),
+                .map_or(ParamType::Text, |(kind, _)| type_of(kind, records, used)),
             default: param
                 .default
                 .as_ref()
@@ -417,7 +426,7 @@ impl<'a> Lower<'a> {
         params
             .iter()
             .map(|param| {
-                let slot = Slot::of_param(param, of_action);
+                let slot = Slot::of_param(param, of_action, records, used);
                 // Every other type takes a value as it is, which the schema says.
                 let reads =
                     param.kind.as_ref().map(|(kind, _)| kind).filter(|kind| {
@@ -458,7 +467,8 @@ impl<'a> Lower<'a> {
     }
 
     fn action(&mut self, action: &'a tree::Action, comment: &[Span]) {
-        let head = head_of(self.finder.source, action, comment);
+        let (records, used) = (self.finder.records, self.finder.used);
+        let head = head_of(self.finder.source, action, comment, records, used);
         let params = self.params(&action.params, true);
         self.finder.slots = 0;
         self.finder.named.clear();

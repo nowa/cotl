@@ -134,7 +134,8 @@ pub fn read_text(source: &str) -> Vec<Finding> {
 ///
 /// A host that lists the actions of several files reads their heads so before it reads
 /// any file at its place, where the actions of the others are mounted. They are the
-/// heads that [`Loaded::heads`] gives once the text is loaded.
+/// heads that [`Loaded::heads`] gives once the text is loaded, but that a list which a file
+/// that is used declares is a [`ParamType::Named`] here: no such file is read.
 ///
 /// # Errors
 ///
@@ -151,12 +152,13 @@ pub fn action_heads(source: &str, host: &Host) -> Result<Vec<(ActionHead, u32)>,
         let findings = parsed.findings.into_iter();
         return Err(findings.map(|found| found.place(&lines)).collect());
     }
+    let records = names::records::lists_of(&parsed.file, source, host.place().limits());
     let mut heads = Vec::new();
     for item in &parsed.file.items {
         if let tree::ItemKind::Action(action) = &item.kind
             && !action.name.text.starts_with('_')
         {
-            let head = names::lower::head_of(source, action, &item.comment);
+            let head = names::lower::head_of(source, action, &item.comment, &records, &[]);
             heads.push((head, lines.position(action.name.span.start).line));
         }
     }

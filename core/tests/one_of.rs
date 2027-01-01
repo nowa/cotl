@@ -261,7 +261,7 @@ fn a_declaration_that_is_written_wrongly_is_told() {
         (format!("{a}record c =\n  a # One.\n  | b\n"), vec![]),
         (
             format!("{a}record c = a"),
-            vec!["3:8 syntax `c` is one of two records or more, and this names one | hint: `record NAME = A | B`; one record is named by its own name".into()],
+            vec!["3:8 syntax `c` is one of two records or more, and this names one | hint: `record NAME = A | B`, or `record NAME = [TYPE]` for a list; one record is named by its own name".into()],
         ),
         (
             format!("{a}record c = a | b | a"),
@@ -277,7 +277,7 @@ fn a_declaration_that_is_written_wrongly_is_told() {
         ),
         (
             format!("{a}record c = a | text"),
-            vec!["3:16 syntax `c` is one of several declared records, and `text` is none | hint: `record NAME = A | B`, where `A` and `B` are declared with their fields".into()],
+            vec!["3:16 syntax `c` is one of several declared records, and `text` is none | hint: `record NAME = A | B`, where `A` and `B` are declared with their fields, or `record NAME = [TYPE]` for a list".into()],
         ),
         (
             format!("{a}record c = {{ x: int }}"),

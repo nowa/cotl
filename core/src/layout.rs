@@ -423,6 +423,9 @@ impl Walk<'_> {
             match &item.kind {
                 ItemKind::Place(_) => {}
                 ItemKind::Record(declared) => {
+                    // The type of a list stands as a value does: apart from the `=`.
+                    let of_list = declared.list().map(|(_, span)| span.start);
+                    self.roles.values.extend(of_list);
                     let DeclaredOf::Fields(Span { start, end }, fields) = &declared.of else {
                         continue;
                     };
@@ -1149,6 +1152,30 @@ mod tests {
             "record added { kind: \"added\" }\n",
             "record removed { kind: \"removed\" }\n",
             "record renamed { kind: \"renamed\" }\n",
+        );
+        assert_eq!(anew(source), wanted);
+    }
+
+    /// The type of a list stands apart from the `=`, and closely in its brackets.
+    #[test]
+    fn a_declared_list_has_the_one_layout() {
+        let source = concat!(
+            "record   a=[ b ]\n",
+            "record b =[[ lib . row ]]# how many\n",
+            "record c = [\"x\"|\"y\"]\n",
+            "record d =\n",
+            "  [\n",
+            "int\n",
+            "]\n",
+        );
+        let wanted = concat!(
+            "record a = [b]\n",
+            "record b = [[lib.row]] # how many\n",
+            "record c = [\"x\" | \"y\"]\n",
+            "record d =\n",
+            "  [\n",
+            "    int\n",
+            "  ]\n",
         );
         assert_eq!(anew(source), wanted);
     }

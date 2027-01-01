@@ -610,3 +610,73 @@ example match given { "a" => 1; else => 2 } gives 1
       (value_part
         then: (number)))
     gives: (number)))
+
+==================
+A list that is read as a whole
+==================
+
+use "lib.cotl" as lib
+record review { user: text }
+record reviews = [review]
+record rows = [[lib.row]] # how many
+record states = ["open" | "closed"]
+record waits = [duration]
+fn f(a: reviews, b: [states]) = lib.table(a)[0]
+---
+
+(file
+  (use
+    file: (text)
+    name: (word))
+  (declaration
+    name: (word)
+    (member
+      name: (word)
+      type: (type)))
+  (declaration
+    name: (word)
+    type: (type
+      (type
+        (name
+          (word)))))
+  (declaration
+    name: (word)
+    type: (type
+      (type
+        (type
+          (name
+            (word)
+            (word))))))
+  (comment)
+  (declaration
+    name: (word)
+    type: (type
+      (type
+        (text)
+        (text))))
+  (declaration
+    name: (word)
+    type: (type
+      (type)))
+  (function
+    name: (word)
+    (parameters
+      (parameter
+        name: (word)
+        type: (type
+          (name
+            (word))))
+      (parameter
+        name: (word)
+        type: (type
+          (type
+            (name
+              (word))))))
+    value: (index
+      base: (function_call
+        function: (name
+          (word)
+          (word))
+        (name
+          (word)))
+      key: (number))))

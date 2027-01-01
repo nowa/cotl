@@ -18,6 +18,7 @@ type      = "text" | "int" | "num" | "duration" | "time" | "bool" | "bytes" | "l
           | text { "|" text } | "[" type "]" | [ word "." ] word
 record    = "record" word "{" member { "," member } [ "," ] "}"
           | "record" word "=" name "|" name { "|" name }
+          | "record" word "=" "[" type "]"
 member    = ( word | text ) ":" type [ "=" written ]
 written   = text | [ "-" ] ( number | duration ) | bytes | "true" | "false" | "none"
           | "[" [ written { "," written } [ "," ] ] "]"
