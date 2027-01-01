@@ -72,6 +72,8 @@ A state is given before the call and the answer that build on it. So a program t
 
 ### The limits of a place
 
+How much a file may take is for your program to say. The sizes of texts, of lists and of files have [defaults](../reference/limits.md), which a place may lower or raise, and the work and the calls of a run are set by the place alone. [Setting the limits](../reference/limits.md#setting-the-limits) has the fields.
+
 - **Units measure work, and not time.** For a condition that is computed at each key, decide how long it may take, measure on the slowest machine that you support how many units that is, and set `units` by it.
 - **Take the limits of actions from real data.** Record the events of some time, play them with `cotl try --events`, and leave room for several times the most that one run used.
 - **Set `calls` by itself.** It limits what is done outside, as how many messages a rule may send. `cotl effects` says already how often most calls are made at most.

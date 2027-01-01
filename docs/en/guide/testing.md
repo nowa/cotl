@@ -144,7 +144,7 @@ With the same rules each run and each call comes as it did, with its time and wh
 
 ## How near the limits are
 
-Each place limits the [units and the calls](../reference/limits.md) of a run. Short data never comes near a limit, and the data of a real day may, so test with the largest that you expect.
+Each place limits the [units and the calls](../reference/limits.md) of a run, and its host sets how many. Short data never comes near a limit, and the data of a real day may, so test with the largest that you expect.
 
 The place in `place.json` gives a run 100,000 units. The second example of this `build.cotl` is the longest output that is expected. An expression makes it, so it need not be written out:
 
