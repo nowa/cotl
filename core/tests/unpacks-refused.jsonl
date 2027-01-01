@@ -1,0 +1,53 @@
+{"format":"zlib","data":"eJxfAAAAAQ==","says":"the data breaks a rule of zlib: a block of the type that is kept back"}
+{"format":"zlib","data":"eJyDAAAAAQ==","says":"the data breaks a rule of zlib: a copy reaches before its first byte"}
+{"format":"zlib","data":"eJwDPwAAAAE=","says":"the data breaks a rule of zlib: a distance that deflate does not have"}
+{"format":"zlib","data":"eJwbAwAAAAAB","says":"the data breaks a rule of zlib: a length that deflate does not have"}
+{"format":"zlib","data":"eJwFwYAAABAAkP9dBQCAAAAAAQ==","says":"the data breaks a rule of zlib: a repeat past the last length"}
+{"format":"zlib","data":"eJysRxIAAAAB","says":"the data breaks a rule of zlib: a repeat with no length before it"}
+{"format":"zlib","data":"eJwAAAAAAQ==","says":"the data breaks a rule of zlib: a stored block whose two lengths differ"}
+{"format":"zlib","data":"eJyFjwAAAAE=","says":"the data breaks a rule of zlib: lengths that leave codes unused"}
+{"format":"zlib","data":"eJyETPIAAAAB","says":"the data breaks a rule of zlib: more codes than their lengths leave"}
+{"format":"zlib","data":"eJz9AAAAAQ==","says":"the data breaks a rule of zlib: more lengths or distances than deflate has"}
+{"format":"zlib","data":"eJwFwQEBAAAAgJCt+b8iAiLVAAAAAQ==","says":"the data breaks a rule of zlib: no code for the end of the block"}
+{"format":"zstd","data":"KLUv/QBo1AAAUogFD4FRHTHN4917TevltistuWDJiy0AAQAA","says":"the data breaks a rule of zstd: Huffman weights do not complete a code"}
+{"format":"zstd","data":"KLUv/QBoZAAAMgECBOEPwVHMsQkAEQACYWE=","says":"the data breaks a rule of zstd: a Huffman code has no pair of longest codes"}
+{"format":"zstd","data":"KLUv/QBobAAAwkECBOAPgUHRraYUAAkAAGI=","says":"the data breaks a rule of zstd: a Huffman code has one symbol"}
+{"format":"zstd","data":"KLUv/QBoaAAAYWxwaGEgb2YgdGhlINQBAPLBBgzQlQ0IoXwBNMBCvacLRJetgRgFlBBdtgYLIHAipgc1AQfwBYjZ/AceYBh4SuPJehzcRB4ChQAAKGhlYmV0AwBY8AaqBJShsA==","says":"the data breaks a rule of zstd: a Huffman code is longer than 11 bits"}
+{"format":"zstd","data":"KLUv/QBoZQAAQgECBOAPROO6gVEhJR8A","says":"the data breaks a rule of zstd: a Huffman stream is not read to its end"}
+{"format":"zstd","data":"KLUv/QBorAAAokUEBPAPgVHzcxBjnE2S0H/p3WIFAA==","says":"the data breaks a rule of zstd: a Huffman tree has more than 255 weights"}
+{"format":"zstd","data":"KLUv/QBoZAAAcgEC4A+BURzEogABIAA=","says":"the data breaks a rule of zstd: a Huffman tree passes the literals' end"}
+{"format":"zstd","data":"KLUv/QBoZAAAcgECBOCkIw+BUa9c8EA9AABDwQBAHhIA","says":"the data breaks a rule of zstd: a Huffman tree's weights have no first states"}
+{"format":"zstd","data":"KLUv/QBobAAAokECBFFfkJcEABgAAGJiYQgAAGEBAAA=","says":"the data breaks a rule of zstd: a Huffman tree's weights have no stream"}
+{"format":"zstd","data":"KLUv/QBYdAEAAqkCiBcva1NqdAx4C+A5/XTptIZvObLwYMbZ9DflUSkGvuRtmz9jus8BAMYpVU8BAAA=","says":"the data breaks a rule of zstd: a Huffman weight is above 11"}
+{"format":"zstd","data":"KLUv/QBoZAAAgXNkJAEA+EoRCQAAgQ==","says":"the data breaks a rule of zstd: a bitstream has no final bit"}
+{"format":"zstd","data":"KLUv/QAlbAAAMB6dHgGhCBkIAALsmR4=","says":"the data breaks a rule of zstd: a bitstream is empty"}
+{"format":"zstd","data":"KLUv/QBYEAAAYmEkAABhCQAAYg==","says":"the data breaks a rule of zstd: a block has bytes after no sequences"}
+{"format":"zstd","data":"KLUv/QBIlAAAYDMsU/e1cGTH+xUBAP9ZkjwAAAj7AQCLAiFQAAD3tXBkx/sVMyxTMAAAsUz3tXBkUQAAx/sVMyxTsUz3tQ==","says":"the data breaks a rule of zstd: a block has more sequences than it can hold"}
+{"format":"zstd","data":"KLUv/SAABQAA","says":"the data breaks a rule of zstd: a block has no literals section"}
+{"format":"zstd","data":"KLUv/SAAAUAA","says":"the data breaks a rule of zstd: a block is larger than its frame allows"}
+{"format":"zstd","data":"KLUv/QBgJQAATBAxl15dXw==","says":"the data breaks a rule of zstd: a block's literals are larger than it"}
+{"format":"zstd","data":"KLUv/SBIVAAAGPxBvgEARik3BBEAAPzJ","says":"the data breaks a rule of zstd: a block's output passes its size"}
+{"format":"zstd","data":"KLUv/QBoTQAAGM5YzgMAfW4I","says":"the data breaks a rule of zstd: a block's sequences are not read to their end"}
+{"format":"zstd","data":"KLUv/QBYHQAAGbUM","says":"the data breaks a rule of zstd: a block's sequences pass its end"}
+{"format":"zstd","data":"KLUv/QAAbgAA","says":"the data breaks a rule of zstd: a block's type is reserved"}
+{"format":"zstd","data":"KLUv/Qg=","says":"the data breaks a rule of zstd: a frame header's reserved bit is set"}
+{"format":"zstd","data":"KLUv/SACAQAA","says":"the data breaks a rule of zstd: a frame's content is not the size its header gives"}
+{"format":"zstd","data":"KLUv/QBoZAAARgECBOAPgVHIeRIAAQAA","says":"the data breaks a rule of zstd: a jump table passes the literals' end"}
+{"format":"zstd","data":"KLUv/QBYDQAAYQ==","says":"the data breaks a rule of zstd: a literals header passes its block's end"}
+{"format":"zstd","data":"KLUv/QBYTQAAYWxwaGEgEAAAb2YBAAA=","says":"the data breaks a rule of zstd: a sequences code is out of range"}
+{"format":"zstd","data":"KLUv/QBoZQAAYgECBOIPgVFa9nIA","says":"the data breaks a rule of zstd: an FSE table is too accurate"}
+{"format":"zstd","data":"KLUv/QBIbQAAMDU5Ak68Nbw1vAEAklClCA==","says":"the data breaks a rule of zstd: an FSE table's counts do not fill it"}
+{"format":"zstd","data":"KLUv/QBoTQAAGPLN8gEA224I","says":"the data breaks a rule of zstd: an offset reaches past the frame's window"}
+{"format":"zstd","data":"KLUv/QBYHQAA0pdi","says":"the data breaks a rule of zstd: coded literals pass their block's end"}
+{"format":"zstd","data":"KLUv/QBYZAAAKGcD00qzAQAXUEULPAAAsyEACBACEQAAA9M=","says":"the data breaks a rule of zstd: literals repeat a Huffman code before any"}
+{"format":"zstd","data":"KLUv/QBIDQAAyA==","says":"the data breaks a rule of zstd: raw literals pass their block's end"}
+{"format":"zstd","data":"KLUv/QBgLQAABQoqHOgVoQ4=","says":"the data breaks a rule of zstd: sequences repeat a table before any"}
+{"format":"zstd","data":"KLUv/QBIRQAAENDQAQAOyAI=","says":"the data breaks a rule of zstd: sequences take more literals than there are"}
+{"format":"zstd","data":"KLUv/QBILQAAYWFhNkE=","says":"the data breaks a rule of zstd: the sequences' reserved bits are set"}
+{"format":"zstd","data":"KHEBAA==","says":"the data does not begin as zstd does"}
+{"format":"zstd","data":"KLUv/QRgUAAA8iJbOKemHsXoH0s5AAD9vuqfArpS","says":"the data gives something else than its checksum says"}
+{"format":"zstd","data":"KLUv/SKnAQ==","says":"the data needs a dictionary, and there is none"}
+{"format":"zstd","data":"KLUv/QCK","says":"the data needs a window of more than 8 MiB"}
+{"format":"zstd","data":"KLUv/QAARQAACn0QAAAAAAA=","says":"the data breaks a rule of zstd: a block's literals are larger than it"}
+{"format":"zstd","data":"KLUv/QAAhQAAVgADgBABAAEAAQADAwMHAA==","says":"the data breaks a rule of zstd: four Huffman streams hold fewer than 6 literals"}
+{"format":"zstd","data":"KLUv/QAARQAACGEBVAABAAM=","says":"the data breaks a rule of zstd: a repeat offset is 0"}

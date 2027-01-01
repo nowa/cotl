@@ -15,6 +15,7 @@ import math
 import re
 import sys
 import time
+import zlib
 from datetime import datetime, timedelta
 
 with open(sys.argv[1], encoding="utf-8") as file:
@@ -183,6 +184,10 @@ def base64_both(stream):
     return len(base64.b64decode(base64.b64encode(stream)))
 
 
+def gzip_decode(page):
+    return len(zlib.decompress(page, wbits=31))
+
+
 def least(done, things, rounds, *given):
     best = float("inf")
     for _ in range(TIMINGS):
@@ -219,5 +224,6 @@ for of, things, rounds, *given in [
     (frames, 2_048, 10, stream),
     (digest, 512, 4, stream),
     (base64_both, 512, 4, stream),
+    (gzip_decode, 64, 20, base64.b64decode(GIVEN["page_gzip"])),
 ]:
     print(of.__name__, f"{least(of, things, rounds, *given):.3f}")

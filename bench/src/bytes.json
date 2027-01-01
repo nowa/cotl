@@ -1,5 +1,5 @@
 {
   "pack": "desk",
   "version": 0,
-  "facts": [{"name": "stream"}]
+  "facts": [{"name": "stream"}, {"name": "page_gzip"}, {"name": "page_zstd"}]
 }

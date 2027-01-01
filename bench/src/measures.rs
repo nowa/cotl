@@ -11,7 +11,7 @@ use cotl_core::{
 use cotl_lsp::{Server, Tool};
 use cotl_rules::{Now, Occurrence, Output, Rules, Setup, Source};
 
-use crate::data::{self, COMMANDS, FILES, FRAMES, ITEMS, LINES, STREAM};
+use crate::data::{self, COMMANDS, FILES, FRAMES, ITEMS, LINES, PAGE, STREAM};
 use crate::in_c;
 
 /// One round of a measure, made ready.
@@ -81,6 +81,8 @@ pub(crate) fn measures(only: Option<&str>) -> Vec<Measure> {
         ("frames", 10, FRAMES),
         ("digest", 4, STREAM),
         ("base64_both", 4, STREAM),
+        ("gzip_decode", 20, PAGE),
+        ("zstd_decode", 20, PAGE),
     ] {
         add(name, rounds, things, Box::new(move || of_bytes(name)));
     }
@@ -241,16 +243,18 @@ fn of_kinds(name: &'static str) -> Round {
     )
 }
 
-/// A `let` of bytes.cotl. Its facts are apart, so that no other measure holds a stream.
+/// A `let` of bytes.cotl. Its facts are apart, so that no other measure holds a stream, and
+/// each has those alone that it reads.
 fn of_bytes(name: &'static str) -> Round {
     let place = include_str!("programs.place.json");
     let host = host_of(place, include_str!("bytes.json"));
     let programs = loaded(include_str!("bytes.cotl"), &host);
-    a_let(
-        name,
-        programs,
-        vec![("stream", Value::bytes(data::stream()))],
-    )
+    let given = match name {
+        "gzip_decode" => ("page_gzip", Value::bytes(data::PAGE_GZIP.to_vec())),
+        "zstd_decode" => ("page_zstd", Value::bytes(data::PAGE_ZSTD.to_vec())),
+        _ => ("stream", Value::bytes(data::stream())),
+    };
+    a_let(name, programs, vec![given])
 }
 
 fn a_let(name: &'static str, programs: Loaded, facts: Vec<(&'static str, Value)>) -> Round {

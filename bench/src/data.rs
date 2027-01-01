@@ -119,13 +119,24 @@ pub(crate) fn stream() -> Vec<u8> {
     stream
 }
 
-/// The facts as one record of JSON, for the programs in other languages. The stream is a
-/// text in base64.
+/// The kibibytes of text in [`PAGE_GZIP`] and in [`PAGE_ZSTD`].
+pub(crate) const PAGE: u32 = 64;
+
+/// A page of English text, the head of an RFC of cotl, as zlib writes it at level 6.
+pub(crate) const PAGE_GZIP: &[u8] = include_bytes!("page.gz");
+
+/// The same page as zstd writes it at level 3.
+pub(crate) const PAGE_ZSTD: &[u8] = include_bytes!("page.zst");
+
+/// The facts as one record of JSON, for the programs in other languages. The stream and the
+/// page are texts in base64.
 pub(crate) fn as_json() -> String {
     let mut facts = facts();
-    let mut written = String::new();
-    cotl_core::tools::write_base64(&stream(), &mut written);
-    facts.push(("stream", Value::text(written)));
+    for (name, bytes) in [("stream", &*stream()), ("page_gzip", PAGE_GZIP)] {
+        let mut written = String::new();
+        cotl_core::tools::write_base64(bytes, &mut written);
+        facts.push((name, Value::text(written)));
+    }
     json(&record(&facts))
 }
 

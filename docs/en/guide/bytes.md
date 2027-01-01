@@ -26,6 +26,7 @@ Neither kind becomes the other by itself, since only you know which encoding is 
 | The text that they are | `utf8.decode(b)` | `utf8.encode(t)` |
 | Hexadecimal digits | `hex.encode(b)` | `hex.decode(t)` |
 | Base64 | `base64.encode(b)`, and with `url=true` that of addresses | `base64.decode(t)`, `url=true` |
+| What was compressed |  | `gzip.decode(b)`, `zlib.decode(b)`, `zstd.decode(b)` |
 | A whole number | `bytes.int(b, order="big")` | `bytes.of_int(n, 4, order="big")` |
 | A list of numbers from 0 to 255 | `bytes.list(b)` | `bytes.of(list)` |
 
@@ -106,6 +107,29 @@ action main(path: text) {
 ```
 
 `bytes.part`, and `slice` of bytes, count one unit each and copy nothing worth the name, so this loop takes time in proportion to the file, also where the parts are many.
+
+## Read what was compressed
+
+A log that was put away is gzip mostly, what a browser or a service sends is gzip or zstd, and the data inside a PNG or a PDF is zlib. Each has a function that gives the bytes:
+
+```cotl
+# Prints the lines of a log, compressed with gzip, that hold a word.
+action main(path: text, word: text) {
+  let log = utf8.decode(gzip.decode(file.bytes(path)))
+  out.print line each line in lines(log) where word in line
+}
+```
+
+The data says how long the result is, and a few hundred bytes may give tens of millions. Nothing that you read can fill the memory: a result is no larger than a value may be. Where the data comes from someone else, say with `most` how much you expect, and what to do with more:
+
+```cotl
+# At most 1 MiB, however much the body would give.
+fn content(body: bytes) = utf8.decode(gzip.decode(body, most=1048576))
+
+example content(x"1f8b08000000000002ffcbc80400ac2a93d802000000") gives "hi"
+```
+
+What is larger than one value is read from the program that decompresses, line by line: start it with `proc.start ["gzip", "-dc", path] output="read"`, and go through `proc.lines`.
 
 ## Put one together
 

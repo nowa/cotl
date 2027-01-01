@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.6-alpha.3
+
+2 January 2027.
+
+### New in the language
+
+- **`gzip.decode`, `zlib.decode` and `zstd.decode`** read what was compressed, as a log that was put away, the body of a request or the inside of a PNG ([Functions](../reference/functions.md)). The result stays within the limits of the place, and `most` says how much a file takes. No other program is needed for it, so a host without child processes has them too. No function compresses.
+
 ## 0.2.6-alpha.2
 
 2 January 2027.

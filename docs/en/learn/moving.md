@@ -38,6 +38,7 @@ Nothing translates a script mechanically: read the old script or plugin, write t
 | `sha256sum file` | `file.sha256(path)` |
 | `head -c 8 file`, `tail -c 8 file` | `file.bytes(path, count=8)`, `file.bytes(path, from=-8)` |
 | `xxd -p file`, `base64 file`, `base64 -d` | `hex.encode(file.bytes(path))`, `base64.encode(file.bytes(path))`, `base64.decode(t)` |
+| `gzip -dc file`, `zstd -dc file` | `gzip.decode(file.bytes(path))`, `zstd.decode(file.bytes(path))` |
 | `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(file.hmac_sha256(path, key=utf8.encode(secret)))` |
 | `jq -r .name file.json` | `json.parse(file.read(path)).name` |
 | `cut -d, -f2 file.csv`, `awk -F, …` | `[r[1] for r in csv.rows(file.read(path))]`, which reads quotes as well |
@@ -184,6 +185,7 @@ action serve(port: int = 8000) {
 | `sys.stdin.read()` where a person types it, `message=$(cat)` of a shell | `ask.text "Message" lines=true as message` |
 | `subprocess.check_output([…])` of what is no text | `proc.bytes […] as b` |
 | `hmac.compare_digest(a, b)`, `int.from_bytes(b[:4], "big")` | `hash.same(a, b)`, `bytes.int(bytes.part(b, 0, 4), order="big")` |
+| `gzip.decompress(b)`, `zlib.decompress(b)` | `gzip.decode(b)`, `zlib.decode(b)` |
 | `struct.unpack_from(">I", b, 16)` | `bytes.int(bytes.part(b, 16, 4), order="big")` |
 | `@dataclass`, `TypedDict`, a model of pydantic, for the fields of what was read | `record item { name: text, size: int = 0 }`, whose name then reads a value |
 | `class` with methods, and a function that a name holds | Not here: a record, and a function of the file |

@@ -8,7 +8,7 @@
 |---|---|---|
 | 启动 | `start_empty`、`start_ten`、`start_lines`：用 `cotl run` 运行没有任何步骤的脚本、启动十个程序的脚本，以及逐行读完一个 20,000 行文件的脚本 | 整个进程 |
 | 程序 | `cond`、`sum_of`、`fib`、`words`、`append`、`join_of`、`fields`、`records`、`order`、`pattern`、`texts`、`json_read`、`json_write`、`shell_seen`、`times`：[programs.cotl](src/programs.cotl) 中的各个 `let`；`axis`、`halved`、`circle`：[numbers.cotl](src/numbers.cotl) 中的三个 `let`；`ranged`：遍历 `range` 的循环，即 [loops.cotl](src/loops.cotl) 中的 `let`；`untyped`：循环调用未标注参数类型的函数，即 [functions.cotl](src/functions.cotl) 中的 `let`；`kinds`：读取三种记录并用 `match` 分别处理，即 [kinds.cotl](src/kinds.cotl) 中的 `let` | 一次循环、一次调用或一个元素 |
-| 字节 | `frames`、`digest`、`base64_both`：[bytes.cotl](src/bytes.cotl) 中的 `let`，输入为 512 KiB 的字节流 | `frames` 为一帧，其余为 1 KiB |
+| 字节 | `frames`、`digest`、`base64_both`、`gzip_decode`、`zstd_decode`：[bytes.cotl](src/bytes.cotl) 中的 `let`，输入为 512 KiB 的字节流；后两项的输入是由 zlib 与 zstd 压缩的一页文本，原文 64 KiB | `frames` 为一帧，其余为 1 KiB，解压按原文计 |
 | 动作 | `action`：循环体中调用一次宿主动作，运行为此停下；`action_at_once`：同样的循环，由宿主当场执行；`action_in_c`：宿主改用 C 编写，经由 `libcotl.so` 调用；`own_action`：循环体中调用一次文件自己的 action，该 action 不会等待 | 一次循环 |
 | 读取 | 对 1,800 行的文件执行 `load`、`format`、`effects`、`examples`，以及构建 `cotl run` 所用 place 的 `host` | 一行；`examples` 为一个示例，`host` 为一次构建 |
 | 规则 | `rules_1`、`rules_100`、`rules_1000`：一个事件在相应数量的规则中触发其中一条；`rules_load`：读取 1,000 条规则；`kept`：一个事件修改持久表 1,000 条记录中的一条，直到生成宿主要写入的字节 | 一个事件；`rules_load` 为一条规则 |

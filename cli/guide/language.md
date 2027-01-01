@@ -268,6 +268,8 @@ utf8.encode(t)  utf8.decode(b, invalid?)    # a text as bytes, and back; invalid
                          # has U+FFFD for what is no UTF-8, which fails otherwise
 hex.encode(b)  hex.decode(t)       # bytes as lower-case hexadecimal digits, and back
 base64.encode(b, url?)  base64.decode(t, url?)      # url=true has - and _, and writes no =
+gzip.decode(b, most?)  zlib.decode(b, most?)  zstd.decode(b, most?)    # what was compressed;
+                         # above `most` bytes it is out_of_range; no function compresses
 hash.sha256(b)  hash.hmac_sha256(b, key)    # 32 bytes, from bytes
 hash.same(a, b)          # whether two signatures are the same; never compare them with ==
 bytes.list(b)  bytes.of(list)      # bytes as a list of ints from 0 to 255, and back
