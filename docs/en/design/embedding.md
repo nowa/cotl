@@ -40,7 +40,13 @@ An action like that need not stop the run either. `Facts::act` is asked for each
 
 A `for` over a stream asks for each element with `Needs::Next`. Where your program has the next one at hand, as a line of what it has read already, give it from `Facts::next_element`: the run takes it without the way back to your loop. With `None` the run asks as before, and a program that waits for something else as well gives that after some elements, since a stream may have always one more.
 
-A run that waits for an answer can outlast your program, where your program can find out later what became of the call, as with a question that stands in a store of its own. Give the call a name, and put `run.written()` with that name on the disk before you begin it. After a start, `loaded.resume` makes the run again, and `run.waits()` says which call it waits for: look it up by its name, and give the answer to `run.go`, or begin the call where it was not begun. The run does not ask for it anew. Where nobody can tell whether the call was done, answer with a failure that has the code `lost` and is final. [Rules](../reference/rules.md) has what your program does in which order.
+A run that waits can outlast your program. `run.save()` gives it as a text, and `loaded.resume_saved` makes the run again from that text, in another process and with a later version of cotl as well. A file that has changed since, or one that it uses, does not go on with the run: the error says so, and your program lets the run go.
+
+- **Keep with the text what only your program knows.** For a wait, that is the moment at which it is over. For a call, it is a name that you give the call before you begin it: put the text and the name on the disk, and then begin. After a start, look up by the name what became of the call.
+- **`run.waits()` says what the run waits for,** with the number that goes with the answer to `run.go`. That number is another one than before, so take it from there. The run does not ask for the call anew: begin it where it was not begun. Where nobody can tell whether it was done, answer with a failure that has the code `lost` and is final.
+- **Some runs cannot be put away,** and `save` says which: one that reads a stream, one with several uses side by side, and one that waits for a call of a deferred step. Where the answer may take days, as that of a person, call `save` before you ask for it.
+
+[Rules](../reference/rules.md) has what your program does in which order.
 
 ### Rules
 

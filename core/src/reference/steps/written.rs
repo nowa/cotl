@@ -43,6 +43,10 @@ pub enum Waiting {
         id: u32,
         /// Whether it is the wait of `every`.
         again: bool,
+        /// How long it is to be in all, where that is known: [`crate::Run::save`] says it
+        /// in its text, and [`crate::Run::written`] leaves it to the host. How much of it
+        /// is left the host knows by when the run began to wait.
+        time: Option<Duration>,
     },
     /// A `wait until`, or the `held` of a rule: the host answers as it answers
     /// [`crate::Needs::Until`], with the limit counted from when the step began.
@@ -347,7 +351,13 @@ impl Machine {
     }
 
     /// What steps wait for, where it is a time or the answer to one call.
-    pub(crate) fn waiting(&self, forms: &[Form], places: Option<Places<'_>>) -> Option<Waiting> {
+    /// `time` is how long it waits, where that is a time.
+    pub(crate) fn waiting(
+        &self,
+        forms: &[Form],
+        places: Option<Places<'_>>,
+        time: Option<Duration>,
+    ) -> Option<Waiting> {
         let frame = self.frames.last()?;
         // A use of an action of a pack that is not answered.
         let answer = |id: u32, at: StepAt, args: &Record| {
@@ -373,6 +383,7 @@ impl Machine {
             Doing::Wait { id, anew, .. } => Some(Waiting::Time {
                 id: *id,
                 again: *anew,
+                time,
             }),
             Doing::Until(Awaiting {
                 asked: Some(id),
@@ -389,6 +400,7 @@ impl Machine {
             }) => Some(Waiting::Time {
                 id: *id,
                 again: false,
+                time,
             }),
             Doing::Call(Calling {
                 at,

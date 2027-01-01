@@ -7,6 +7,19 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.5-alpha.4
+
+2027 年 1 月 2 日。
+
+### 宿主新增
+
+- **Rust：等待中的运行可以保存为一段文本**（见[在 Rust 程序内部使用](../design/embedding.md#在-rust-程序内部使用)）：`Run::save` 给出文本，`Loaded::resume_saved` 据此恢复运行。文本自身能说明文件是否仍然相同，以后的版本也能读取。此前使用 `Run::written` 时，这两点都要由宿主负责。
+- `Waiting::Time` 带有整段等待的时长 `time`；`ResumeError::code` 区分“文本不是保存的运行”与“文件已不能继续这次运行”。
+
+### 变更
+
+- **C：** `cotl_run_save` 写出同样的文本，`cotl_run_resume` 仍能读取 0.2.4 保存的内容。加载文件时不再计算 SHA-256。
+
 ## 0.2.5-alpha.3
 
 2027 年 1 月 2 日。

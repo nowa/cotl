@@ -25,6 +25,7 @@ cotl_core::tools: fn given_name(said: &str) -> &str
 cotl_core::tools: fn has_name(pack: &Pack, name: &str) -> bool
 cotl_core::tools: fn heard(event: &Event) -> (&Schema, Option<&Schema>)
 cotl_core::tools: fn is_stream(host: &Host, name: &str) -> bool
+cotl_core::tools: fn is_to_wait(run: &mut crate::Run, time: crate::Duration)
 cotl_core::tools: fn is_used(pack: &Pack, name: &str) -> bool
 cotl_core::tools: fn keeping_nothing(mut host: Host) -> Host
 cotl_core::tools: fn kept_size(value: &Value, most: u64) -> Option<u64>

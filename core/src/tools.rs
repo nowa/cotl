@@ -97,6 +97,12 @@ pub fn write_sent(value: &Value, out: &mut Vec<u8>) -> bool {
     crate::Sent::write_of(value, out)
 }
 
+/// Says how long a run is to wait in all that was made again by [`crate::Loaded::resume`],
+/// for the text of [`crate::Run::save`].
+pub fn is_to_wait(run: &mut crate::Run, time: crate::Duration) {
+    run.is_to_wait(time);
+}
+
 /// What a value counts as where a place keeps it (RFC 0017, "The language: limits"):
 /// the bytes of its JSON on one line, as `json.text` writes it, with a time in UTC.
 /// `None` where that is more than `most`: the count ends there, so that a value which

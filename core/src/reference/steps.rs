@@ -1415,7 +1415,7 @@ impl Machine {
                 {
                     return self.failed(cx, counts, failure);
                 }
-                let id = counts.ask();
+                let id = counts.ask_for(time);
                 let again = matches!(step_of(form, at), Step::Every(_));
                 self.push(Doing::Wait {
                     id,
@@ -2127,7 +2127,7 @@ impl Machine {
                         if rests && let Err(failure) = self.hand_out(cx.work) {
                             return self.use_failed(cx, counts, failure);
                         }
-                        let id = counts.ask();
+                        let id = counts.ask_for(time);
                         if let Some(Doing::Call(calling)) = self.last() {
                             calling.waits = Waits::Pause { id, rests };
                         }

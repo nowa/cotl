@@ -170,6 +170,8 @@ impl<'h, 'f> Reader<'h, 'f> {
         let (found, _, form) = self.read_file(name, source, true);
         let forms = form.map(|(form, _)| {
             let mut forms = std::mem::take(&mut self.forms);
+            // Most files use no other, and a `push` alone would take room for four.
+            forms.reserve_exact(1);
             forms.push(form);
             forms
         });
@@ -253,6 +255,7 @@ impl<'h, 'f> Reader<'h, 'f> {
             let mut made =
                 names::lower::lower(&parsed.file, source, self.host, &used, &records, own);
             made.name = name.into();
+            made.hash = crate::same::Hash::of(name, source);
             made.uses = uses;
             made.line_starts = crate::span::Lines::new(source).starts();
             for pattern in &mut made.patterns {

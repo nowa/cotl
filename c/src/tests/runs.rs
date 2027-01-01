@@ -276,6 +276,7 @@ fn a_run_is_put_away_and_goes_on() {
         "",
         "cotl run 2 x y",
         "cotl run 1 x",
+        "cotl run 2 x",
         &away.as_str()[..away.len() - 8],
         &longer,
     ] {
@@ -283,6 +284,47 @@ fn a_run_is_put_away_and_goes_on() {
         assert_eq!(number, is::FAILED, "{text}");
         assert!(shown(&said).contains("no run that was put away"), "{text}");
     }
+}
+
+/// The library of 0.2.4 wrote its texts with another hash. Each line is one of its texts, at
+/// the `wait 5s` of this file and at its `slow 3`.
+#[test]
+fn a_run_that_an_earlier_library_put_away_goes_on() {
+    let source = "action main() {\n  let pause = 90s\n  hp.add 2\n  wait 5s\n  slow 3 as a\n  show pause\n  return [a, hp]\n}\n";
+    let resume = |source: &str, text: &str| {
+        let file = loaded(source);
+        let (mut run, (text, len)) = (null_mut(), c(text));
+        // SAFETY: as above.
+        let gave = of(|out| unsafe { cotl_run_resume(file.file, text, len, &raw mut run, out) });
+        (gave, file, Going(run))
+    };
+    let away: Vec<&str> = include_str!("put-away-0.2.4.txt").lines().collect();
+    let ((number, said), _file, run) = resume(source, away[0]);
+    assert_eq!(number, is::NEEDS_WAIT, "{}", shown(&said));
+    // SAFETY: as above.
+    assert_eq!(unsafe { cotl_need_time(run.0) }, 5_000_000);
+    // What is put away of it now is in the form of this version.
+    let Value::Text(now) = done(saved(&run)) else {
+        panic!("no text")
+    };
+    assert!(now.as_str().starts_with("cotl run 2 "));
+    let ((number, _), _file, run) = resume(source, now.as_str());
+    assert_eq!(number, is::NEEDS_WAIT);
+    // SAFETY: as above.
+    assert_eq!(unsafe { cotl_need_time(run.0) }, 5_000_000);
+
+    let ((number, _), _file, run) = resume(source, away[1]);
+    assert_eq!(number, is::NEEDS_CALL);
+    assert_eq!((&*need(&run).1, &*need(&run).2), ("slow", "[3]"));
+    let other = source.replace("90s", "91s");
+    for text in &away {
+        let ((number, said), ..) = resume(&other, text);
+        assert_eq!(number, is::FAILED);
+        assert!(shown(&said).contains("is another one than when"));
+    }
+    let ((number, said), ..) = resume(source, &away[0][..away[0].len() - 8]);
+    assert_eq!(number, is::FAILED);
+    assert!(shown(&said).contains("no run that was put away"));
 }
 
 /// A function may use anything else, and not the run that called it.
