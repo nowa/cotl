@@ -1,0 +1,50 @@
+# Builds Open Hand, and looks at it.
+
+# Makes the page: one file with the rules, the levels and the cards in it, which a browser opens.
+action page(to = path.join([script.dir, "target", "open-hand.html"])) {
+  _cargo ["build", "--locked", "--release", "-p", "open-hand-wasm", "--target", "wasm32-unknown-unknown"]
+  let module = path.join([script.dir, "target", "wasm32-unknown-unknown", "release", "open_hand_wasm.wasm"])
+  let parts = {
+    "style.css": web("style.css"),
+    "words.js": web("words.js"),
+    "rules.js": web("rules.js"),
+    "app.js": web("app.js"),
+    "levels": json.text({
+      levels: [json.parse(file.read(level)) for level in sort(file.glob(path.join(script.dir, "levels/*.json")))],
+      cards: {(path.stem(card)): file.read(card) for card in sort(file.glob(path.join(script.dir, "cards/*.cotl")))},
+    }),
+    "rules": base64.encode(file.bytes(module)),
+  }
+  file.write to text=filled(web("index.html"), parts)
+  out.print f"{to}: {file.stat(to).size} bytes"
+}
+
+# Looks at the rules, the cards and the levels: each level is solved in one way alone.
+action check() {
+  _cargo ["fmt", "--all", "--check"]
+  _cargo ["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]
+  _cargo ["test", "--locked", "--workspace"]
+  _cargo ["run", "--locked", "-p", "open-hand", "--", "check", "."]
+}
+
+action _cargo(words: list) {
+  proc.run ["cargo"] + words folder=script.dir
+}
+
+fn web(name) = file.read(path.join([script.dir, "web", name]))
+
+# A page with each line that is the name of a part, and each element that holds one alone, filled.
+# `</` ends an element even within a text, so there it is written with a `\`.
+fn filled(page, parts) = join([part_of(line, parts) for line in lines(page)], "\n") + "\n"
+
+fn part_of(line, parts) {
+  let alone = re.find(line, re"^(<script [^>]*>)(\w+)(</script>)$") ?? none
+  if alone != none {
+    let of = alone.groups
+    return of[0] + replace(parts[of[1]], "</", "<\\/") + of[2]
+  }
+  return parts[line] ?? line
+}
+
+example filled("<style>\na.css\n</style>\n<script id=\"b\">b</script>", {"a.css": "p {}", "b": "\"</b>\""})
+  gives "<style>\np {}\n</style>\n<script id=\"b\">\"<\\/b>\"</script>\n"

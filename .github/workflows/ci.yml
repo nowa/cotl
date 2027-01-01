@@ -87,6 +87,29 @@ jobs:
           rustup run "$RUST" cargo build --locked -p cotl --bin cotl
           ./target/debug/cotl run tasks.cotl others
 
+  # A program with cotl inside takes the crate that is published, as the program of anybody else does.
+  example:
+    name: Build the example of a program with cotl inside
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain and WebAssembly target
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --component rustfmt,clippy
+          rustup target add --toolchain "$RUST" wasm32-unknown-unknown
+
+      - name: Test Open Hand, look through all ways to play its levels, and make its page
+        env:
+          RUSTUP_TOOLCHAIN: ${{ env.RUST }}
+        run: |
+          cargo build --locked -p cotl --bin cotl
+          ./target/debug/cotl run examples/open-hand/build.cotl check
+          ./target/debug/cotl run examples/open-hand/build.cotl page
+
   macos:
     name: Test on macOS
     runs-on: macos-15

@@ -1,0 +1,6 @@
+action play(stack) {
+  knock 4 at=stack
+  for other in stacks where other != stack {
+    add 1 at=other
+  }
+}

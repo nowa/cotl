@@ -1,0 +1,4 @@
+action play(stack) {
+  roll 6 as dots
+  knock dots at=stack
+}

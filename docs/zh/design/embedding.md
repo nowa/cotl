@@ -139,6 +139,10 @@ for change in &changes.fails {
 
 本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。它们的接口在 `0.2.x` 期间保持兼容，manifest 中写 `cotl-core = "0.2"` 即可，具体范围见[兼容性](../releases/compatibility.md#rust-接口)。
 
+### 完整的示例程序
+
+[明牌](https://github.com/nowa/cotl/tree/main/examples/open-hand)是一款解谜纸牌游戏，每张牌都是一个 cotl 文件，由约 2,000 行 Rust 代码和一个浏览器网页组成。本页介绍的做法都能在其中找到：自带能力包与挂载点；出牌前在状态副本上运行一次，让玩家先看到结果；牌等待玩家选择时，运行状态随存档一起保存；停不下来的牌超出限额后，不留下任何改动。
+
 ## 在 C 或其他语言的程序内部使用
 
 `cotl.h` 与对应的库让非 Rust 程序获得同样的能力：为每个事实和动作登记函数，加载文件，让运行在自己的事件循环中等待，以及执行规则。[在 C 程序中使用 cotl](c.md) 从一个完整的程序讲起。

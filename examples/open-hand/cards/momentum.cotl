@@ -1,0 +1,4 @@
+action play(stack) {
+  let strength = pow(played + 1, 1.6)
+  knock clamp(round(strength), 1, 8) at=stack
+}

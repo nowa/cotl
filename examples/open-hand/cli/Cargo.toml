@@ -1,0 +1,10 @@
+[package]
+name = "open-hand"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Open Hand without a page: looks at its levels, and answers what a page would ask"
+
+[dependencies]
+open-hand-rules = { path = "../rules" }

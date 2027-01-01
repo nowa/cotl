@@ -1,0 +1,8 @@
+let cost = 2
+
+action play(stack) {
+  defer { refund 1 }
+  knock 4 at=stack
+  pick other_than=stack as next
+  knock 2 at=next
+}

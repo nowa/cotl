@@ -493,6 +493,10 @@ action _verify_one_snippet(job: record) {
   } else if head == "place cotty" {
     set check_code = strip_first_occurrence(job.code, "place cotty\n")
     set extra = ["--place", path.join(job.tmp, "cotty.place.json")] + base_packs
+  } else if job.origin starts "examples/open-hand/cards/" {
+    # A card is read with what its game gives it.
+    let given = path.join([job.root, "examples", "open-hand", "rules", "src"])
+    set extra = ["--place", path.join(given, "place.json"), "--pack", path.join(given, "pack.json")]
   }
 
   if check_code != job.code {

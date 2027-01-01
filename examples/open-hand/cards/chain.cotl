@@ -1,0 +1,8 @@
+action play(stack) {
+  knock 3 at=stack
+  pick other_than=stack as next else {
+    refund 1
+    stop
+  }
+  knock 2 at=next
+}

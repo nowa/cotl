@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>明牌 · Open Hand</title>
+<meta name="description" content="先看清，再出牌。See it first. Then play it. A card puzzle whose cards are files of cotl.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='17' width='26' height='11' rx='2' fill='%230047ff'/%3E%3Crect x='7' y='4' width='26' height='11' rx='2' fill='%23d10d63'/%3E%3C/svg%3E">
+<style>
+style.css
+</style>
+</head>
+<body>
+<div id="game">
+  <header>
+    <h1><span id="name"></span><small id="level"></small></h1>
+    <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button id="again"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5"/></svg></button>
+    <button id="all"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></button>
+  </header>
+  <div id="stage"><div id="sun"></div></div>
+  <div id="table">
+    <div id="tags" aria-hidden="true"></div>
+    <div id="say"></div>
+    <div id="acts"></div>
+    <div id="hand"></div>
+    <div id="foot"><div id="pile"></div><div id="force"></div></div>
+  </div>
+</div>
+<svg class="hid" aria-hidden="true"><defs><pattern id="pk" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="2.05" fill="var(--rose)"/></pattern></defs></svg>
+<div id="air" aria-hidden="true"></div>
+<div id="tell" class="hid" aria-live="polite"></div>
+<dialog id="back" aria-labelledby="backname"><div class="turn"><div class="sheet"></div></div></dialog>
+<dialog id="levels" aria-labelledby="levelsname"><div class="turn"><div class="sheet"></div></div></dialog>
+<script type="application/json" id="data">levels</script>
+<script type="application/wasm-base64" id="rules">rules</script>
+<script>
+words.js
+</script>
+<script>
+rules.js
+</script>
+<script>
+app.js
+</script>
+</body>
+</html>

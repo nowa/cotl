@@ -1,0 +1,37 @@
+{
+  "pack": "table",
+  "version": 1,
+  "facts": [
+    {"name": "stacks", "type": {"type": "array", "items": {"type": "string"}}, "description": "The names of the stacks that stand. An empty one is gone."},
+    {"name": "height", "type": {"type": "integer"}, "description": "How many blocks a stack has, 0 where it is gone.",
+     "params": {"type": "object", "properties": {"of": {"type": "string"}}, "required": ["of"]}},
+    {"name": "force", "type": {"type": "integer"}, "description": "The force that is left. The cost of the card is paid already."},
+    {"name": "played", "type": {"type": "integer"}, "description": "How many cards were played before this one."}
+  ],
+  "actions": [
+    {"name": "knock", "main": "blocks", "effect": ["writes"], "waits": false,
+     "description": "Knocks blocks out of a stack, and no more than it has. Gives how many. Fails where the stack is gone.",
+     "params": {"type": "object", "properties": {"blocks": {"type": "integer", "minimum": 0, "maximum": 99}, "at": {"type": "string"}}, "required": ["blocks", "at"]},
+     "gives": {"type": "integer"}},
+    {"name": "add", "main": "blocks", "effect": ["writes"], "waits": false,
+     "description": "Puts blocks on a stack. Gives its height. Fails where the stack is gone.",
+     "params": {"type": "object", "properties": {"blocks": {"type": "integer", "minimum": 0, "maximum": 99}, "at": {"type": "string"}}, "required": ["blocks", "at"]},
+     "gives": {"type": "integer"}},
+    {"name": "draw", "main": "cards", "effect": ["writes"], "waits": false,
+     "description": "Draws cards from the pile, the top one first. Gives how many there were.",
+     "params": {"type": "object", "properties": {"cards": {"type": "integer", "minimum": 0, "maximum": 99}}, "required": ["cards"]},
+     "gives": {"type": "integer"}},
+    {"name": "refund", "main": "force", "effect": ["writes"], "waits": false,
+     "description": "Gives force to the player. Gives how much there is now.",
+     "params": {"type": "object", "properties": {"force": {"type": "integer", "minimum": 0, "maximum": 99}}, "required": ["force"]},
+     "gives": {"type": "integer"}},
+    {"name": "roll", "main": "sides", "effect": ["writes"], "waits": false,
+     "description": "Rolls a die. Gives a number from 1 to `sides`. The numbers are those of the level, and each roll takes the next.",
+     "params": {"type": "object", "properties": {"sides": {"type": "integer", "minimum": 1, "maximum": 99}}, "required": ["sides"]},
+     "gives": {"type": "integer"}},
+    {"name": "pick", "effect": ["asks"],
+     "description": "Asks the player for one more stack. Gives its name. Fails where the player picks none, and where no other stands.",
+     "params": {"type": "object", "properties": {"other_than": {"type": "string"}}},
+     "gives": {"type": "string"}}
+  ]
+}
