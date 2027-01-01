@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.6-alpha.2
+
+2 January 2027.
+
+### Changed
+
+- **`base64.encode` and `base64.decode` take less time.** They take four digits of the text at once, by tables. What they give and what they refuse stays as it was. An event of a source, a call of it and a run that is put away have their bytes in base64, and are read and written quicker too.
+
 ## 0.2.6-alpha.1
 
 2 January 2027.

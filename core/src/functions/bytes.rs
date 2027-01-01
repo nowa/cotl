@@ -10,7 +10,26 @@ use crate::time::Zone;
 use crate::value::{List, Value};
 
 const HEX: &[u8; 16] = b"0123456789abcdef";
-const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// The characters of base64, and those of an address.
+static DIGITS: [[u8; 64]; 2] = [
+    *b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+    *b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",
+];
+/// What a byte stands for in each of the two.
+static VALUES: [[u8; 256]; 2] = [values(&DIGITS[0]), values(&DIGITS[1])];
+/// What stands for none: it has a bit that no value has.
+const NO_DIGIT: u8 = 0x80;
+
+const fn values(digits: &[u8; 64]) -> [u8; 256] {
+    let mut values = [NO_DIGIT; 256];
+    let mut value = 0;
+    while value < 64 {
+        values[digits[value] as usize] = value as u8;
+        value += 1;
+    }
+    values
+}
 
 /// What `order` may say.
 pub(super) const ORDERS: [&str; 2] = ["big", "little"];
@@ -118,24 +137,34 @@ pub(crate) const fn base64_length(bytes: usize) -> usize {
 
 /// Writes bytes in base64, with `+`, `/` and `=`, or with `-`, `_` and no `=` for an address.
 pub(crate) fn write_base64(bytes: &[u8], for_url: bool, out: &mut String) {
-    for three in bytes.chunks(3) {
-        let byte = |at: usize| u32::from(three.get(at).copied().unwrap_or(0));
-        let all = byte(0) << 16 | byte(1) << 8 | byte(2);
-        for at in 0..4 {
-            // One byte takes two characters, and two take three.
-            if at > three.len() {
-                if !for_url {
-                    out.push('=');
-                }
-                continue;
-            }
-            let digit = BASE64[(all >> (18 - 6 * at) & 63) as usize];
-            out.push(match digit {
-                b'+' if for_url => '-',
-                b'/' if for_url => '_',
-                digit => char::from(digit),
-            });
+    let digits = &DIGITS[usize::from(for_url)];
+    let four = |three: [u8; 3]| {
+        let all = u32::from_be_bytes([0, three[0], three[1], three[2]]);
+        [18, 12, 6, 0].map(|by| digits[(all >> by & 63) as usize])
+    };
+    let mut push = |text: &[u8]| out.push_str(std::str::from_utf8(text).unwrap_or_default());
+    // So many at a time, since a text takes each piece that it is given for itself.
+    let (pieces, behind) = bytes.as_chunks::<48>();
+    for piece in pieces {
+        let mut text = [0; 64];
+        for (three, to) in piece.as_chunks().0.iter().zip(text.as_chunks_mut().0) {
+            *to = four(*three);
         }
+        push(&text);
+    }
+    let (whole, rest) = behind.as_chunks();
+    for three in whole {
+        push(&four(*three));
+    }
+    // One byte takes two characters, and two take three.
+    let mut last = [0; 3];
+    last[..rest.len()].copy_from_slice(rest);
+    let text = four(last);
+    match rest.len() {
+        0 => {}
+        bytes if for_url => push(&text[..=bytes]),
+        1 => push(&[text[0], text[1], b'=', b'=']),
+        _ => push(&[text[0], text[1], text[2], b'=']),
     }
 }
 
@@ -154,26 +183,28 @@ pub(crate) enum NoBase64 {
 pub(crate) fn read_base64(text: &str, for_url: bool) -> Result<Vec<u8>, NoBase64> {
     let digits = text.trim_end_matches('=').as_bytes();
     let ends = text.len() - digits.len();
-    let mut out = Vec::with_capacity(digits.len() / 4 * 3 + 2);
-    let (mut held, mut count) = (0u32, 0);
-    for (at, digit) in digits.iter().enumerate() {
-        let value = match digit {
-            b'A'..=b'Z' => digit - b'A',
-            b'a'..=b'z' => digit - b'a' + 26,
-            b'0'..=b'9' => digit - b'0' + 52,
-            b'+' if !for_url => 62,
-            b'/' if !for_url => 63,
-            b'-' if for_url => 62,
-            b'_' if for_url => 63,
-            _ => return Err(NoBase64::Character(at)),
-        };
-        held = held << 6 | u32::from(value);
-        count += 1;
-        if count == 4 {
-            out.extend_from_slice(&held.to_be_bytes()[1..]);
-            (held, count) = (0, 0);
-        }
+    let values = &VALUES[usize::from(for_url)];
+    let (whole, rest) = digits.as_chunks::<4>();
+    let mut out = Vec::with_capacity(whole.len() * 3 + 2);
+    out.resize(whole.len() * 3, 0);
+    let mut seen = 0;
+    for (four, to) in whole.iter().zip(out.as_chunks_mut::<3>().0) {
+        let [a, b, c, d] = four.map(|digit| values[usize::from(digit)]);
+        seen |= a | b | c | d;
+        *to = [a << 2 | b >> 4, b << 4 | c >> 2, c << 6 | d];
     }
+    let mut held = 0;
+    for digit in rest {
+        let value = values[usize::from(*digit)];
+        seen |= value;
+        held = held << 6 | u32::from(value);
+    }
+    if seen & NO_DIGIT != 0 {
+        let is_none = |digit: &u8| values[usize::from(*digit)] == NO_DIGIT;
+        let at = digits.iter().position(is_none);
+        return Err(NoBase64::Character(at.unwrap_or_default()));
+    }
+    let count = rest.len();
     let belong = [0, 3, 2, 1][count];
     if count == 1 || (ends != belong && !(for_url && ends == 0)) {
         return Err(NoBase64::Length);
@@ -499,4 +530,65 @@ pub(super) fn join(
     }
     work.through_text(joined.len())?;
     Ok(Value::bytes(joined))
+}
+
+#[cfg(test)]
+mod base64 {
+    use super::{NoBase64, read_base64, write_base64};
+
+    /// Bytes as their bits, six at a time.
+    fn written(bytes: &[u8], for_url: bool) -> String {
+        let bits: Vec<u8> = (bytes.iter())
+            .flat_map(|byte| (0..8).rev().map(move |at| byte >> at & 1))
+            .collect();
+        let last: &[u8] = if for_url { b"-_" } else { b"+/" };
+        let digits: Vec<u8> = [b'A'..=b'Z', b'a'..=b'z', b'0'..=b'9']
+            .into_iter()
+            .flatten()
+            .chain(last.iter().copied())
+            .collect();
+        let value = |six: &[u8]| (0..6).fold(0, |all, at| all * 2 + six.get(at).unwrap_or(&0));
+        let digit = |six: &[u8]| char::from(digits[usize::from(value(six))]);
+        let mut text: String = bits.chunks(6).map(digit).collect();
+        while !for_url && !text.len().is_multiple_of(4) {
+            text.push('=');
+        }
+        text
+    }
+
+    /// Of every length up to some pieces, and back; and with any one character another one, a
+    /// text is that of the bytes that it gives, or none.
+    #[test]
+    fn bytes_and_their_text_are_those_of_their_bits() {
+        let mut state = 7_u32;
+        let mut next = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        };
+        for length in 0..200 {
+            let bytes: Vec<u8> = (0..length).map(|_| next()).collect();
+            for for_url in [false, true] {
+                let mut text = String::from("before ");
+                write_base64(&bytes, for_url, &mut text);
+                let text = text.strip_prefix("before ").expect("what stood there");
+                assert_eq!(text, written(&bytes, for_url));
+                assert!(read_base64(text, for_url).is_ok_and(|read| read == bytes));
+                for at in (0..text.len()).step_by(1 + text.len() / 16) {
+                    let other = char::from(next() & 0x7F);
+                    let changed = format!("{}{other}{}", &text[..at], &text[at + 1..]);
+                    match read_base64(&changed, for_url) {
+                        Ok(read) => {
+                            let again = written(&read, for_url);
+                            assert_eq!(again.trim_end_matches('='), changed.trim_end_matches('='));
+                        }
+                        // A `=` with another character behind it is none.
+                        Err(NoBase64::Character(found)) => {
+                            assert!(found == at || text[found..at].starts_with('='), "{changed}");
+                        }
+                        Err(_) => assert!(at + 3 >= text.len() || other == '=', "{changed}"),
+                    }
+                }
+            }
+        }
+    }
 }

@@ -14,7 +14,7 @@
       "heap": 142973
     },
     "cond": {
-      "instructions": 1744.1,
+      "instructions": 1743.2,
       "heap": 1440998
     },
     "sum_of": {
@@ -42,7 +42,7 @@
       "heap": 1441000
     },
     "records": {
-      "instructions": 3386.9,
+      "instructions": 3384.3,
       "heap": 1587405
     },
     "order": {
@@ -58,7 +58,7 @@
       "heap": 1440999
     },
     "json_read": {
-      "instructions": 3679.0,
+      "instructions": 3678.9,
       "heap": 1694065
     },
     "json_write": {
@@ -66,7 +66,7 @@
       "heap": 1441004
     },
     "shell_seen": {
-      "instructions": 23268.5,
+      "instructions": 23267.7,
       "heap": 1441004
     },
     "times": {
@@ -106,7 +106,7 @@
       "heap": 539550
     },
     "base64_both": {
-      "instructions": 48061.7,
+      "instructions": 24482.6,
       "heap": 1760191
     },
     "action": {
@@ -114,11 +114,11 @@
       "heap": 111468
     },
     "action_at_once": {
-      "instructions": 393.6,
+      "instructions": 392.6,
       "heap": 111476
     },
     "action_in_c": {
-      "instructions": 405.7,
+      "instructions": 404.7,
       "heap": 109188
     },
     "own_action": {
@@ -150,11 +150,11 @@
       "heap": 35392
     },
     "rules_100": {
-      "instructions": 144790.7,
+      "instructions": 143954.6,
       "heap": 798956
     },
     "rules_1000": {
-      "instructions": 1325715.8,
+      "instructions": 1317108.4,
       "heap": 7298149
     },
     "rules_load": {
@@ -162,7 +162,7 @@
       "heap": 7298169
     },
     "kept": {
-      "instructions": 4882740.2,
+      "instructions": 4882739.3,
       "heap": 656168
     },
     "edit": {
