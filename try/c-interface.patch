@@ -8013,7 +8013,7 @@ index 6be0c33f..0ca801c2 100644
              step,
              args: first,
 diff --git c/core/src/engine/run.rs w/core/src/engine/run.rs
-index 1c57c722..51a56c88 100644
+index 1c57c722..f2ca94c9 100644
 --- c/core/src/engine/run.rs
 +++ w/core/src/engine/run.rs
 @@ -27,10 +27,12 @@ use super::code::{
@@ -8131,7 +8131,7 @@ index 1c57c722..51a56c88 100644
 +        value::hand_out(places.iter(), self.work).map_err(fell)?;
 +        let deferred = counts.deferred;
 +        let gave = self.facts.act(&Act {
-+            action,
++            action: &action.name,
 +            names,
 +            values: places,
 +            by: UsedBy::Step { form, call, at },
@@ -9035,7 +9035,7 @@ index f926ccfd..d5846bbf 100644
          let before = run::Before {
              units: count("units")?,
 diff --git c/core/src/reference.rs w/core/src/reference.rs
-index ab1e250f..a98fc72e 100644
+index ab1e250f..8aeca24e 100644
 --- c/core/src/reference.rs
 +++ w/core/src/reference.rs
 @@ -13,6 +13,7 @@
@@ -9063,7 +9063,7 @@ index ab1e250f..a98fc72e 100644
  use crate::time::Zone;
  use crate::tree::{Operator, Quantity};
  use crate::value::{self, List, Names, Record, Text, Value};
-@@ -104,6 +107,102 @@ pub trait Facts {
+@@ -104,6 +107,101 @@ pub trait Facts {
          let _ = stream;
          None
      }
@@ -9092,7 +9092,7 @@ index ab1e250f..a98fc72e 100644
 +/// A use of an action of a pack, where the host is asked whether it does the action at once:
 +/// [`Facts::act`].
 +pub struct Act<'a> {
-+    pub(crate) action: &'a PackAction,
++    pub(crate) action: &'a str,
 +    pub(crate) names: &'a Rc<Names>,
 +    pub(crate) values: &'a [Value],
 +    pub(crate) by: UsedBy<'a>,
@@ -9122,11 +9122,10 @@ index ab1e250f..a98fc72e 100644
 +}
 +
 +impl Act<'_> {
-+    /// The name of the action. It is the same place in memory for each use that a file
-+    /// makes of the action, for as long as the file is loaded.
++    /// The name of the action.
 +    #[must_use]
 +    pub fn action(&self) -> &str {
-+        &self.action.name
++        self.action
 +    }
 +
 +    /// What the use gives for a parameter. `None` where it gives nothing: what the pack
@@ -9166,7 +9165,7 @@ index ab1e250f..a98fc72e 100644
  }
  
  /// The rows of the engine, for a run that is done with them: the steps of the run
-@@ -152,6 +251,34 @@ fn not_built(at: At) -> Box<Failure> {
+@@ -152,6 +250,34 @@ fn not_built(at: At) -> Box<Failure> {
      )
  }
  
@@ -9201,7 +9200,7 @@ index ab1e250f..a98fc72e 100644
  /// The name of a field, where a key in round brackets gives one: a text.
  fn key_of(key: Value) -> Fallible<Text> {
      match key {
-@@ -176,6 +303,7 @@ impl Reference<'_> {
+@@ -176,6 +302,7 @@ impl Reference<'_> {
              facts: &mut *self.facts,
              zone: self.zone,
              work: &mut *self.work,
@@ -9209,7 +9208,7 @@ index ab1e250f..a98fc72e 100644
          };
          Some((engine, &mut *rows.files))
      }
-@@ -252,7 +380,7 @@ impl Reference<'_> {
+@@ -252,7 +379,7 @@ impl Reference<'_> {
              Gave::Val(value) | Gave::Step(_, value) => Ok(value),
              Gave::Plain(plain) => Ok(Value::Int(plain)),
              // The row of a value stops for nothing.
@@ -9218,7 +9217,7 @@ index ab1e250f..a98fc72e 100644
          }
      }
  
-@@ -272,7 +400,7 @@ impl Reference<'_> {
+@@ -272,7 +399,7 @@ impl Reference<'_> {
              Ok(Gave::Step(flow, value)) => Ok((flow, value)),
              Ok(Gave::Val(value)) => Ok((Flow::Next, value)),
              // A step that is done as a whole stops for nothing.
@@ -9227,7 +9226,7 @@ index ab1e250f..a98fc72e 100644
              Err(failure) => Err(failure),
          })
      }
-@@ -284,10 +412,17 @@ impl Reference<'_> {
+@@ -284,10 +411,17 @@ impl Reference<'_> {
      }
  
      /// Goes on with a row that stops for its host, from one of its instructions.
@@ -9247,7 +9246,7 @@ index ab1e250f..a98fc72e 100644
              None => Err(not_built(entry)),
          }
      }
-@@ -411,38 +546,12 @@ impl Reference<'_> {
+@@ -411,38 +545,12 @@ impl Reference<'_> {
          (args, fits): (&[(Text, At)], &Cell<Fits>),
          values: Vec<Value>,
      ) -> Fallible<Record> {
@@ -9292,7 +9291,7 @@ index ab1e250f..a98fc72e 100644
  
      /// Computes a value.
 diff --git c/core/src/reference/steps.rs w/core/src/reference/steps.rs
-index 38c1835e..460faf64 100644
+index 38c1835e..13d08b95 100644
 --- c/core/src/reference/steps.rs
 +++ w/core/src/reference/steps.rs
 @@ -16,7 +16,7 @@ mod written;
@@ -9462,7 +9461,7 @@ index 38c1835e..460faf64 100644
 +                let (args, at) = (args.clone(), calling.at);
 +                let deferred = self.is_put_off();
 +                if let Some(gave) = cx.facts.act(&Act {
-+                    action,
++                    action: &action.name,
 +                    names,
 +                    values: args.values_held(),
 +                    by: UsedBy::Step { form, call, at },
@@ -9488,7 +9487,7 @@ index 38c1835e..460faf64 100644
              }
              (
 diff --git c/core/src/reference/steps/beside.rs w/core/src/reference/steps/beside.rs
-index de35c779..35c328d0 100644
+index de35c779..916ecfd4 100644
 --- c/core/src/reference/steps/beside.rs
 +++ w/core/src/reference/steps/beside.rs
 @@ -13,13 +13,13 @@
@@ -9622,7 +9621,7 @@ index de35c779..35c328d0 100644
                  let id = counts.ask();
 +                let action = &around.form.pack_actions[*action as usize];
 +                if let Some(gave) = cx.facts.act(&Act {
-+                    action,
++                    action: &action.name,
 +                    names,
 +                    values: args.values_held(),
 +                    by: UsedBy::Step {
@@ -9731,7 +9730,7 @@ index 85ece76a..7c70eec8 100644
              stopped: false,
              stopped_at: Vec::new(),
 diff --git c/core/src/tools.rs w/core/src/tools.rs
-index c3f8fd1e..e1ede857 100644
+index c3f8fd1e..b101ffbf 100644
 --- c/core/src/tools.rs
 +++ w/core/src/tools.rs
 @@ -11,10 +11,11 @@
@@ -9766,7 +9765,7 @@ index c3f8fd1e..e1ede857 100644
 +        return None;
 +    };
 +    Some(ask(&Act {
-+        action,
++        action: &action.name,
 +        names: &args.names(),
 +        values: args.values_held(),
 +        by: UsedBy::Told(at),
@@ -10647,10 +10646,28 @@ index 2fd90899..5b4510e2 100644
 +    assert!(WORD.load(Ordering::Relaxed), "nothing was ended by it");
 +}
 diff --git c/docs/en/design/embedding.md w/docs/en/design/embedding.md
-index 74362585..85dcfb7a 100644
+index 74362585..e7a696e2 100644
 --- c/docs/en/design/embedding.md
 +++ w/docs/en/design/embedding.md
-@@ -72,6 +72,8 @@ A state is given before the call and the answer that build on it. So a program t
+@@ -36,6 +36,8 @@ This way needs no Rust, and a rule that fails cannot take your program down.
+ 
+ A run asks for a fact in the middle of a value. `Facts::fact` returns it, and until then the run and all else in its thread stand still. An action comes as `Needs::Call`, and your code gives the answer to `run.go` when it is there. So give as a fact only what your program has at hand, and make each read that goes to another program or over a network, or that may take long, an action with `"effect": ["reads"]`, also if it changes nothing. [A fact or an action](../reference/packs.md#a-fact-or-an-action) says how to decide. Where your code does an action at once, as one that only sets a value in memory, the pack may say so with `"waits": false`.
+ 
++An action like that need not stop the run either. `Facts::act` is asked for each use of an action before the run stops for it: with a result, or with a failure, the run goes on in the same call of `run.go`, and with `None` it stops with `Needs::Call` as before. What the file means is the same both ways, and so are the units and the calls that are counted. An action may be done at once one time and later another, as where the answer is in a cache only sometimes. A run may use many actions so before it gives anything back. A program that has other work gives `None` once in so many uses, or sets `units` at the place.
++
+ A `for` over a stream asks for each element with `Needs::Next`. Where your program has the next one at hand, as a line of what it has read already, give it from `Facts::next_element`: the run takes it without the way back to your loop. With `None` the run asks as before, and a program that waits for something else as well gives that after some elements, since a stream may have always one more.
+ 
+ A run that waits for an answer can outlast your program, where your program can find out later what became of the call, as with a question that stands in a store of its own. Give the call a name, and put `run.written()` with that name on the disk before you begin it. After a start, `loaded.resume` makes the run again, and `run.waits()` says which call it waits for: look it up by its name, and give the answer to `run.go`, or begin the call where it was not begun. The run does not ask for it anew. Where nobody can tell whether the call was done, answer with a failure that has the code `lost` and is final. [Rules](../reference/rules.md) has what your program does in which order.
+@@ -46,7 +48,7 @@ A run that waits for an answer can outlast your program, where your program can
+ 
+ 1. Make `Rules` of the files, the `Host`, the time zone, and the states that you kept.
+ 2. Tell it what came, each time with the time: `event`, `call_ended`, `next_element`, `facts_changed`, or `time_passed` where nothing came.
+-3. Take what is to be done with `next_output` until there is nothing more, and do each before the next: a state to keep, a call to begin, an answer to hand over. A call that has ended at once is told with `call_ended` before you take the next.
++3. Take what is to be done with `next_output` until there is nothing more, and do each before the next: a state to keep, a call to begin, an answer to hand over. A call that has ended at once is told with `call_ended` before you take the next, or is done in `RuleFacts::act` and does not come as an output at all.
+ 4. Come back when something else comes, and at `wake_at` at the latest.
+ 5. End with `end`, which lets the runs that are kept stand for the next start, or ends every run with its deferred steps.
+ 
+@@ -72,6 +74,8 @@ A state is given before the call and the answer that build on it. So a program t
  
  ### The limits of a place
  
@@ -10814,13 +10831,22 @@ index 141d5b1d..9dd8d6a7 100644
  - **Level 1** takes a value. Of a file it takes `let`, `fn`, `example`, and the rules that have `=>` and no modifier. Anything else is an error when the file is read, `not_here`.
  - **Level 2** takes steps as well: everything but what is of level 3.
 diff --git c/docs/en/releases/_index.md w/docs/en/releases/_index.md
-index 848c8446..c4ee46b0 100644
+index 848c8446..7e618bed 100644
 --- c/docs/en/releases/_index.md
 +++ w/docs/en/releases/_index.md
-@@ -7,6 +7,46 @@ description: "What changed in cotl, version by version."
+@@ -7,6 +7,55 @@ description: "What changed in cotl, version by version."
  
  Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
  
++## 0.2.4-alpha.1
++
++1 January 2027.
++
++### New in the hosts
++
++- **A host may do an action at once** ([Inside a Rust program](../design/embedding.md#inside-a-rust-program)). `Facts::act`, and `RuleFacts::act` for rules, is asked for each use of an action before the run stops for it. With a result the run goes on in place, and with `None`, which is what it gives by itself, it stops as before. What a file means and what is counted is the same both ways.
++- **A value of a file can be stopped while it is computed:** `Loaded::compute_until` takes the word that `Run::stop_at` takes.
++
 +## 0.2.3-alpha.10
 +
 +1 January 2027.
@@ -10865,7 +10891,7 @@ index 848c8446..c4ee46b0 100644
  
  1 January 2027.
 diff --git c/docs/en/rfcs/0017-a-language-for-rules-and-steps.md w/docs/en/rfcs/0017-a-language-for-rules-and-steps.md
-index 46f73572..bc5dff34 100644
+index 46f73572..e73b237c 100644
 --- c/docs/en/rfcs/0017-a-language-for-rules-and-steps.md
 +++ w/docs/en/rfcs/0017-a-language-for-rules-and-steps.md
 @@ -849,7 +849,7 @@ A host knows the place at which it reads a file. A tool that reads a file and st
@@ -10895,17 +10921,236 @@ index 46f73572..bc5dff34 100644
  
  - **Level 1** takes a value. Of a file it takes `let`, `fn`, `example`, and the rules that have `=>` and no modifier. Anything else is an error when the file is read, `not_here`.
  - **Level 2** takes steps as well: everything but what is of level 3.
-@@ -2016,3 +2016,5 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
+@@ -1011,6 +1011,182 @@ A host of cotl must:
+ 
+ A host that begins actions by their heads, as RFC 0018 does from the words of a command line, may give the checker its rule for a head. An action of the file that the host could not begin is then the warning `unfit_head`, or an error of that code where the host says so. It says of the parameter why.
+ 
++#### A call that is done at once
++
++Where a run comes to an action of a pack, it hands the call to its host and stops until the host answers. A host may also do the call at once. Before the run stops, it asks the host in place: a host that gives the result or a failure there lets the run go on at once, and for one that says "later" the run stops as before. A host in Rust is asked through `Facts::act`, whose default is to say "later", so a host that is written already stays as it is.
++
++- **Each call is asked for,** each try of a `retry`, each element of an `each` and a call in a `defer` among them, and no pack has to say so. An action may be done at once this time and later the next time, as where a result is given at once only if it is in a cache.
++- **Whether a call is done at once does not change what a file means.** All of this is as it is for a run that stops:
++  - the arguments are held to the pack first, and a call that does not fit fails with `bad_arguments` without the host being asked;
++  - the call counts toward `calls` before the host is asked, and does not count again where the host says "later";
++  - parts of bytes among the arguments are copied and counted by the rule for bytes that leave a run, each once;
++  - the result counts units by its size and is held to the limits of a value, and a failure that the host gives is taken by `else` and `retry` as any other;
++  - the result is not held to `gives`, except for the one call that a run was waiting for when it was made again after a restart;
++  - a call in a `defer` uses what the run has left, and after a limit was reached the tenth that deferred steps have beside it.
++- **Among uses that go on side by side,** the order of calls depends on when the answers come. One whose call is done at once goes on before the others get their turn.
++- **A call that is done at once does not give control back.** A run may make many of them without stopping. A host that has other work says "later" once in so many calls, or sets a limit of units at the place.
++- **A host that records, makes a dry run or has each call approved** always says "later", or writes the call down where it is asked. What is recorded is the same either way.
++
++#### The C interface
++
++`cotl.h` lets a program in C, or in another language that can call a C function, have cotl inside it. It converts the interfaces of `cotl-core` and `cotl-rules` and does nothing else: what a file means, what the checker finds, the units and the limits are those of this specification, as with any other host. The header lists the functions. Here stands what all of them keep to.
++
++**Objects.**
++
++| Type | What it is |
++|---|---|
++| `cotl_host` | A place with its packs, the functions that were registered and the time zone |
++| `cotl_file` | A file that was loaded, with those that it takes by `use` |
++| `cotl_run` | A run |
++| `cotl_rules` | Files of rules and their runs |
++| `cotl_stop` | A word that stops what is going on |
++| `cotl_value` | A value |
++
++What the first five hold is not public. A file, a run and rules each keep what they need, and may be freed in any order. The `cotl_host` is freed last: while a file, a run or rules use it, `cotl_host_free` gives `COTL_MISUSE` and frees nothing.
++
++**Values.**
++
++```c
++typedef struct cotl_value {
++    uint32_t kind;
++    uint32_t _internal;  /* for the library: whether what is held is owned or lent */
++    union {
++        int64_t i;       /* bool, 0 or 1; int; duration and time, in microseconds */
++        double n;        /* num */
++        uint64_t _held;  /* text, bytes, list, record */
++    };
++} cotl_value;
++```
++
++- The structure has 16 bytes on every system, with no padding, and does not change within 0.2.x. A structure of zeros is `none`.
++- `none`, `bool`, `int`, `num`, `duration` and `time` stand in the structure itself: no call is needed to make or read one, and none has to be freed. What a `text`, `bytes`, a `list` or a `record` holds is held by the library, and is made and read by functions alone.
++- A copy of the structure is no copy of what the library holds: both are the same value, which is freed once. `cotl_clone` gives a second one.
++- Each exported function takes the structure by a pointer. What gives one directly, as `cotl_int(3)` does, is a `static inline` function of the header, since languages do not agree on how a structure is passed by value.
++- **Each value from the host is checked.** An unknown kind, a `num` that is NaN or infinite, a `bool` that is neither 0 nor 1, a `time` outside the years 0000 to 9999 and a text that is not UTF-8 are wrong uses, and do not reach a run. `-0.0` is read as `0.0`.
++- `cotl_equals` compares two values in 10,000,000 units at most, and fails with `limit` beyond that. A value may hold one list in many places: it is small in memory, and going through it may take longer than anyone waits.
++
++**Ownership** has two rules:
++
++1. What goes through a pointer to `const` is lent, from the host to the library and from the library to the host. Who is lent it does not free it, and does not use it after its time: the arguments of a registered function are there until that function returns, and a pointer that a function gives is good until the object it belongs to is changed or freed.
++2. What is written through `out` belongs to who gets it, and is given back with `cotl_drop`. What a function of the host writes there belongs to the library.
++
++- A function neither reads nor frees what stood in `out` before. Where the result is not wanted, `out` may be `NULL`.
++- `cotl_drop` leaves the structure as zeros, so a second call on the same structure does nothing.
++- A lent value cannot be handed over as an owned one. `*out = args[0];` is that mistake where `args[0]` is a text. The library sees it by `_internal`, and `cotl_clone(&args[0], out)` is what to write. The six kinds that stand in the structure itself may be assigned so.
++- The library cannot tell an old copy of something that was freed, and what using one does is undefined.
++
++**What a function gives** is one of these numbers, and each means the same everywhere. Functions that only look something up are apart: they give a length, a line, a number, or whether something is so.
++
++| Number | Meaning | What `out` has |
++|---|---|---|
++| `COTL_DONE` | Done; of a run, that it has ended | The result |
++| `COTL_FAILED` | A value or a run has failed | The failure, as the `failure` of `cotl try --json`, with `final`, and with `result` where there is one |
++| `COTL_FINDINGS` | A file has errors | The list of findings, each as the `finding` of `cotl check --json` |
++| `COTL_MISUSE` | A wrong use | A record with `code` and `message`, where there is `out` |
++| `COTL_FAULT` | A defect of the library | The same, where there is `out` |
++| `COTL_LATER` | From a function of the host: the result comes later | |
++| `COTL_STOPPED` | The host ended the run, and its deferred steps are done | |
++| `COTL_NEEDS_…` | What the run needs of its host before it goes on | |
++
++The library keeps no global "last error", and leaves no function by a jump.
++
++**Registered functions.** A host registers functions for the facts and the actions of its place:
++
++```c
++typedef struct cotl_call {
++    void *user;     /* what was handed over with this computation or step of a run */
++    void *fn_user;  /* what was handed over when this function was registered */
++} cotl_call;
++
++typedef int (*cotl_fn)(const cotl_call *call, const cotl_value *args, size_t count,
++                       cotl_value *out);
++
++static int hp_add(const cotl_call *call, const cotl_value *args, size_t count,
++                  cotl_value *out) {
++    game *g = call->user;
++    if (args[0].i > 100) {
++        return cotl_failure("too_much", 8, "at most 100 at a time", 21, 1, out);
++    }
++    g->hp += args[0].i;
++    *out = cotl_int(g->hp);
++    return COTL_DONE;
++}
++```
++
++- **`fn_user`** lets one C function serve many names. Some languages cannot make a pointer to a C function at run time. A binding for such a language registers the same function for every name and tells them apart by `fn_user`, which may hold a pointer or a number.
++- **More stands behind the two fields of a `cotl_call`** that is not public, so only the pointer that was handed over can be used, and no copy. `cotl_call_name`, `cotl_call_file`, `cotl_call_line`, `cotl_call_rule`, `cotl_call_run` and `cotl_call_deferred` give the name that is used, the file and the line that use it, the numbers of the rule and of the run, and whether a deferred step makes the call; what there is not is `NULL` or 0. A fact that its pack gives with `of_file` has its file from `cotl_call_file`.
++- **`args` has one value for each parameter that the pack declares,** in the same order, and `count` is always the number of those. A parameter that was left out is `none`. The library does not put a `default` of the schema there, as `Facts::fact` and a recording do not. Where a parameter takes `none`, `cotl_call_given` tells one that was left out from a `none` that was written.
++- **An argument that the pack does not declare but allows by `additionalProperties`** is not in `args`. `cotl_call_named` gives a record of all the arguments that the file wrote, the one that a host gets for a run that stops.
++- **The function gives** `COTL_DONE`, `COTL_FAILED` or `COTL_LATER`, as [A call that is done at once](#a-call-that-is-done-at-once) says. With `COTL_LATER` nothing may stand in `out`. A fact has its value at once, and cannot give `COTL_LATER`.
++- An action with no function is always "later". `cotl_host_ready` names a fact that has none, unless it gives a stream. A family of facts is registered as `var.*`, and `cotl_call_name` gives the name that is asked for.
++- For a place with `keeps` a host registers two more functions, which read and keep the kept values. The library holds the file to the `kept` of the place: a `set` that would pass it fails with `limit`, and the host is not called. A host that could not keep a value gives `COTL_FAILED` with the failure. The kept values of rules are part of their state, and do not come to these functions.
++
++**Loading and computing.** `cotl_file_load` reads and checks a file, and a function of the host gives the files that it takes by `use`. Loading does not compute the examples of a file. `cotl_file_examples` does, and a host calls it before it takes a file into use. `cotl_file_effects` gives the list of `cotl effects --json`, in which an action with `"effect": []` does not stand. `cotl_file_compute` computes a `let` of the file.
++
++**Going on with a run.** `cotl_run_go` does steps until the run has ended or needs the host to do something:
++
++```c
++int is = cotl_run_go(run, g, 0, COTL_NOTHING, NULL, &out);
++while (is == COTL_NEEDS_CALL) {
++    cotl_value answer = cotl_none();
++    int how = slow_work(g, cotl_need_name(run, NULL), cotl_need_args(run, NULL), &answer);
++    is = cotl_run_go(run, g, cotl_need_id(run), how, &answer, &out);
++    cotl_drop(&answer);
++}
++```
++
++This example waits for each action. A host may as well go back to its own loop, and call `cotl_run_go` once it has the result.
++
++| What the run needs | What the host answers |
++|---|---|
++| `COTL_NEEDS_CALL`, an action to be done | `COTL_GAVE` with the result, or `COTL_FAILED` with the failure |
++| `COTL_NEEDS_WAIT`, a time to pass | `COTL_GO` |
++| `COTL_NEEDS_UNTIL`, a fact to change, within a time | `COTL_GO`, or `COTL_AT_LIMIT` when the time is over |
++| `COTL_NEEDS_NEXT`, the next element of a stream | `COTL_GAVE` with the element, `COTL_ENDED`, or `COTL_FAILED` |
++| `COTL_NEEDS_CLOSE`, a stream to be let go | `COTL_GO` |
++| `COTL_NEEDS_ANSWERS`: all that was asked before waits for its answer | The answer to any of them |
++
++- Each request has a number, which comes back with the answer. `COTL_NOTHING` is no answer: it begins a run, or lets other elements of the same call make their requests.
++- `cotl_need_…` reads the request that stands now, until the next `cotl_run_go`. Its arguments are those that a registered function gets.
++- Any request but `COTL_NEEDS_CLOSE` may be refused with `COTL_FAILED`. A host without a clock refuses a wait so. Units are counted anew after a wait, so `while true { wait 1s }` is not ended by a limit of units.
++- `cotl_run_end` ends the run and does its deferred steps first, which may need the host as well. `cotl_run_free` frees it at once and does no step.
++- With a `cotl_stop` another thread can stop what is being computed. The host makes one and hands it to a run, to rules or to a computation. After `cotl_stop_set`, what is being computed fails with `limit`, which no `else` takes, and the deferred steps are done. Each handle and each object that uses the word has a hold of its own and is freed in any order, so that stopping and freeing never race.
++- No later version adds a kind of request within 0.2.x.
++
++**Saving a run.** `cotl_run_save` writes a run that waits as a text, and `cotl_run_resume` makes the run again from it. The text is kept as it is, and nothing but the library reads it.
++
++- After that, `cotl_need_…` gives at once the request that the run waits for. Its number is read anew. The run does not make the call a second time.
++- The text has a hash of the file and of the files that it uses. Where one of them has changed, no run is made, and the function gives `COTL_FAILED`.
++- A later version reads what any version before it saved, as with the state folder of `cotl serve`.
++- A run cannot be saved while it reads a stream, while it makes a call with `concurrent` or `parallel`, or while it waits for a call of a deferred step. `cotl_run_save` then gives `COTL_FAILED` and says why.
++
++**Rules.** `cotl_rules` does rules as [Rules](#the-language-rules) says. The host tells it of events, results, changed facts and the time that has passed, and then takes what is to be done, one thing after another and in order, with `cotl_rules_next`. Each is a record whose `kind` says what it is. What the protocol of `cotl serve` has as well has the same kind and the same fields here. Registered functions serve rules too: only an action that is done later comes as a `call`.
++
++- `cotl_rules_list` gives each rule with its number, its head, the events that it names and what it asks of them, as the `"ctrl+s"` of `on key "ctrl+s"`. The host watches for those. Which rules an event fits is the host's to say, and it names them by their numbers in `rules` when it tells of the event. Without that the event is for every rule that names it.
++- A host may give an event an `id`. The answer and the runs that the event sets off bring it back, and `cotl_rules_cancel` says by it which answer is not needed any more. Where someone waits for the answer, the event says `awaited`.
++- The state is given as bytes, for each file, and handed back when the rules are made again. A host that could not keep it says so with `cotl_rules_not_kept`: a call that was waiting for it is taken back, its step fails with `refused`, and the state is given once more.
++
++**Threads and calls back into the library.**
++
++- After `cotl_host_ready` a `cotl_host` does not change, and any number of threads may use it at once, so its functions may be called at once as well. A file, a run and rules are used on the thread that made them, and give `COTL_MISUSE` on another. A `cotl_stop` may be used on any thread. A single value does not know its thread, and the library cannot see that mistake: what goes to another thread is written as JSON first.
++- While it is called, a registered function may use other files, runs and values. It may not go on with the run that calls it, nor end, save or free that run, nor use the rules that call it. Such a call gives `COTL_MISUSE`, and the run that is going on is not touched by it.
++- Computations and runs that registered functions begin on one thread stand within one another 16 deep at most. One more fails with `limit`.
++
++**Wrong uses and defects of the library.**
++
++- Where the library sees a wrong use, it gives `COTL_MISUSE` and does nothing else. Where a registered function gives a number or a value that it may not give, the function that went on with the run gives `COTL_MISUSE`, and that run can only be freed: taken for an ordinary failure, the mistake of the host would be hidden by an `else` of the file.
++- Each function of the library catches a panic inside it and gives `COTL_FAULT`. The object that it was about can then only be freed, and the rest of the host goes on.
++- A registered function throws no C++ exception, and is not left by `longjmp`.
++
++**What a file may do** is bounded by its place. Registering a function gives a file no more names. The C interface is no sandbox: what a registered function does is its host's responsibility.
++
++**What is delivered, and what stays.**
++
++- Each release has an archive for Linux on x86_64 and on aarch64, for macOS on both processors and for Windows on x86_64 with MSVC, with `cotl.h`, the shared and the static library, the licenses and, except on Windows, `cotl.pc`. For another system the crate `cotl-c` is built from its source.
++- The shared library is `libcotl.so.0.2` on Linux and `libcotl.0.2.dylib` on macOS. On Windows it is `cotl.dll` with the import library `cotl.dll.lib`, and the static library is `cotl_static.lib`; a program that uses the static one defines `COTL_STATIC`.
++- Within 0.2.x functions and numbers are added, and none that is there changes, nor does a structure. A program that was compiled with 0.2.4 runs with the shared library of any later 0.2.x. `cotl_version` gives the version that is used.
++- The header is for C11 and later and for C++11 and later. It has no bit field and no function with a variable number of arguments, everything can be done without a macro, and each text has its length and needs no zero at its end, so the tools of other languages can make a binding from it.
++
+ #### What an error is about
+ 
+ The message of a finding and of a failure is a sentence in English, for a person and for an agent. Beside it stands what the sentence is made of, under `about`, for a host that says the error in another language, and for one that must not show what the data held:
+@@ -1841,6 +2017,7 @@ When RFC 0016 was accepted, [v0.1](https://nowa.im/cotty/versions/v0.1/#in-and-o
+ - **The times,** measured in cotty against the budget of [Rendering](https://nowa.im/cotty/architecture/rendering/#the-budget): a condition at its limit of work at a key; an action of the folder `actions` at its limit of work, with no frame late; and an action of the runner used at a key.
+ - **A runner that is killed while rules wait.** Each rule goes on, and none runs twice. A run with a `defer` behind it does those steps once, when it ends. A run that is ended by `restart`, by a change of its file and by a stop of the runner does them once as well.
+ - **Answers,** once they are built: over a day of work with many agents, the share of requests that a set of rules answers, and how long each waited.
++- **The C interface held against the one in Rust.** The same generated files are run through both, with registered functions that choose at random between at once and later, and the results, failures, units and calls must be the same one by one. The header is compiled with gcc, clang and MSVC, and once as C++. All examples and each wrong use run under AddressSanitizer and Valgrind without a leak. One test in the configuration that is released makes the library panic on purpose, and checks that the host gets `COTL_FAULT`, so that no setting of the build takes the catching away. A call that a host in Rust does at once costs 400 instructions at most, with the loop around it, and one of a host in C 1.1 times that at most. Both stand in the performance baseline.
+ 
+ ## Open questions
+ 
+@@ -1871,7 +2048,7 @@ Decided on 2026-11-30, from [Ways to run cotl](https://nowa.im/cotty/evidence/20
+ - A value is 16 bytes. A text, a list and a record are shared by a count of their holders, and changed in place while they have one.
+ - What a host keeps of a run is in terms of the text, and never of the engine.
+ 
+-The crates, which are open source under MIT OR Apache-2.0 and lie in the folder `cotl`: `cotl-core`, the reader, the values, the steps, the rules and the checker, with no dependency on cotty or on any package; `cotl-std`, the standard packs; `cotl-run`, the hosts of RFC 0018 and of [RFC 0019](0019-cotl-serve-a-host-for-rules.md); `cotl-lsp`, the server of [RFC 0020](0020-cotl-in-an-editor.md); `cotl`, the tool. The order of work, of which the first four steps are built:
++The crates, which are open source under MIT OR Apache-2.0 and lie in the folder `cotl`: `cotl-core`, the reader, the values, the steps, the rules and the checker, with no dependency on cotty or on any package; `cotl-std`, the standard packs; `cotl-rules`, which does rules and depends on `cotl-core` alone; `cotl-c`, [the C interface](#the-c-interface), which converts and nothing else, while `cotl-core` and `cotl-rules` still use no `unsafe`; `cotl-run`, the hosts of RFC 0018 and of [RFC 0019](0019-cotl-serve-a-host-for-rules.md); `cotl-lsp`, the server of [RFC 0020](0020-cotl-in-an-editor.md); `cotl`, the tool. The order of work, of which the first four steps are built:
+ 
+ 1. The reader of the text, with its findings, and `cotl check` and `cotl describe`.
+ 2. Values, the functions with their test vectors, and the fuzzer's targets.
+@@ -2016,3 +2193,6 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
  - 2027-01-01: Text blocks, `"""`, `'''`, `f"""` and `f'''`, and `f'…'` on one line (see [The language: its text](#the-language-its-text)). To write an SVG, an XML or a configuration file, a program had to put each line into a list and `join` them, or to have the indentation of its code in the text; and in a text with values each double quote needed a backslash. The maintainer confirmed this revision on 2027-01-01.
  - 2027-01-01: A fact of a pack may have `of_file` (see [Packs](#packs)), which `script.here` of RFC 0018 uses. The maintainer confirmed this revision on 2027-01-01.
  - 2027-01-01: The function `re.places` gives the places of the matches (see [The language: functions](#the-language-functions)). Where the same text matched more than once, nothing said where each match was. The results of `re.all` get no new field: examples that hold today would no longer hold. The maintainer confirmed this revision on 2027-01-01.
 +- 2027-01-01: A place may set each of its `limits` lower or higher (see [The language: limits](#the-language-limits)). The text let a host raise those of a text, of a list and of what is kept, and lower those of a file and of `depth` only, while the implementation has taken either way for all five since the first version, and no reason was given for the difference. It also called `depth` the nesting of values, which is fixed: it is that of functions, actions and `let`s. The maintainer confirmed this revision on 2027-01-01.
 +- 2027-01-01: An example that does not hold names the failure of the run, or of the condition, where there was one (see [The language: examples](#the-language-examples)). It only said that other actions were used, and the author looked for the mistake in the rule.
++- 2027-01-01: An interface in C, inside the process, for hosts that are not written in Rust. Such a program could only start `cotl serve` as a child until now: rules could not read its facts, each call went to another process and back, and a system that allows no child processes was out of reach. With it comes a call that is done at once: a host may give the result of an action in place, and the run does not stop. That changes neither what a file means nor what is counted. A value is a public structure of 16 bytes, so numbers and truths are read and written without a call. A registered function has its own `fn_user`, since some languages cannot make a pointer to a C function at run time. The maintainer confirmed this revision on 2027-01-01.
 diff --git c/docs/zh/design/embedding.md w/docs/zh/design/embedding.md
-index 36b99a5a..898a7416 100644
+index 36b99a5a..996fd19c 100644
 --- c/docs/zh/design/embedding.md
 +++ w/docs/zh/design/embedding.md
-@@ -72,6 +72,8 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
+@@ -36,6 +36,8 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
+ 
+ 运行会在求值的过程中查询事实：`Facts::fact` 必须直接返回结果，在它返回之前，这次运行和同一线程里的其他工作都停在原处。动作则以 `Needs::Call` 交给你的代码，得到结果后再通过 `run.go` 交回。因此，只把程序在本地能立即给出的值做成事实；凡是跨进程、跨网络或可能耗时的读取，即使不改变任何状态，也做成带 `"effect": ["reads"]` 的动作。划分的方法见[事实还是动作](../reference/packs.md#事实还是动作)。如果你的程序当场完成某个动作，例如只在内存中设置一个值，可以在能力包中为它写明 `"waits": false`。
+ 
++这样的动作也不必让运行停下。运行在停下之前，会先就每次动作调用询问 `Facts::act`：返回结果或失败时，运行在同一次 `run.go` 中继续；返回 `None` 时，照常以 `Needs::Call` 停下。两种方式下，文件的含义相同，计入的步数与调用次数也相同。同一个动作可以这次当场完成，下次不当场完成，例如答案只是有时在缓存中。一次运行可能这样连续使用许多动作而不交还控制权：程序还有其他工作时，每隔若干次返回一次 `None`，或在挂载点设置 `units`。
++
+ 对流的 `for` 循环通过 `Needs::Next` 逐个请求元素。如果下一个元素已经在程序手里（例如已经读入的一行），可以由 `Facts::next_element` 直接给出，运行不必再回到你的主循环。返回 `None` 时，运行照旧发出请求。流可能一直都有下一个元素，因此程序若还在等待别的事情，应当每隔若干个元素返回一次 `None`。
+ 
+ 如果你的程序日后能够查出一次调用的结果（例如向用户提出的问题保存在自己的存储中），等待该答复的运行就可以在程序重启后继续。先为调用指定一个标识，把 `run.written()` 与该标识一起写入磁盘，再开始调用。重启之后，`loaded.resume` 恢复这次运行，`run.waits()` 说明它在等待哪次调用：按标识查出结果，交给 `run.go`；如果调用尚未开始，则现在开始。运行不会再次请求这次调用。无法判断调用是否执行过时，返回错误码为 `lost` 的最终失败。各步骤的先后次序见[规则](../reference/rules.md)。
+@@ -46,7 +48,7 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
+ 
+ 1. 用规则文件、`Host`、时区以及之前保存的状态创建 `Rules`；
+ 2. 发生任何事情时告诉它，并附上当时的时间：`event`、`call_ended`、`next_element`、`facts_changed`；没有别的事情时，用 `time_passed` 告知时间；
+-3. 反复调用 `next_output` 取出要做的事，直到取完为止，并按次序逐件完成：保存状态、开始调用、交付应答；当场就完成的调用，先用 `call_ended` 告知结果，再取下一件；
++3. 反复调用 `next_output` 取出要做的事，直到取完为止，并按次序逐件完成：保存状态、开始调用、交付应答；当场就完成的调用，先用 `call_ended` 告知结果，再取下一件，或者在 `RuleFacts::act` 中完成，这样它不会作为输出出现；
+ 4. 有新的事情发生时再回来，最迟不晚于 `wake_at` 给出的时间；
+ 5. 退出时调用 `end`：可以让已保存的运行留待下次启动，也可以终止所有运行并执行其延迟步骤。
+ 
+@@ -72,6 +74,8 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
  
  ### 为挂载点设定限额
  
@@ -11069,13 +11314,22 @@ index 394c1c62..32237042 100644
  - **第 1 级** 仅开放纯值求值；用于解析完整文件时，仅允许顶层 `let`、`fn`、`example` 以及使用 `=>` 且不带修饰符的纯表达式规则，出现其他任何结构在加载时一律报 `not_here` 错误。
  - **第 2 级** 进一步开放全部执行步骤与完整规则，仅禁止第 3 级专属特性。
 diff --git c/docs/zh/releases/_index.md w/docs/zh/releases/_index.md
-index 6811e43a..1b34d323 100644
+index 6811e43a..367817b3 100644
 --- c/docs/zh/releases/_index.md
 +++ w/docs/zh/releases/_index.md
-@@ -7,6 +7,46 @@ description: "cotl 各版本的变化。"
+@@ -7,6 +7,55 @@ description: "cotl 各版本的变化。"
  
  每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
  
++## 0.2.4-alpha.1
++
++2027 年 1 月 1 日。
++
++### 宿主新增
++
++- **宿主可以当场完成动作**（见[在 Rust 程序内部使用](../design/embedding.md#在-rust-程序内部使用)）。运行为某次动作调用停下之前，先询问 `Facts::act`，规则则询问 `RuleFacts::act`：返回结果时，运行就地继续；返回 `None`（也就是默认实现）时，照常停下。两种方式下，文件的含义与计数都相同。
++- **求值过程可以中止：** `Loaded::compute_until` 接受与 `Run::stop_at` 相同的停止标志。
++
 +## 0.2.3-alpha.10
 +
 +2027 年 1 月 1 日。
@@ -11120,7 +11374,7 @@ index 6811e43a..1b34d323 100644
  
  2027 年 1 月 1 日。
 diff --git c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
-index ecf2ae1f..91601250 100644
+index ecf2ae1f..8f7a9cc9 100644
 --- c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
 +++ w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
 @@ -849,7 +849,7 @@ fn inline_code(line) {
@@ -11150,12 +11404,213 @@ index ecf2ae1f..91601250 100644
  
  - **第 1 级** 仅开放纯值求值；用于解析完整文件时，仅允许顶层 `let`、`fn`、`example` 以及使用 `=>` 且不带修饰符的纯表达式规则，出现其他任何结构在加载时一律报 `not_here` 错误。
  - **第 2 级** 进一步开放全部执行步骤与完整规则，仅禁止第 3 级专属特性。
-@@ -2016,3 +2016,5 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
+@@ -1011,6 +1011,182 @@ fn inline_code(line) {
+ 
+ 有的宿主按动作头启动动作，例如 RFC 0018 用命令行上的词启动。这样的宿主可以把自己对动作头的要求交给检查器：文件中凡是它无法启动的动作，都会得到告警 `unfit_head`；宿主也可以把它报为错误。消息会指出是哪个形参以及原因。
+ 
++#### 当场完成的调用
++
++运行遇到能力包的动作时，把这次调用交给宿主，停下来等待结果。宿主也可以当场完成它：在停下之前，运行先就地询问宿主；宿主立即给出结果或失败的，运行随即继续；回答“稍后”的，运行照常停下。Rust 宿主用 `Facts::act` 接受询问，它的默认实现总是回答“稍后”，因此已有的宿主不受影响。
++
++- **每次调用都会询问，** 包括 `retry` 的每次尝试、`each` 的每个元素，以及 `defer` 中的调用，不需要在能力包中声明。同一个动作可以这次当场完成，下次回答“稍后”，例如结果已在缓存中时才当场给出。
++- **是否当场完成，不改变文件的含义。** 以下各项都与停下来时相同：
++  - 参数先按能力包核对，不符合时以 `bad_arguments` 失败，不询问宿主；
++  - 调用在询问之前计入 `calls`，宿主回答“稍后”的不再计一次；
++  - 参数中的字节片段按“离开一次运行的字节序列”的规则复制并计步，各计一次；
++  - 结果按大小计步，并受单个值上限的约束；宿主给出的失败由 `else` 与 `retry` 照常处理；
++  - 结果不按 `gives` 核对，只有重启后恢复的那次调用例外；
++  - `defer` 中的调用用本次运行的额度，达到上限之后用那额外的十分之一。
++- **同时进行的各支之间，** 调用的先后本来就取决于答复何时到来。当场得到结果的一支会接着执行，不会先让给其他支。
++- **当场完成的调用不让出控制权。** 一次运行可能连续完成许多次调用而不停下。宿主若还要处理其他事情，应当每隔若干次回答一次“稍后”，或者在挂载点上设定步数上限。
++- **录制、空跑与逐次审批** 的宿主总是回答“稍后”，或者在接受询问时自行记录。两种做法留下的记录相同。
++
++#### C 接口
++
++`cotl.h` 让 C 程序，以及用其他能够调用 C 函数的语言编写的程序，在进程内嵌入 cotl。它只转换 `cotl-core` 与 `cotl-rules` 的接口，文件的含义、检查结果、步数与上限全部由本规范规定，与其他宿主相同。完整的函数列表在头文件中，这里规定它们共同遵守的约定。
++
++**对象。**
++
++| 类型 | 含义 |
++|---|---|
++| `cotl_host` | 一个挂载点，连同能力包、登记的函数与时区 |
++| `cotl_file` | 一个已加载的文件，连同它用 `use` 引用的文件 |
++| `cotl_run` | 一次运行 |
++| `cotl_rules` | 一组规则文件及其运行 |
++| `cotl_stop` | 一个停止标志 |
++| `cotl_value` | 一个值 |
++
++前五种的内容不公开。文件、运行与规则各自保有需要的内容，可以按任意次序释放；`cotl_host` 要最后释放，仍有文件、运行或规则在使用它时，`cotl_host_free` 返回 `COTL_MISUSE`，不释放任何东西。
++
++**值。**
++
++```c
++typedef struct cotl_value {
++    uint32_t kind;
++    uint32_t _internal;  /* 由库使用：标明所含内容是持有的还是借用的 */
++    union {
++        int64_t i;       /* bool（0 或 1）、int；duration 与 time（微秒） */
++        double n;        /* num */
++        uint64_t _held;  /* text、bytes、list、record */
++    };
++} cotl_value;
++```
++
++- 这个结构在所有系统上都是 16 字节，没有填充，在 0.2.x 中不再改变。全为零的结构就是 `none`。
++- `none`、`bool`、`int`、`num`、`duration` 与 `time` 直接写在结构中，不需要调用函数，也不需要释放。`text`、`bytes`、`list` 与 `record` 由库持有，只能用函数建立和读取。
++- 复制结构并不复制库持有的内容，两份结构仍是同一个值，只能释放一次。需要第二个值时用 `cotl_clone`。
++- 导出的函数一律用指针传递这个结构。`cotl_int(3)` 一类直接返回结构的函数都在头文件中定义为 `static inline`，因为各种语言按值传递结构的方式并不一致。
++- **宿主给出的每个值都要核对：** 种类未知、`num` 是 NaN 或无穷、`bool` 不是 0 或 1、`time` 不在公元 0000 至 9999 年之间、文本不是 UTF-8，都按使用错误处理，不会进入运行。`-0.0` 读作 `0.0`。
++- `cotl_equals` 比较两个值，最多 10,000,000 步，超出时以 `limit` 失败。一个值可以在许多位置引用同一个列表，这样的值在内存中很小，逐项比较却可能无法在合理的时间内完成。
++
++**所有权** 只有两条规则：
++
++1. 经 `const` 指针传递的是借用，由宿主传给库和由库传给宿主都是如此。得到它的一方不释放，也不在规定的时间之后继续使用：回调的参数在回调返回之前有效，函数返回的指针在它所属的对象改变或释放之前有效。
++2. 写入 `out` 的内容归得到它的一方，用完后调用 `cotl_drop`。宿主的函数写入 `out` 的内容归库。
++
++- 函数不读取也不释放 `out` 中原有的内容。不需要结果时，`out` 可以是 `NULL`。
++- `cotl_drop` 释放之后把结构清零，因此对同一个结构再次调用没有影响。
++- 借用的值不能当作持有的值交出。`*out = args[0];` 在 `args[0]` 是文本时就是这样的错误，库通过 `_internal` 识别它；应当写 `cotl_clone(&args[0], out)`。数字等六种直接写在结构中的值可以这样赋值。
++- 库无法识别已经释放的内容的旧副本，使用它的后果没有定义。
++
++**返回值。** 各函数返回下列编号之一，同一编号在所有地方含义相同。只用于查询的函数除外，它们直接返回长度、行号、编号或真假：
++
++| 编号 | 含义 | `out` 的内容 |
++|---|---|---|
++| `COTL_DONE` | 已完成；对于运行，表示它已经结束 | 结果 |
++| `COTL_FAILED` | 求值或运行失败 | 失败，与 `cotl try --json` 的 `failure` 相同，另有 `final`，以及有结果时的 `result` |
++| `COTL_FINDINGS` | 文件有错误 | 诊断列表，每项与 `cotl check --json` 的 `finding` 相同 |
++| `COTL_MISUSE` | 使用错误 | 含 `code` 与 `message` 的记录（有 `out` 时） |
++| `COTL_FAULT` | 库自身的缺陷 | 同上（有 `out` 时） |
++| `COTL_LATER` | 由宿主的函数返回：稍后给出结果 | |
++| `COTL_STOPPED` | 宿主结束了运行，延迟步骤已经执行 | |
++| `COTL_NEEDS_…` | 运行在继续之前需要宿主做的事 | |
++
++库不使用全局的“最近一次错误”，也不以跳转的方式离开函数。
++
++**登记函数。** 宿主为挂载点上的事实与动作登记函数：
++
++```c
++typedef struct cotl_call {
++    void *user;     /* 求值或推进运行时传入的数据 */
++    void *fn_user;  /* 登记这个函数时传入的数据 */
++} cotl_call;
++
++typedef int (*cotl_fn)(const cotl_call *call, const cotl_value *args, size_t count,
++                       cotl_value *out);
++
++static int hp_add(const cotl_call *call, const cotl_value *args, size_t count,
++                  cotl_value *out) {
++    game *g = call->user;
++    if (args[0].i > 100) {
++        return cotl_failure("too_much", 8, "at most 100 at a time", 21, 1, out);
++    }
++    g->hp += args[0].i;
++    *out = cotl_int(g->hp);
++    return COTL_DONE;
++}
++```
++
++- **`fn_user`** 使一个 C 函数能够服务于多个名称。有的语言不能在运行时创建 C 函数指针，它们的绑定为所有名称登记同一个函数，再用 `fn_user` 区分，其中可以放指针，也可以放编号。
++- **`cotl_call` 在这两个字段之后还有不公开的内容，** 因此只能使用传入的指针，不能复制。`cotl_call_name`、`cotl_call_file`、`cotl_call_line`、`cotl_call_rule`、`cotl_call_run` 与 `cotl_call_deferred` 读取调用的名称、所在文件与行、规则与运行的编号，以及是否由延迟步骤发出；没有的内容为 `NULL` 或 0。能力包声明了 `of_file` 的事实从 `cotl_call_file` 得到文件名。
++- **`args` 与能力包声明的参数一一对应，** 次序相同，`count` 恒等于声明的个数。省略的参数是 `none`，库不填入 Schema 中的 `default`，与 `Facts::fact` 及录制一致。参数允许 `none` 时，用 `cotl_call_given` 区分省略与写明的 `none`。
++- **能力包未声明、但由 `additionalProperties` 允许的参数** 不在 `args` 中。`cotl_call_named` 给出一个记录，包含文件写明的全部参数，与停下来时宿主得到的记录相同。
++- **函数返回** `COTL_DONE`、`COTL_FAILED` 或 `COTL_LATER`，含义见[当场完成的调用](#当场完成的调用)。返回 `COTL_LATER` 时 `out` 中不得有内容。事实必须立即给出值，不能返回 `COTL_LATER`。
++- 没有登记函数的动作一律视为“稍后”。没有登记函数的事实由 `cotl_host_ready` 指出，流式事实除外。一族事实按 `var.*` 登记，`cotl_call_name` 给出实际查询的名称。
++- 挂载点声明 `keeps` 时，宿主另外登记两个函数，用于读取和保存保留值。挂载点的 `kept` 上限由库核对：超出它的 `set` 以 `limit` 失败，不调用宿主。宿主未能保存时返回 `COTL_FAILED` 与失败。规则的保留值属于规则的状态，不经过这两个函数。
++
++**加载与求值。** `cotl_file_load` 读取并检查文件；`use` 引用的文件由宿主的函数提供。加载不计算文件中的示例，`cotl_file_examples` 计算它们，宿主在采用一个文件之前应当调用它。`cotl_file_effects` 给出的列表与 `cotl effects --json` 相同，能力包写明 `"effect": []` 的动作不在其中。`cotl_file_compute` 计算一个顶层 `let` 的值。
++
++**推进一次运行。** `cotl_run_go` 执行步骤，直到运行结束，或者需要宿主做一件事：
++
++```c
++int is = cotl_run_go(run, g, 0, COTL_NOTHING, NULL, &out);
++while (is == COTL_NEEDS_CALL) {
++    cotl_value answer = cotl_none();
++    int how = slow_work(g, cotl_need_name(run, NULL), cotl_need_args(run, NULL), &answer);
++    is = cotl_run_go(run, g, cotl_need_id(run), how, &answer, &out);
++    cotl_drop(&answer);
++}
++```
++
++这个例子等待每个动作完成；宿主也可以先回到自己的事件循环，有了结果再调用 `cotl_run_go`。
++
++| 运行需要 | 宿主的答复 |
++|---|---|
++| `COTL_NEEDS_CALL`：完成一个动作 | `COTL_GAVE` 与结果，或 `COTL_FAILED` 与失败 |
++| `COTL_NEEDS_WAIT`：等待一段时间 | `COTL_GO` |
++| `COTL_NEEDS_UNTIL`：等待事实改变，最多等待一段时间 | `COTL_GO`，或时间已到的 `COTL_AT_LIMIT` |
++| `COTL_NEEDS_NEXT`：流的下一个元素 | `COTL_GAVE` 与元素、`COTL_ENDED`，或 `COTL_FAILED` |
++| `COTL_NEEDS_CLOSE`：不再需要某个流 | `COTL_GO` |
++| `COTL_NEEDS_ANSWERS`：此前的请求都在等待答复 | 其中任何一个请求的答复 |
++
++- 每个请求都有编号，答复时传回。`COTL_NOTHING` 表示没有答复，用于开始一次运行，或者让同一次批量调用中的其他元素继续提出请求。
++- `cotl_need_…` 读取当前的请求，其中的参数与登记的函数收到的相同，在下一次 `cotl_run_go` 之前有效。
++- 除 `COTL_NEEDS_CLOSE` 外，任何请求都可以用 `COTL_FAILED` 拒绝。没有时钟的宿主这样拒绝等待。等待之后步数重新计算，所以 `while true { wait 1s }` 不会因步数上限而结束。
++- `cotl_run_end` 结束运行，先执行它的延迟步骤，这些步骤同样可能需要宿主。`cotl_run_free` 立即释放，不执行任何步骤。
++- `cotl_stop` 使另一个线程能够中止正在进行的计算。宿主创建它，交给一次运行、一组规则或一次求值；`cotl_stop_set` 之后，正在计算的内容以 `limit` 失败，`else` 不能接住，延迟步骤照常执行。各个句柄与使用它的对象分别持有引用，以任意次序释放，因此中止与释放不会相互争用。
++- 以后的版本不会在 0.2.x 中增加新的请求种类。
++
++**保存与恢复。** `cotl_run_save` 把等待中的运行写成一段文本，`cotl_run_resume` 据此恢复。这段文本原样保存，不解释它的内容。
++
++- 恢复之后，`cotl_need_…` 立即给出运行所等待的请求，编号要重新读取。运行不会再次发起这次调用。
++- 文本中含有文件及其 `use` 的文件的哈希。文件已经改变时不恢复，返回 `COTL_FAILED`。
++- 新版本可以读取此前任何版本保存的内容，与 `cotl serve` 的状态目录相同。
++- 处于以下状态的运行不能保存，`cotl_run_save` 返回 `COTL_FAILED` 并说明原因：正在读取流、正在进行 `concurrent` 或 `parallel` 的批量调用，或者等待的是延迟步骤发出的调用。
++
++**规则。** `cotl_rules` 按[规则语义](#规则语义)执行规则：宿主告知事件、结果、事实的改变与经过的时间，再用 `cotl_rules_next` 按次序逐一取出要做的事。每件事是一个记录，`kind` 说明种类；`cotl serve` 的协议中已有的种类与字段沿用相同的名称。登记的函数同样适用，只有回答“稍后”的动作才会以 `call` 出现。
++
++- `cotl_rules_list` 列出各条规则的编号、规则头部、订阅的事件与订阅参数，例如 `on key "ctrl+s"` 中的 `"ctrl+s"`，宿主据此决定监听什么。一个事件符合哪些规则的订阅参数由宿主判断，告知事件时用 `rules` 列出它们的编号；不列出时，事件交给订阅该名称的全部规则。
++- 宿主可以为事件指定标识 `id`，应答与由它触发的运行都会带回这个标识，`cotl_rules_cancel` 也用它指明不再需要哪个应答。有人等待应答时写明 `awaited`。
++- 状态以字节形式给出，按文件保存，下次创建时传回。未能保存时调用 `cotl_rules_not_kept`：尚未发出的调用随即撤回，所在的步骤以 `refused` 失败，状态会再次给出。
++
++**线程与重入。**
++
++- `cotl_host_ready` 之后，`cotl_host` 不再改变，可以由多个线程同时使用，登记的函数也可能因此被同时调用。文件、运行与规则只能在创建它们的线程中使用，在其他线程中使用时返回 `COTL_MISUSE`。`cotl_stop` 可以在任何线程中使用。单个值不知道自己属于哪个线程，库无法识别这种错误；要交给另一个线程，先写成 JSON 文本。
++- 登记的函数在执行期间可以使用其他文件、运行与值，但不能再次推进、结束、保存或释放正在调用它的运行，也不能使用正在调用它的规则。这样的调用返回 `COTL_MISUSE`，正在进行的运行不受影响。
++- 同一线程上，由登记的函数再次进入的求值与运行最多嵌套 16 层，超出时以 `limit` 失败。
++
++**使用错误与库自身的缺陷。**
++
++- 库识别出使用错误时返回 `COTL_MISUSE`，不做其他事。登记的函数返回了不合规定的编号或值时，推进运行的函数返回 `COTL_MISUSE`，这次运行随即作废，只能释放：如果当作普通的失败，文件中的 `else` 会掩盖宿主的错误。
++- 库的每个入口都拦截自身的 panic，返回 `COTL_FAULT`，所涉及的对象只能释放，宿主的其他部分不受影响。
++- 登记的函数不得抛出 C++ 异常，也不得用 `longjmp` 离开。
++
++**安全边界。** 文件只能使用挂载点给出的名称，登记函数不会让它用到更多。C 接口不是沙箱：登记的函数做什么，由宿主负责。
++
++**交付与兼容。**
++
++- 每个版本为 Linux（x86_64 与 aarch64）、macOS（两种处理器）与 Windows（x86_64，MSVC）各提供一个压缩包，内含 `cotl.h`、动态库、静态库、许可证，以及 Windows 以外的 `cotl.pc`。其他系统可以用 crate `cotl-c` 自行构建。
++- 动态库在 Linux 上是 `libcotl.so.0.2`，在 macOS 上是 `libcotl.0.2.dylib`。在 Windows 上，动态库是 `cotl.dll`，导入库是 `cotl.dll.lib`，静态库是 `cotl_static.lib`；使用静态库的程序定义 `COTL_STATIC`。
++- 在 0.2.x 中只增加函数与编号，已有的函数、编号与结构不变。按 0.2.4 编译的程序可以使用之后任何 0.2.x 的动态库。`cotl_version` 给出实际使用的版本。
++- 头文件适用于 C11 及以上、C++11 及以上。它不使用位域与可变参数，所有功能都不依赖宏，文本都带长度，不要求以零结尾，因此可以由各种语言的工具生成绑定。
++
+ #### 错误涉及的内容
+ 
+ 诊断与失败中的 `message` 是写给人和 agent 看的英文句子。构成这个句子的内容另外放在 `about` 中，供两类宿主使用：以其他语言报告错误的宿主，以及不能显示运行时数据的宿主。
+@@ -1841,6 +2017,7 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
+ - **cotty 端到端帧率预算实测：** 对照[渲染架构预算](https://nowa.im/cotty/zh/architecture/rendering/#性能与内存预算)，实测按键时跑满配额上限的 `condition` 求值耗时、跑满配额上限的 `actions/` 动作耗时（验证全程零掉帧），以及按键触发运行器内动作的端到端响应耗时。
+ - **运行器进程崩溃恢复与 `defer` 幂等性测试：** 在多条规则处于挂起等待期间强行杀死运行器进程，验证重启后每条规则均准确接续执行且绝不重复执行两遍；验证含 `defer` 的运行在正常结束、`mode restart`、热重载替换文件及运行器优雅停止等各种场景下，清理步骤均严格执行且仅执行一次。
+ - **请求自动应答实效评估（功能上线后）：** 在多 agent 并发协作的真实日常工作负载下连续统计一整天，测量规则集自动应答接管的请求占比以及每次判定的等待耗时。
++- **C 接口与 Rust 接口对照：** 同一批随机生成的文件分别经两种接口执行，登记的函数随机选择当场完成或“稍后”，结果、失败、步数与调用次数必须逐项相同。头文件用 gcc、clang 与 MSVC 编译，并作为 C++ 编译一次。全部示例与每一种使用错误都在 AddressSanitizer 与 Valgrind 下执行，不得泄漏。发布配置中另有一项测试，在库内人为触发 panic，核对宿主得到 `COTL_FAULT`，以防构建配置使拦截失效。Rust 宿主当场完成一次调用的开销不超过 400 条指令（包含循环本身），C 宿主不超过它的 1.1 倍，两项都写入性能基线。
+ 
+ ## 开放问题与决议
+ 
+@@ -1871,7 +2048,7 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
+ - **紧凑值表示与写时复制（COW）：** 单个运行值固定占 16 字节；字符串、列表与记录通过引用计数共享底层堆内存，且当引用计数为 `1` 时直接原地修改而无需分配拷贝。
+ - **持久化格式与引擎解耦：** 宿主落盘保存的等待运行状态完全采用源码行列号与文本标识符表达，绝不泄漏虚拟机内部的指令偏移或槽位编号。
+ 
+-代码组织在仓库 `cotl/` 目录下的各个独立开源 crate 中（均采用 MIT OR Apache-2.0 许可）：`cotl-core`（词法语法解析器、值系统、步骤与规则虚拟机及静态检查器，零外部第三方依赖、零 cotty 依赖）、`cotl-std`（标准能力包实现）、`cotl-run`（RFC 0018 日常脚本宿主与 [RFC 0019](0019-cotl-serve-a-host-for-rules.md) 规则服务宿主）、`cotl-lsp`（[RFC 0020](0020-cotl-in-an-editor.md) 语言服务器）以及 `cotl`（独立命令行工具）。分阶段开发顺序如下（其中前四步已完成构建）：
++代码组织在仓库 `cotl/` 目录下的各个独立开源 crate 中（均采用 MIT OR Apache-2.0 许可）：`cotl-core`（词法语法解析器、值系统、步骤与规则虚拟机及静态检查器，零外部第三方依赖、零 cotty 依赖）、`cotl-std`（标准能力包实现）、`cotl-rules`（规则的执行，只依赖 `cotl-core`）、`cotl-c`（[C 接口](#c-接口)，只做转换；`cotl-core` 与 `cotl-rules` 仍然不使用 `unsafe`）、`cotl-run`（RFC 0018 日常脚本宿主与 [RFC 0019](0019-cotl-serve-a-host-for-rules.md) 规则服务宿主）、`cotl-lsp`（[RFC 0020](0020-cotl-in-an-editor.md) 语言服务器）以及 `cotl`（独立命令行工具）。分阶段开发顺序如下（其中前四步已完成构建）：
+ 
+ 1. 源码解析器、诊断与自动修复引擎，以及 `cotl check` 和 `cotl describe` 子命令。
+ 2. 值系统、全部内置函数（含完整测试向量验收）及首批模糊测试目标。
+@@ -2016,3 +2193,6 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
  - 2027-01-01：新增文本块 `"""`、`'''`、`f"""`、`f'''` 与单行的 `f'…'`（见[语言语法与词法](#语言语法与词法)）。此前生成 SVG、XML 或配置文件时，只能逐行写进列表再用 `join` 连接，或者让代码的缩进进入文本；带值的文本里，每个双引号都要转义。维护者已于 2027-01-01 确认本次修订。
  - 2027-01-01：能力包的事实可以声明 `of_file`（见[能力包](#能力包pack规范)），RFC 0018 的 `script.here` 使用它。维护者已于 2027-01-01 确认本次修订。
  - 2027-01-01：新增函数 `re.places`，给出匹配的位置（见[内置函数](#内置函数)）。此前同样的文本匹配多次时，无法知道每次匹配在哪里。没有给 `re.all` 的结果增加字段，因为已有的示例会因此不再成立。维护者已于 2027-01-01 确认本次修订。
 +- 2027-01-01：挂载点的 `limits` 各项都可以调低或调高（见[资源与执行上限](#资源与执行上限)）。此前的文字只允许调高字符串、列表与持久化容量，源码文件与 `depth` 只能调低；而实现从第一版起就接受两个方向，文字也没有说明为什么要区别对待。此前还把 `depth` 写成语法嵌套的上限，那一项其实是固定的；`depth` 限制的是函数、动作与顶层 `let` 的调用嵌套。维护者已于 2027-01-01 确认本次修订。
 +- 2027-01-01：示例不成立时，如果运行或条件以失败告终，一并说明这个失败（见[内联示例断言](#内联示例断言example)）。此前只说使用的动作不同，作者会在规则里找错误。
++- 2027-01-01：为不是用 Rust 编写的宿主增加进程内的 C 接口。此前这样的程序只能把 `cotl serve` 作为子进程启动：规则无法向它查询事实，每次调用都要在两个进程之间往返，不允许启动子进程的系统则完全不能使用。与之一起增加“当场完成的调用”：宿主可以立即给出动作的结果，运行不必停下；这不改变文件的含义，也不改变计数。值以固定为 16 字节的结构公开，数字与真假不必调用函数就能读写。登记的函数带有各自的 `fn_user`，因为有些语言不能在运行时创建 C 函数指针。维护者已于 2027-01-01 确认本次修订。
 diff --git c/rules/Cargo.toml w/rules/Cargo.toml
 index 520ee2eb..7a332d84 100644
 --- c/rules/Cargo.toml
@@ -11169,6 +11624,18 @@ index 520ee2eb..7a332d84 100644
  
  [dev-dependencies]
  # The tests run with a language that checks itself.
+diff --git c/rules/README.md w/rules/README.md
+index ab0c0202..cf07c9f9 100644
+--- c/rules/README.md
++++ w/rules/README.md
+@@ -85,6 +85,7 @@ assert_eq!(greeted, ["door.greet Ada"]);
+ - **The clock.** `clock.tick` and `clock.at` are set off here, at a place that mounts the pack `cotl_rules::clock()`. The one of [`cotl-std`](https://crates.io/crates/cotl-std) has the fact `clock.now` beside them, which your `Facts` has to give. `cotl_rules::CLOCK` is the pack as JSON, for a file beside your own packs that `cotl check --pack` reads. The zone that `Setup::new` takes says how far the clocks of a day are ahead of UTC: `Ahead(0)` in the example above is UTC itself.
+ - **Sleep.** Every wait goes by the time that has passed, and that counts the time that the machine slept. What was due several times meanwhile comes once. A wait that came back with a state ends by the time of the wall, so tell the time anew where the clock of the system may have been set: `cotl serve` does so at least once a minute.
+ - **Why nothing began.** With `Setup::says_why_not`, `Output::NotSetOff` says which rule an event did not set off, and why.
++- **An action that you do at once.** `RuleFacts::act` is asked for each use of an action, with the rule and the run that make it. Where it gives a result, no `Output::Call` comes. A state that has changed by then is given to you first.
+ - **An action that you start.** `Rules::start` begins a run of an action that one of the files gives, and `Output::Ended` has what it gave. You give the run a name of your own, by which you know it again after a start of your program. `Rules::stop` ends one run, also that of a rule.
+ - **The end.** `Rules::end` ends the runs with their deferred steps, whose calls you still do, or lets those that are kept stand for the next start.
+ - **A call that outlasts your program,** as a question to a person that stands in a store of your own: say so with `RuleFacts::outlasts`. The run is kept where it waits for the answer, and the call has a ticket, by which you find it again. After a start, `Output::Awaits` says which calls are still waited for.
 diff --git c/rules/src/rules.rs w/rules/src/rules.rs
 index aaabaa93..4fd9c978 100644
 --- c/rules/src/rules.rs
