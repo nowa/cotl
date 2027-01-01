@@ -95,6 +95,87 @@ index ca1f7589..de5d0097 100644
  
  ## 0.2.2-alpha.1
  
+diff --git c/run/src/script.rs w/run/src/script.rs
+index b15db57f..bbcb6ab2 100644
+--- c/run/src/script.rs
++++ w/run/src/script.rs
+@@ -1021,22 +1021,19 @@ enum Source {
+     Given(VecDeque<Value>),
+ }
+ 
+-/// Reads the next piece of a file into its lines. It is a function of its own for
++/// Reads the next piece of a file into its lines, and says whether there was one, which may be
++/// its end. Another reader of a pipe may have taken what was there. It is a function of its own for
+ /// its room: 64 KiB on the stack, and a frame of that size is touched page by page
+ /// each time that its function is entered. A line is asked for far more often than a
+ /// piece is read.
+ #[inline(never)]
+-fn read_more(file: &mut std::fs::File, lines: &mut Lines, path: &str) -> Fallible<()> {
++fn read_more(file: &mut std::fs::File, lines: &mut Lines, path: &str) -> Fallible<bool> {
+     let mut room = [0u8; 65536];
+     match file.read(&mut room) {
+         Ok(0) => lines.end(),
+         Ok(read) => lines.feed(&room[..read]),
+-        // Another reader of a pipe may have taken what was there: it is waited for again.
+-        Err(error)
+-            if matches!(
+-                error.kind(),
+-                io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+-            ) => {}
++        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
++        Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+         Err(error) => {
+             return Err(Failure::new(
+                 FailureCode::Refused,
+@@ -1044,7 +1041,7 @@ fn read_more(file: &mut std::fs::File, lines: &mut Lines, path: &str) -> Fallibl
+             ));
+         }
+     }
+-    Ok(())
++    Ok(true)
+ }
+ 
+ /// Which action starts programs.
+@@ -2448,8 +2445,10 @@ impl<'a> Script<'a> {
+                 if !sys::wait(&[file.as_fd()], Some(0))[0] {
+                     break None;
+                 }
+-                if let Err(failure) = read_more(file, lines, path) {
+-                    break Some(Reply::Failed(failure));
++                match read_more(file, lines, path) {
++                    Ok(true) => {}
++                    Ok(false) => break None,
++                    Err(failure) => break Some(Reply::Failed(failure)),
+                 }
+             },
+             Source::Input { raw, .. } => self.stdin.next("the standard input", *raw),
+@@ -3478,7 +3477,12 @@ impl<'a> Script<'a> {
+         match stdin.lock().read(&mut room) {
+             Ok(0) => self.stdin.end(),
+             Ok(read) => self.stdin.feed(&room[..read]),
+-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
++            // Where a read of it does not wait, another reader may have taken what was there.
++            Err(error)
++                if matches!(
++                    error.kind(),
++                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
++                ) => {}
+             Err(_) => self.stdin.end(),
+         }
+     }
+@@ -3690,7 +3694,11 @@ impl<'a> Script<'a> {
+                 match stdin.lock().read(&mut room) {
+                     Ok(0) => self.stdin.end(),
+                     Ok(read) => bytes.extend_from_slice(&room[..read]),
+-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
++                    Err(error)
++                        if matches!(
++                            error.kind(),
++                            io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
++                        ) => {}
+                     Err(error) => {
+                         break Err(Failure::new(
+                             FailureCode::Refused,
 diff --git c/run/src/sys.rs w/run/src/sys.rs
 index d5c51a8f..77ac2fd7 100644
 --- c/run/src/sys.rs

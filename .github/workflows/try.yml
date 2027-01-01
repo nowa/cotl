@@ -25,4 +25,4 @@ jobs:
           git checkout -q --detach "$BASE"
           git apply "$RUNNER_TEMP/piece.patch"
           rustup toolchain install "$RUST" --profile minimal
-          rustup run "$RUST" cargo test --locked -p cotl-run -p cotl --lib --test run --test programs --test replay --test serve --no-fail-fast
+          rustup run "$RUST" cargo test --locked -p cotl-run -p cotl -p cotl-rules --lib --test run --test programs --test replay --test serve --no-fail-fast
