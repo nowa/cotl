@@ -42,6 +42,7 @@ const FACT: Reads = Reads {
         "effect",
         "stream",
         "of_run",
+        "of_file",
     ],
     taken_for: &[
         ("gives", "type"),

@@ -353,7 +353,7 @@ fn build_serve_host(line_event: &str) -> Host {
         "{{\"place\": \"serve\", \"level\": 2, \
           \"packs\": [\"clock\", \"env\", \"file\", \"files\", \"proc\", \"out\", \"script\", \"cotty\", \"hooks\", \"lines\"], \
           \"only\": [\"clock.*\", \"env\", \"file.*\", \"proc.*\", \"out.*\", \
-                     \"script.path\", \"script.dir\", \"script.cwd\", \"script.os\", \"script.arch\", \
+                     \"script.path\", \"script.dir\", \"script.here\", \"script.cwd\", \"script.os\", \"script.arch\", \
                      \"cwd\", \"session\", \"state\", \"program\", \"job\", \"panes\", \"zoomed\", \"alt_screen\", \
                      \"pane.*\", \"agent.*\", \"var.*\", \"ask.*\", \"tab.*\", \"popup.*\", \"notice.*\", \
                      \"text.send\", \"inbox.open\", \"agent\", \"command\", \"request\", \"http.*\", {escaped}], \

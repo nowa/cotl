@@ -72,6 +72,7 @@ action main() {
 ```text
 script.path       -> text          # 脚本文件自身路径
 script.dir        -> text          # 脚本文件所在目录
+script.here       -> text          # 写着这个名称的文件所在目录，用 `use` 引入的文件据此找到自己旁边的文件
 script.cwd        -> text          # 启动 cotl run 时的当前工作目录
 script.tool       -> text          # 运行该脚本的 cotl 自身路径
 script.os         -> "linux" | "macos"

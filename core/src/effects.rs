@@ -622,7 +622,7 @@ impl Walk<'_, '_> {
                 Node::FileLet { form: of, number } => self.enter(Unit::Let(*of, *number), around),
                 // The value of a `keep` names nothing but functions of the language.
                 Node::Kept { .. } => {}
-                Node::Fact { fact, args } => {
+                Node::Fact { fact, args, .. } => {
                     let stands = (Self::line(form, at), form.spans[at as usize].start);
                     self.fact(form_at, *fact, args, stands, around);
                 }

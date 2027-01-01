@@ -4204,6 +4204,14 @@ impl Facts for Script<'_> {
         given
     }
 
+    fn fact_of_file(&mut self, file: &str, name: &str) -> Fallible<Value> {
+        let given = self.read_of_file(file, name);
+        if let Some(recorder) = &mut self.recorder {
+            recorder.fact(name, &[], &given);
+        }
+        given
+    }
+
     /// A line that is there. A run that is written down asks for each line, and so does one
     /// that a signal ends: the loop of the host sees to both. It has its turn after some
     /// elements in any case, to look at what else the run waits for.
@@ -4225,6 +4233,19 @@ impl Script<'_> {
     /// The file at a path of the script, open to be read by a fact.
     fn to_read(&self, path: &Text) -> Fallible<ToRead> {
         ToRead::open(path.as_str(), &self.standard.path(path.as_str()))
+    }
+
+    /// Gives a fact that depends on the file that asks for it. In the script itself the
+    /// folder is `script.dir`, also where it has no file.
+    fn read_of_file(&mut self, file: &str, name: &str) -> Fallible<Value> {
+        if let Some(assumed) = self.assumed_of_fact(name, &[])? {
+            return Ok(assumed);
+        }
+        match name {
+            "script.here" if file == self.known => self.read_fact("script.dir", &[]),
+            "script.here" => Ok(Value::text(files::folder_of_file(file))),
+            _ => self.read_fact(name, &[]),
+        }
     }
 
     /// Gives a fact as it is now.

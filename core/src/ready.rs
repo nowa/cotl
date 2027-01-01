@@ -513,7 +513,7 @@ fn effects_code(of: &Effects) -> String {
 }
 
 fn fact_code(of: &Fact) -> String {
-    format!(
+    let fact = format!(
         "{HERE}::fact({}, {}, {}, {}, {}, {}, {})",
         text_code(&of.name),
         words_code(&of.description),
@@ -522,7 +522,12 @@ fn fact_code(of: &Fact) -> String {
         effects_code(&of.effect),
         of.stream,
         of.of_run,
-    )
+    );
+    if of.of_file {
+        format!("{HERE}::of_file({fact})")
+    } else {
+        fact
+    }
 }
 
 fn action_code(of: &Action) -> String {
@@ -665,6 +670,17 @@ pub fn fact(
         effect,
         stream,
         of_run,
+        of_file: false,
+    }
+}
+
+/// A fact whose value depends on the file that the use is written in.
+#[doc(hidden)]
+#[inline(always)]
+pub fn of_file(fact: Fact) -> Fact {
+    Fact {
+        of_file: true,
+        ..fact
     }
 }
 

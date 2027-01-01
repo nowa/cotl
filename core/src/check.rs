@@ -22,6 +22,10 @@ enum Asked {
         args: Vec<Value>,
         gave: Fallible<Value>,
     },
+    FactOfFile {
+        name: String,
+        gave: Fallible<Value>,
+    },
     Kept {
         name: String,
         gave: Option<Value>,
@@ -47,6 +51,7 @@ impl Asked {
     fn said(&self) -> String {
         match self {
             Self::Fact { name, args, .. } => format!("the fact `{name}` with {args:?}"),
+            Self::FactOfFile { name, .. } => format!("the fact `{name}`"),
             Self::Kept { name, .. } => format!("the kept value `{name}`"),
             Self::Past { name, .. } => format!("what the kept value `{name}` counts as"),
             Self::Keep { name, value, .. } => format!("to keep {value:?} as `{name}`"),
@@ -84,6 +89,15 @@ impl Facts for Told<'_> {
         self.asked.push(Asked::Fact {
             name: name.to_owned(),
             args: args.to_vec(),
+            gave: gave.clone(),
+        });
+        gave
+    }
+
+    fn fact_of_file(&mut self, file: &str, name: &str) -> Fallible<Value> {
+        let gave = self.facts.fact_of_file(file, name);
+        self.asked.push(Asked::FactOfFile {
+            name: format!("{file}: {name}"),
             gave: gave.clone(),
         });
         gave
@@ -182,6 +196,15 @@ impl Facts for Again {
             {
                 gave.clone()
             }
+            asked => differ(asked, what()),
+        }
+    }
+
+    fn fact_of_file(&mut self, file: &str, name: &str) -> Fallible<Value> {
+        let named = format!("{file}: {name}");
+        let what = || format!("the fact `{named}`");
+        match self.asked(&what) {
+            Asked::FactOfFile { name: asked, gave } if *asked == named => gave.clone(),
             asked => differ(asked, what()),
         }
     }

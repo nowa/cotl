@@ -933,7 +933,7 @@ impl<'a> Lower<'a> {
     /// its elements one at a time. The node says what the name was found to be: a name
     /// of the file, or of one that it uses, may be that of such a fact as well.
     fn stream(&self, list: At) -> Option<(u32, Vec<At>)> {
-        let Node::Fact { fact, args } = &self.form.nodes[list as usize] else {
+        let Node::Fact { fact, args, .. } = &self.form.nodes[list as usize] else {
             return None;
         };
         let host: &Host = self.finder.host;
@@ -1463,8 +1463,14 @@ impl<'a> Lower<'a> {
                 words: count,
             } => {
                 let args = self.of_fact(fact, &[], name.span());
+                let of_file = fact.of_file;
                 let fact = self.fact(&of_fact);
-                (Node::Fact { fact, args }, count)
+                let fact = Node::Fact {
+                    fact,
+                    of_file,
+                    args,
+                };
+                (fact, count)
             }
             Lookup::Keep => {
                 // Where nothing was set, the value of its `keep`: the row of that
@@ -1599,8 +1605,14 @@ impl<'a> Lower<'a> {
             Called::OfLanguage(function) => self.language(function, arguments, span),
             Called::Fact(fact) | Called::PlainFact(fact) => {
                 let args = self.of_fact(fact, arguments, span);
+                let of_file = fact.of_file;
                 let fact = self.fact(&text);
-                self.form.node(Node::Fact { fact, args }, span)
+                let fact = Node::Fact {
+                    fact,
+                    of_file,
+                    args,
+                };
+                self.form.node(fact, span)
             }
             Called::Answer(answer) => self.answer(answer, arguments, span),
             // A file with such a name has an error, and is not run.

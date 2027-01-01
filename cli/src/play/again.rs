@@ -5,6 +5,7 @@
 //! the next line has. What was read while they worked something through stands before the
 //! line of that; what stands behind a call and has its moment was read after it.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use cotl_core::Origin;
@@ -464,6 +465,15 @@ impl Had {
         then.next()
             .map_or(known, |then| then.absolute.as_str())
             .to_owned()
+    }
+
+    /// The whole name that each file had when the recording was made, by the one that it has
+    /// now.
+    pub(super) fn names_then(&self, recording: &Recording) -> BTreeMap<String, String> {
+        let known = self.0.iter().map(|of| of.absolute.clone());
+        known
+            .map(|known| (known.clone(), self.name_then(recording, &known)))
+            .collect()
     }
 
     /// What the host kept at the beginning, by the name that each file has now, and with

@@ -13,6 +13,12 @@
       "type": {"type": "string"}
     },
     {
+      "name": "script.here",
+      "description": "The folder of the file in which this name is written, where the paths of its own `use` begin: path.join(script.here, \"table.txt\") is the file beside it, also in a file that others use.",
+      "type": {"type": "string"},
+      "of_file": true
+    },
+    {
       "name": "script.cwd",
       "description": "The folder that the script was started in. A path that does not begin with `/` is taken from it.",
       "type": {"type": "string"}

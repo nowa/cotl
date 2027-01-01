@@ -912,6 +912,7 @@ A pack is a JSON object. It says what a host has, and nothing of how the host do
 | | `effect` | See below. |
 | | `stream` | With `true`, the fact gives its elements one at a time, to a `for` at level 3. |
 | | `of_run` | With `true`, the fact is of one run, and no other run can have it. See below. |
+| | `of_file` | With `true`, the value of the fact depends on the file that the use is written in, and the host is given the name of that file. Only for a fact without arguments that is no stream. |
 | An action | `name`, `description`, `params` | As in RFC 0016. |
 | | `main` | The argument that may be written first without its name. |
 | | `gives` | A JSON Schema of what it gives. Without it, anything. With `false`, the action always fails: see below. |
@@ -2010,3 +2011,4 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
 - 2027-01-01: An example and an `--assume` may give a value for calls of a fact or an action with certain arguments, as `file.read("a.txt"): "red"` ([The language: examples](#the-language-examples)). A name had one value, so what read two files was given the same text twice. Where values are given for some calls only, another call ends what is worked out, and has neither the empty value nor what the machine has. The maintainer confirmed this revision on 2027-01-01.
 - 2027-01-01: A `\"` inside the braces of a text with values is an error at that place, with a `fix` (see [The language: its text](#the-language-its-text)). Before, the error only said that the text was not closed, and not why. The maintainer confirmed this revision on 2027-01-01.
 - 2027-01-01: Text blocks, `"""`, `'''`, `f"""` and `f'''`, and `f'…'` on one line (see [The language: its text](#the-language-its-text)). To write an SVG, an XML or a configuration file, a program had to put each line into a list and `join` them, or to have the indentation of its code in the text; and in a text with values each double quote needed a backslash. The maintainer confirmed this revision on 2027-01-01.
+- 2027-01-01: A fact of a pack may have `of_file` (see [Packs](#packs)), which `script.here` of RFC 0018 uses. The maintainer confirmed this revision on 2027-01-01.

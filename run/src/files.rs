@@ -410,6 +410,12 @@ pub(crate) fn hmac_sha256(path: &str, file: ToRead, key: &[u8], part: &[Value]) 
     Ok(Value::bytes(signature.end()))
 }
 
+/// The folder that a file lies in, by its whole name.
+pub fn folder_of_file(file: &str) -> String {
+    let folder = Path::new(file).parent().unwrap_or(Path::new("/"));
+    folder.to_string_lossy().into_owned()
+}
+
 /// The way to a file from the folder of another. Both are whole paths with links
 /// followed, so it is the same wherever the folder that has the two of them lies.
 pub fn path_from(file: &str, to: &str) -> String {

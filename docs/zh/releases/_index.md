@@ -7,6 +7,18 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.3-alpha.4
+
+2027 年 1 月 1 日。
+
+### 工具新增
+
+- **新增 `script.here`，即写着它的文件所在的目录。** 用 `use` 引入的文件据此读取自己旁边的文件：`file.read(path.join(script.here, "table.txt"))`。`script.dir` 在每个文件里都是正在运行的脚本所在的目录（见[out 与 script 能力包](../reference/standard-packs.md#out-与-script-能力包)）。
+
+### 宿主新增
+
+- **能力包的事实可以声明 `of_file`，** 表示它的值取决于写着它的文件（见[能力包](../reference/packs.md)）。Rust 宿主用 `Facts::fact_of_file` 或 `RuleFacts::fact_of_file` 给出它的值，参数里有该文件的名称；两者都没有实现时，每个文件得到相同的值。
+
 ## 0.2.3-alpha.3
 
 2027 年 1 月 1 日。

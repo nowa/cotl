@@ -42,6 +42,7 @@ A pack is a JSON object. It says what a host has, and nothing of how the host do
 | | `effect` | See below. |
 | | `stream` | With `true`, the fact gives its elements one at a time, to a `for` at level 3. |
 | | `of_run` | With `true`, the fact is of one run, and no other run can have it. See below. |
+| | `of_file` | With `true`, the value of the fact depends on the file that the use is written in, and the host is given the name of that file. Only for a fact without arguments that is no stream. |
 | An action | `name`, `description`, `params` | Its name, what it does, and a JSON Schema of the object of its arguments. |
 | | `main` | The argument that may be written first without its name. |
 | | `gives` | A JSON Schema of what it gives. Without it, anything. With `false`, the action always fails: see below. |

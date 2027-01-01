@@ -7,6 +7,7 @@
 //! before the next line of that order.
 
 use std::collections::{BTreeSet, VecDeque};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use cotl_core::tools::{self, ops};
@@ -1526,6 +1527,34 @@ impl Facts for Replay<'_> {
         }
         gave
     }
+
+    /// A changed script may ask for a folder that the recorded run did not ask for.
+    fn fact_of_file(&mut self, file: &str, name: &str) -> Fallible<Value> {
+        if name == "script.here"
+            && !self.exact
+            && self.stop.is_none()
+            && let Some(Value::Text(folder)) = self.script.get_str("script.dir")
+        {
+            let then = folder_then(folder.as_str(), self.of.known, file);
+            return Ok(Value::text(then));
+        }
+        self.fact(name, &[])
+    }
+}
+
+/// The folder of a file when the run was recorded, where the script lay in `folder`: as far
+/// from there as it is now from the script.
+fn folder_then(folder: &str, script: &str, file: &str) -> String {
+    let mut path = PathBuf::from(folder);
+    for part in Path::new(&files::path_from(script, file)).components() {
+        match part {
+            Component::ParentDir => {
+                path.pop();
+            }
+            part => path.push(part),
+        }
+    }
+    files::folder_of_file(&path.to_string_lossy())
 }
 
 impl Replay<'_> {

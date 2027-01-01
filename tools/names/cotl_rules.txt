@@ -80,6 +80,7 @@ cotl_rules::Rule: head: RuleHead
 cotl_rules::Rule: is Clone, Debug
 cotl_rules::Rule: struct, may grow
 cotl_rules::RuleFacts: fn fact(&mut self, by: Asker, name: &str, args: &[Value]) -> Fallible<Value>
+cotl_rules::RuleFacts: fn fact_of_file(&mut self, by: Asker, file: &str, name: &str) -> Fallible<Value>
 cotl_rules::RuleFacts: fn outlasts(&mut self, by: Asker, action: &str, args: &Record) -> bool
 cotl_rules::RuleFacts: trait
 cotl_rules::Rules: fn awaited(&self, run: u64) -> Vec<Awaited>

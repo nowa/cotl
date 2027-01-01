@@ -15,8 +15,8 @@ mod steps;
 use crate::tables::HashMap;
 
 use super::code::{
-    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS, Of, Op,
-    ParamAt, Place, Program, READS, Unit,
+    BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS, OF_FILE,
+    Of, Op, ParamAt, Place, Program, READS, Unit,
 };
 use crate::about::Spot;
 use crate::fits;
@@ -1420,13 +1420,20 @@ impl<'a> Maker<'a> {
                 self.here(found);
                 val(v, self)
             }
-            Node::Fact { fact, args } => {
+            Node::Fact {
+                fact,
+                of_file,
+                args,
+            } => {
                 self.owe += 1;
-                let first = self.arguments(args);
+                let (op, first, count) = match of_file {
+                    true => (Op::Kept, self.form_at, OF_FILE),
+                    false => (Op::Fact, self.arguments(args), args.len() as u32),
+                };
                 let fact = self.fact(*fact);
                 let v = need_v(self, &mut into);
-                let mut ins = Ins::new(Op::Fact);
-                (ins.a, ins.b, ins.c, ins.d) = (v, first, args.len() as u32, fact);
+                let mut ins = Ins::new(op);
+                (ins.a, ins.b, ins.c, ins.d) = (v, first, count, fact);
                 self.emit(ins);
                 val(v, self)
             }
