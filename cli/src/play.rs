@@ -1229,16 +1229,23 @@ impl<'a> Play<'a> {
             }
         }
         self.tells_of_the_end();
-        let spent = self.rules.most_spent();
+        let (spent, looked) = (self.rules.most_spent(), self.rules.most_looked());
         if self.json {
-            let said = [
+            let mut said = vec![
                 ("runs", self.began.to_string()),
                 ("calls", self.called.to_string()),
                 ("failed", self.failed.to_string()),
                 ("units", spent.units.to_string()),
             ];
+            said.extend(looked.map(|units| ("condition_units", units.to_string())));
             self.object("summary", &said);
-        } else if self.began > 0 {
+            return Ok(());
+        }
+        if let Some(units) = looked {
+            let units = crate::counted_of(units, self.place.units(), "unit");
+            self.line(&format!("a condition used at most {units}"));
+        }
+        if self.began > 0 {
             let spent = crate::spent_of(spent, (self.place.units(), self.place.calls()));
             self.line(&format!("a run used at most {spent}"));
         }

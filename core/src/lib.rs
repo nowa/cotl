@@ -897,24 +897,55 @@ impl Loaded {
         facts: &mut dyn Facts,
         zone: &dyn Zone,
     ) -> Option<Fallible<bool>> {
+        self.look(rule, by, event, facts, zone, &mut 0)
+    }
+
+    /// The same as [`Loaded::holds`], and `most` is raised to what the condition counted
+    /// toward the `units` of the place, where that is more. A rule without a `when` leaves it
+    /// as it is.
+    // A place that is given, and no result that holds the units too: a host asks this of each
+    // rule for each event, and the larger result is carried through its loop.
+    pub fn look(
+        &self,
+        rule: usize,
+        by: Option<&str>,
+        event: &Record,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+        most: &mut u64,
+    ) -> Option<Fallible<bool>> {
         let Some(when) = self.main().rules.get(rule)?.when else {
             return Some(Ok(true));
         };
         // Without the name of the event it is the default of its parameter, which is a
         // value of the file: a run computes that.
         let Some(by) = by else {
-            return Some(self.condition_by_run(when, None, event, facts, zone).0);
+            let (holds, units) = self.condition_by_run(when, None, event, facts, zone);
+            self.looked(units, most);
+            return Some(holds);
         };
         if !CHECKS {
-            return Some(self.condition(when, by, event, facts, zone).0);
+            return Some(self.condition(when, by, event, facts, zone, most));
         }
         let mut told = check::Told::new(facts);
-        let (holds, units) = self.condition(when, by, event, &mut told, zone);
+        let mut units = 0;
+        let holds = self.condition(when, by, event, &mut told, zone, &mut units);
         let mut again = told.again();
         let by_run = self.condition_by_run(when, Some(by), event, &mut again, zone);
         again.ended();
-        check::same_condition((&holds, units), (&by_run.0, by_run.1));
+        let mut units_by_run = 0;
+        self.looked(by_run.1, &mut units_by_run);
+        check::same_condition((&holds, units), (&by_run.0, units_by_run));
+        self.looked(units, most);
         Some(holds)
+    }
+
+    /// Raises `most` to the units of a condition, where they are more. The work that passed
+    /// the limit is not done, and was counted.
+    fn looked(&self, units: u64, most: &mut u64) {
+        if units > *most {
+            *most = units.min(self.units.unwrap_or(u64::MAX));
+        }
     }
 
     /// The condition of a rule as a run of its own, with the units that it took: what
@@ -957,7 +988,7 @@ impl Loaded {
     }
 
     /// The condition of a rule, computed at once: it is one value, so that nothing of a
-    /// run is needed for it. With the units that it took.
+    /// run is needed for it. `most` is raised to the units that it took.
     fn condition(
         &self,
         when: u32,
@@ -965,7 +996,8 @@ impl Loaded {
         event: &Record,
         facts: &mut dyn Facts,
         zone: &dyn Zone,
-    ) -> (Fallible<bool>, u64) {
+        most: &mut u64,
+    ) -> Fallible<bool> {
         let main = self.main();
         let action = &main.actions[when as usize];
         let mut work = Work::new(self.units, self.limits);
@@ -977,7 +1009,8 @@ impl Loaded {
         for given in [&by, &event] {
             given.hand_over();
             if let Err(failure) = given.count_made(&mut work) {
-                return (Err(failure), work.units());
+                self.looked(work.units(), most);
+                return Err(failure);
             }
         }
         let mut places = self.places.try_borrow_mut();
@@ -1024,7 +1057,8 @@ impl Loaded {
         };
         value::let_all_go(&mut slots);
         files.names = slots;
-        (holds, work.units())
+        self.looked(work.units(), most);
+        holds
     }
 
     /// The name of an event as a value: that of the last look, where it is the same.

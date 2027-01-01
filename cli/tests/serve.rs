@@ -353,7 +353,7 @@ fn a_time_is_shown_in_the_zone_of_the_system() {
         assert_eq!(first.status.code(), Some(1), "{zone}: {}", err(&first));
         assert_eq!(
             out(&first),
-            "on job: not set off\nwhen time.parse(event.at).hour != 1\n",
+            "on job: not set off\nwhen time.parse(event.at).hour != 1\nused 9 of 10,000,000 units\n",
             "{zone}"
         );
         let second = tried(zone, "2026-07-01T22:30:00Z");

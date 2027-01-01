@@ -266,6 +266,7 @@ cotl serve --record night.jsonl ...                       # does all as without 
 on http.post "/hooks/deploy": set off
 when signed(event)
 read env("HOOK_TOKEN") = "t"
+used 19 of 10,000,000 units
 hooks.cotl:14: http.send "building"
 hooks.cotl:15: proc.run ["git", "pull", "--ff-only"] within=30s
 hooks.cotl:16: proc.run ["systemctl", "--user", "restart", "site"] within=15s
@@ -274,7 +275,8 @@ used 29 of 10,000,000 units, 3 of 10,000 calls
 ```
 
 The lines after the head are the condition and what it read: each fact, as a file writes its
-use, and each kept value of the file, with what it was. The first 1,000 are listed. Without
+use, and each kept value of the file, with what it was. The first 1,000 are listed. What the
+condition counted toward the limit of the place is on the line behind them. Without
 `--assume env=...` the line is `read env("HOOK_TOKEN") = none`, and the rule is not set off:
 a fact that is not assumed is the empty value of its type. The last line has what the run
 counted toward the limits of the place, where a wait begins the units anew.

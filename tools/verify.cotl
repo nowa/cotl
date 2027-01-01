@@ -220,6 +220,27 @@ let hooks_pack_json = json.text({
   ]
 })
 
+# The place and the pack of the guide on limits.
+let build_pack_json = json.text({
+  pack: "build",
+  version: 1,
+  events: [
+    {
+      name: "build.ended",
+      description: "A build has ended.",
+      fields: {type: "object", properties: {output: {type: "string"}}, required: ["output"]}
+    }
+  ]
+})
+
+let place_ci_json = json.text({
+  place: "ci",
+  level: 2,
+  packs: ["build", "out"],
+  units: 100000,
+  calls: 50
+})
+
 let place_key_json = json.text({
   place: "key",
   level: 1,
@@ -404,6 +425,8 @@ action _check_all_snippets(root, cotl_bin, snippets: list) {
   file.write path.join(tmp, "cotty.pack.json") text=cotty_pack_json
   file.write path.join(tmp, "db.json") text=db_pack_json
   file.write path.join(tmp, "hooks.json") text=hooks_pack_json
+  file.write path.join(tmp, "build.json") text=build_pack_json
+  file.write path.join(tmp, "place.json") text=place_ci_json
   file.write path.join(tmp, "key.place.json") text=place_key_json
   file.write path.join(tmp, "cotty.place.json") text=place_cotty_json
 

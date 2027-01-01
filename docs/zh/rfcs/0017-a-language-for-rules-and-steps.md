@@ -265,7 +265,7 @@ $ cotty config check
 ok: 2 files, 1 binding, 1 rule, 1 example
 $ cotty rules try agents.cotl:2 --event '{"event":"agent","session":"laptop/s4","state":"blocked"}' --json
 {"kind": "rule", "rule": "on agent", "set_off": true}
-{"kind": "value", "when": "agent.state == \"blocked\" and session != event.session", "holds": true, "read": {"agent.state": "blocked", "session": "laptop/s1"}}
+{"kind": "value", "when": "agent.state == \"blocked\" and session != event.session", "holds": true, "read": {"agent.state": "blocked", "session": "laptop/s1"}, "units": 16}
 {"kind": "call", "do": "notice.show", "with": {"text": "claude in site is waiting"}, "file": "/home/u/.config/cotty/rules/agents.cotl", "line": 3}
 {"kind": "summary", "rule": "on agent", "calls": 1, "units": 22, "held": "2m"}
 ```
@@ -1048,7 +1048,7 @@ fn inline_code(line) {
 | `fails` | `effects` | `file`、`line`（动作名或规则所在的行）、`in`（与 `effect` 相同）、`from`（决定某个步骤是否以失败结束运行的来源，以及算出失败信息的来源）。列表中的每个动作或规则，只要有这样的来源，就在其全部调用之后输出一条 |
 | `file` | `effects` | `file`、`role`（命令行上的文件为 `named`，被引用的文件为 `used`，另有 `place` 与 `pack`）、`path`（从命令行上那个文件所在的目录到该文件的相对路径，命令行上的文件自身没有此项）与 `sha256`（文件字节的哈希）。生成清单时读取的每个文件各输出一条，排在调用之前 |
 | `rule` | `try` 推演规则时（首行） | `rule`（单行规则头部）、`set_off`（布尔值），以及当条件求值报错失败（判定为不成立）时附带的 `code`、`message`、`by` 与 `about` |
-| `value` | `try` 推演带 `when` 的规则时（紧接 `rule` 行之后） | `when`（压为单行的条件源码）、`holds`（布尔值）、`read`（记录条件求值过程中实际读取过的各项值：宿主事实以其源码调用形式为键，文件保留值以其变量名为键），以及当实际读取超过前 1,000 项上限时附带的 `more`（统计未列入 `read` 的剩余读取总次数，同一项重复读取两次计为 2） |
+| `value` | `try` 推演带 `when` 的规则时（紧接 `rule` 行之后） | `when`（压为单行的条件源码）、`holds`（布尔值）、`read`（记录条件求值过程中实际读取过的各项值：宿主事实以其源码调用形式为键，文件保留值以其变量名为键），以及当实际读取超过前 1,000 项上限时附带的 `more`（统计未列入 `read` 的剩余读取总次数，同一项重复读取两次计为 2），以及条件的步数 `units` |
 | `call` | `try` | `do`、`with`、`file`、`line`，以及由直接或间接 `defer` 清理步骤发出的调用所带的 `"deferred": true` |
 | `gives` | `try` | `value`（运行最终返回的值） |
 | `keeps` | `try` | `name` 与 `value`：运行会更新的 `keep` 持久值，以及更新后的值 |
@@ -1107,10 +1107,11 @@ used 160 of 10,000,000 units, 2 of 10,000 calls
 - **步数：** 每次等待过一段时间后，步数都从头计起，因此这一行给出两次等待之间用得最多的一段，上限也是按这一段判断的。
 - **挂载点没有设上限时，** 只写数字：`used 403 units, 1 call`。
 - **运行达到上限时，** 写的就是上限。之后延迟步骤的用量另计，不包括在内。
-- **使用 `--events` 时，** 这一行是 `a run used at most 160 of 10,000,000 units, 2 of 10,000 calls`，分别取整个播放中单次运行最多的步数与最多的调用次数。没有启动任何运行时，不输出这一行。
-- **使用 `--json` 时，** 步数写在 `summary` 行的 `units` 中。该行的 `calls` 是列出的全部调用次数，包括达到上限之后的。
+- **规则的 `when` 条件** 受同一个步数上限约束，并且不使用动作。它的步数单独写一行，紧跟在读取到的值之后：`used 19 of 10,000,000 units`。条件不成立或求值失败时，也有这一行。
+- **使用 `--events` 时，** 整个播放给出两行。`a condition used at most 9 of 10,000,000 units` 是 `when` 条件对一个事件求值时最多用掉的步数，只有在没有任何事件需要对 `when` 求值时才不输出。`a run used at most 160 of 10,000,000 units, 2 of 10,000 calls` 分别取单次运行最多的步数与最多的调用次数，没有启动任何运行时不输出。带 `held` 或 `every` 的运行之后再次检查条件，用量计入该次运行。
+- **使用 `--json` 时，** 运行的步数写在 `summary` 行的 `units` 中。该行的 `calls` 是列出的全部调用次数，包括达到上限之后的。条件的步数写在 `value` 行的 `units` 中；使用 `--events` 时写在 `summary` 行的 `condition_units` 中，文本输出里没有条件那一行时，也就没有这个字段。
 
-没有触发的规则不会启动运行，因此没有这一行；使用 `--json` 时两个数都是 0。
+没有触发的规则不会启动运行，因此没有关于运行的那一行；使用 `--json` 时，`summary` 中的两个数都是 0。
 
 ##### 与已批准的清单比较
 
@@ -1935,3 +1936,4 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
 - 2026-12-31：`missing_case` 用单独的字段 `lacks` 写明缺少哪些分支（见[错误涉及的内容](#错误涉及的内容)）。编辑器据此写出这些分支的开头，不必拆解消息文字。维护者已于 2026-12-31 确认本次修订。
 - 2026-12-31：新增 `math.sin`、`math.cos`、`math.atan2` 与 `math.pi`（见[内置函数](#内置函数)）。此前要把元素排成圆形、旋转一个点或让图形朝向指针，脚本只能另外启动一个程序，规则则完全做不到。结果取最接近精确值的 `num`，因此在所有宿主上逐位相同，各系统自带的函数都不作此保证。`tan`、`asin`、`acos` 可以用这三个函数写出，写法见指南。维护者已于 2026-12-31 确认本次修订。
 - 2027-01-01：`cotl try` 在最后写明运行用掉了多少限额（见[这次运行的用量](#这次运行的用量)）。此前只有达到上限时才知道一条规则或一个脚本离限额有多远。考虑过不需要事件、直接从文件推算上限，未采用：遍历算出来的列表时，只能按最长的列表估算，对这样的文件给不出有用的结果。维护者已于 2027-01-01 确认本次修订。
+- 2027-01-01：`cotl try` 还会写明规则的 `when` 条件用了多少步（见[这次运行的用量](#这次运行的用量)）。条件与运行受同样的上限约束，每个事件都要求值，挂载点给它的步数往往还更少。维护者已于 2027-01-01 确认本次修订。

@@ -2288,7 +2288,8 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         out.line(&line);
         // Its condition, and what that read: what decided it.
         if let Some(condition) = &tried.condition {
-            for line in condition_said(condition, matches!(set_off, Ok(true)), json)? {
+            let units = host.place().units();
+            for line in condition_said(condition, matches!(set_off, Ok(true)), units, json)? {
                 out.line(&line);
             }
         }
@@ -2405,16 +2406,18 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
 /// What a run counted, each number beside the limit that its place has for it: a place may
 /// have none, and then a trial has one of its own, which says nothing of the place.
 fn spent_of(spent: Spent, (units, calls): (Option<u64>, Option<u64>)) -> String {
-    let one = |count: u64, most: Option<u64>, name: &str| {
-        let count_said = grouped(count);
-        match most {
-            Some(most) => format!("{count_said} of {} {name}s", grouped(most)),
-            None if count == 1 => format!("{count_said} {name}"),
-            None => format!("{count_said} {name}s"),
-        }
-    };
-    let units = one(spent.units, units, "unit");
-    format!("{units}, {}", one(spent.calls, calls, "call"))
+    let units = counted_of(spent.units, units, "unit");
+    format!("{units}, {}", counted_of(spent.calls, calls, "call"))
+}
+
+/// One of those numbers, with the name of what it counts.
+fn counted_of(count: u64, most: Option<u64>, name: &str) -> String {
+    let said = grouped(count);
+    match most {
+        Some(most) => format!("{said} of {} {name}s", grouped(most)),
+        None if count == 1 => format!("{said} {name}"),
+        None => format!("{said} {name}s"),
+    }
 }
 
 /// A number with a comma before each three of its digits.
@@ -2435,6 +2438,7 @@ fn grouped(number: u64) -> String {
 fn condition_said(
     condition: &cotl_core::Condition,
     holds: bool,
+    units: Option<u64>,
     json: bool,
 ) -> Result<Vec<String>, String> {
     let text = |text: &str| as_json(&Value::text(text));
@@ -2452,7 +2456,7 @@ fn condition_said(
         if condition.more > 0 {
             let _ = write!(line, ", \"more\": {}", condition.more);
         }
-        line.push('}');
+        let _ = write!(line, ", \"units\": {}}}", condition.spent.units);
         return Ok(vec![line]);
     }
     let mut lines = vec![format!("when {}", condition.said)];
@@ -2466,6 +2470,8 @@ fn condition_said(
     if condition.more > 0 {
         lines.push(format!("read {} more", condition.more));
     }
+    let used = counted_of(condition.spent.units, units, "unit");
+    lines.push(format!("used {used}"));
     Ok(lines)
 }
 

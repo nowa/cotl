@@ -899,6 +899,8 @@ pub struct Rules {
     ending: Option<End>,
     /// The most that one of the runs that have ended counted toward each limit.
     spent: Spent,
+    /// The most units that a `when` has counted for one event.
+    looked: u64,
 }
 
 impl fmt::Debug for Rules {
@@ -950,6 +952,7 @@ impl Rules {
             restarts: Vec::new(),
             ending: None,
             spent: Spent::default(),
+            looked: 0,
         };
         for (at, file) in read.iter().enumerate() {
             let name: Arc<str> = file.name.as_str().into();
@@ -1461,6 +1464,17 @@ impl Rules {
             more_of(&mut most, going.run.spent());
         }
         most
+    }
+
+    /// The most units that the `when` of a rule has counted for one event, toward the limit
+    /// of the place. `None` where no event came to a rule that has a `when`.
+    ///
+    /// A run that waits with `held` or `every` looks at the `when` of its rule again: that is
+    /// work of the run, and is in [`Rules::most_spent`].
+    #[must_use]
+    pub fn most_looked(&self) -> Option<u64> {
+        // A condition counts at least its event.
+        (self.looked != 0).then_some(self.looked)
     }
 
     /// An event came. Gives whether it is answered with [`Output::Answer`]: where it is
@@ -2178,7 +2192,9 @@ impl Rules {
         } else {
             &mut desk
         };
-        match loaded.holds(number, name, &event.fields, facts, zone) {
+        let most = &mut self.looked;
+        match loaded.look(number, name, &event.fields, facts, zone, most) {
+            None => {}
             Some(Ok(true)) => self.sets_off_as_it_may(at, event),
             Some(Ok(false)) => {
                 if let Some(noting) = noting {
@@ -2186,7 +2202,6 @@ impl Rules {
                     self.is_not_set_off(at, event, WhyNot::Condition { read, more });
                 }
             }
-            None => {}
             Some(Err(failure)) => {
                 self.misses(event.asked, at, Why::Failed);
                 self.out.push_back(Output::ConditionFailed {

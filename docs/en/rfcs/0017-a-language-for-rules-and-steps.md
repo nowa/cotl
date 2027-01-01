@@ -265,7 +265,7 @@ $ cotty config check
 ok: 2 files, 1 binding, 1 rule, 1 example
 $ cotty rules try agents.cotl:2 --event '{"event":"agent","session":"laptop/s4","state":"blocked"}' --json
 {"kind": "rule", "rule": "on agent", "set_off": true}
-{"kind": "value", "when": "agent.state == \"blocked\" and session != event.session", "holds": true, "read": {"agent.state": "blocked", "session": "laptop/s1"}}
+{"kind": "value", "when": "agent.state == \"blocked\" and session != event.session", "holds": true, "read": {"agent.state": "blocked", "session": "laptop/s1"}, "units": 16}
 {"kind": "call", "do": "notice.show", "with": {"text": "claude in site is waiting"}, "file": "/home/u/.config/cotty/rules/agents.cotl", "line": 3}
 {"kind": "summary", "rule": "on agent", "calls": 1, "units": 22, "held": "2m"}
 ```
@@ -1048,7 +1048,7 @@ With `--json`, each line is an object with `kind`, in the manner of RFC 0016:
 | `fails` | `effects` | `file`, `line`, that of the action's name or of the rule, `in`, as of an `effect`, and `from`, the sources that decide whether a step ends the run with a failure, and those that the message of that failure is computed from. One object behind the uses of each action and of each rule that is listed, where it has such a source |
 | `file` | `effects` | `file`, `role`, which is `named` for a file of the command line, `used` for one that it uses, and `place` or `pack`, `path`, the way to it from the folder of the file of the command line, which itself has none, and `sha256`, the hash of its bytes. One object for each file that the list was made from, before its uses |
 | `rule` | `try` of a rule, first | `rule`, its head on one line; `set_off`; and `code`, `message`, `by` and `about` where its condition failed, which does not hold |
-| `value` | `try` of a rule that has a condition, after `rule` | `when`, the condition on one line; `holds`; `read`, an object with what the condition read, each with what it was: a fact under its use as a file writes it, and a kept value of the file under its name; and `more`, where it read more than the first 1,000 that are listed: the count of its readings of what is not listed, in which a thing that is read twice counts twice |
+| `value` | `try` of a rule that has a condition, after `rule` | `when`, the condition on one line; `holds`; `read`, an object with what the condition read, each with what it was: a fact under its use as a file writes it, and a kept value of the file under its name; and `more`, where it read more than the first 1,000 that are listed: the count of its readings of what is not listed, in which a thing that is read twice counts twice; and `units`, those that the condition counted |
 | `call` | `try` | `do`, `with`, `file`, `line`, and `deferred` where a step that was put off makes the call, itself or through the actions of the file that it uses |
 | `gives` | `try` | `value`, what the run would give |
 | `keeps` | `try` | `name` and `value`: a kept value of the file that the run would set, as it then would be |
@@ -1107,10 +1107,11 @@ used 160 of 10,000,000 units, 2 of 10,000 calls
 - **The units** are counted anew after each wait in which time passes. The line has the most that the run came to between two waits, since that is what the limit is held against.
 - **A place without a limit** has the number alone: `used 403 units, 1 call`.
 - **A run that reaches a limit** has come to that limit. What its deferred steps do from then on counts beside it, and the line leaves it out.
-- **With `--events`** the line is `a run used at most 160 of 10,000,000 units, 2 of 10,000 calls`, with the most units and the most calls that any one run of the play came to. A play in which no run began has no such line.
-- **With `--json`** the line `summary` has the units in `units`. Its `calls` is the count of all calls that are listed, also of those after a limit.
+- **The `when` of a rule** has the same limit for its units, and uses no action. What it counted is on a line of its own, after what it read: `used 19 of 10,000,000 units`. The line is there also where the condition does not hold or fails.
+- **With `--events`** there are two lines for the whole play. `a condition used at most 9 of 10,000,000 units` has the most units that the `when` of a rule came to for one event. It is left out only where no event came to a rule that has a `when`. `a run used at most 160 of 10,000,000 units, 2 of 10,000 calls` has the most units and the most calls that any one run came to, and is left out where no run began. With `held` or `every` a run looks at the condition again later: that is counted in the run.
+- **With `--json`** the line `summary` has the units of the run in `units`. Its `calls` is the count of all calls that are listed, also of those after a limit. The units of the condition are in `units` of the line `value`, and with `--events` in `condition_units` of the line `summary`, which is left out where the line of the condition is.
 
-A rule that is not set off begins no run. It has no such line, and with `--json` both numbers are 0.
+A rule that is not set off begins no run. It has no line for one, and with `--json` both numbers of its `summary` are 0.
 
 ##### A list that was approved
 
@@ -1935,3 +1936,4 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
 - 2026-12-31: `missing_case` says what is missing as a part of its own, `lacks` ([What an error is about](#what-an-error-is-about)). An editor writes the beginnings of these parts from it, and need not take the message apart. The maintainer confirmed this revision on 2026-12-31.
 - 2026-12-31: `math.sin`, `math.cos`, `math.atan2` and `math.pi` ([The language: functions](#the-language-functions)). A file that places things on a circle, turns a point or follows the pointer had no way to an angle but to start another program, and a rule none at all. The results are the nearest `num`s, so they are the same bits at every host, which no function of a system promises. `tan`, `asin` and `acos` are written with these three, and the guide says how. The maintainer confirmed this revision on 2026-12-31.
 - 2027-01-01: `cotl try` ends with what the run counted toward the limits of its place ([What a run counted](#what-a-run-counted)). Nobody could see how near a rule or a script comes to a limit before it reached it. A bound that is said without an event was weighed and not chosen: the work of a loop over a list that is computed has no bound but that of the longest list, so for such files it would say nothing of use. The maintainer confirmed this revision on 2027-01-01.
+- 2027-01-01: `cotl try` says what the `when` of a rule counted as well ([What a run counted](#what-a-run-counted)). The condition has the same limit as a run and is computed for each event, and a place often gives it fewer units than a run. The maintainer confirmed this revision on 2027-01-01.

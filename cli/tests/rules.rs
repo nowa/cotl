@@ -113,20 +113,21 @@ fn a_rule_is_tried_with_an_event_and_says_whether_it_is_set_off() {
     // once, though the function reads it twice.
     assert_eq!(lines[1], "when signed(event)");
     assert_eq!(lines[2], "read env(\"HOOK_TOKEN\") = \"t\"");
-    assert!(lines[3].ends_with(":7: proc.run [\"git\", \"pull\", \"--ff-only\"] within=30s"));
+    assert_eq!(lines[3], "used 19 of 1,000,000 units");
+    assert!(lines[4].ends_with(":7: proc.run [\"git\", \"pull\", \"--ff-only\"] within=30s"));
     assert_eq!(
-        lines[4],
+        lines[5],
         "gives {answer: \"respond\", status: 200, text: \"in place\"}"
     );
-    assert!(lines[5].starts_with("used "), "{}", lines[5]);
-    assert_eq!(lines.len(), 6);
+    assert!(lines[6].starts_with("used "), "{}", lines[6]);
+    assert_eq!(lines.len(), 7);
 
     // A wrong one: the condition does not hold, and nothing is worked out.
     let wrong = tried(r#"{"headers": {"x-hook-token": "u"}, "json": {}}"#);
     assert_eq!(wrong.status.code(), Some(1));
     assert_eq!(
         out(&wrong),
-        "on http.post \"/hooks/deploy\": not set off\nwhen signed(event)\nread env(\"HOOK_TOKEN\") = \"t\"\n"
+        "on http.post \"/hooks/deploy\": not set off\nwhen signed(event)\nread env(\"HOOK_TOKEN\") = \"t\"\nused 17 of 1,000,000 units\n"
     );
 
     // No header: the condition fails, and a condition that fails does not hold. What
@@ -135,7 +136,7 @@ fn a_rule_is_tried_with_an_event_and_says_whether_it_is_set_off() {
     assert_eq!(bare.status.code(), Some(1));
     assert_eq!(
         out(&bare),
-        "on http.post \"/hooks/deploy\": not set off: its condition fails with not_there: the record has no field `x-hook-token`\nwhen signed(event)\nread env(\"HOOK_TOKEN\") = \"t\"\n"
+        "on http.post \"/hooks/deploy\": not set off: its condition fails with not_there: the record has no field `x-hook-token`\nwhen signed(event)\nread env(\"HOOK_TOKEN\") = \"t\"\nused 11 of 1,000,000 units\n"
     );
 
     // Nothing is assumed for the fact: it is the empty value of its type, and the
@@ -148,7 +149,7 @@ fn a_rule_is_tried_with_an_event_and_says_whether_it_is_set_off() {
     assert_eq!(none.status.code(), Some(1));
     assert_eq!(
         out(&none),
-        "on http.post \"/hooks/deploy\": not set off\nwhen signed(event)\nread env(\"HOOK_TOKEN\") = none\n"
+        "on http.post \"/hooks/deploy\": not set off\nwhen signed(event)\nread env(\"HOOK_TOKEN\") = none\nused 9 of 1,000,000 units\n"
     );
 
     // As lines of JSON, on a line inside the rule.
@@ -172,7 +173,7 @@ fn a_rule_is_tried_with_an_event_and_says_whether_it_is_set_off() {
     );
     assert_eq!(
         lines[1],
-        r#"{"kind": "value", "when": "signed(event)", "holds": true, "read": {"env(\"HOOK_TOKEN\")": "t"}}"#
+        r#"{"kind": "value", "when": "signed(event)", "holds": true, "read": {"env(\"HOOK_TOKEN\")": "t"}, "units": 19}"#
     );
     assert_eq!(
         lines[2],
@@ -215,9 +216,13 @@ fn the_condition_of_a_trial_is_one_line_where_its_texts_go_over_lines() {
     let when = r#"when event.line != "a\nb" and event.line != f"c\n{event.line}\r\nd" and event.line != "e\nf \"g\" \\n""#;
     let holds = tried(&file, r#"{"line": "q"}"#);
     let used = "used 4 of 10,000,000 units, 1 of 10,000 calls";
+    // The units of the condition are on a line of their own, before those of the run.
+    let looked = "used 18 of 10,000,000 units";
     assert_eq!(
         holds,
-        format!("on job: set off\n{when}\n{file}:8: out.print \"x\"\ngives none\n{used}\n")
+        format!(
+            "on job: set off\n{when}\n{looked}\n{file}:8: out.print \"x\"\ngives none\n{used}\n"
+        )
     );
     // What is printed is the condition: a rule that is written with it says the same
     // line, and holds for the same events.
@@ -227,10 +232,15 @@ fn the_condition_of_a_trial_is_one_line_where_its_texts_go_over_lines() {
     );
     assert_eq!(
         tried(&again, r#"{"line": "q"}"#),
-        format!("on job: set off\n{when}\n{again}:2: out.print \"x\"\ngives none\n{used}\n")
+        format!(
+            "on job: set off\n{when}\n{looked}\n{again}:2: out.print \"x\"\ngives none\n{used}\n"
+        )
     );
-    for event in [r#"{"line": "a\nb"}"#, r#"{"line": "e\nf \"g\" \\n"}"#] {
-        let not = format!("on job: not set off\n{when}\n");
+    for (event, units) in [
+        (r#"{"line": "a\nb"}"#, 9),
+        (r#"{"line": "e\nf \"g\" \\n"}"#, 18),
+    ] {
+        let not = format!("on job: not set off\n{when}\nused {units} of 10,000,000 units\n");
         assert_eq!(tried(&file, event), not, "{event}");
         assert_eq!(tried(&again, event), not, "{event}");
     }
@@ -292,7 +302,7 @@ fn a_trial_says_the_condition_of_a_rule_and_what_it_read() {
     assert_eq!(other.status.code(), Some(1), "{}", err(&other));
     assert_eq!(
         out(&other),
-        format!("on build: not set off\n{when}\nread failures = 2\n")
+        format!("on build: not set off\n{when}\nread failures = 2\nused 12 of 10,000,000 units\n")
     );
     // With the branch that it asks for, the fact is read as well: in the order in
     // which the condition read them.
@@ -301,12 +311,13 @@ fn a_trial_says_the_condition_of_a_rule_and_what_it_read() {
     let said = out(&main);
     let lines: Vec<&str> = said.lines().collect();
     assert_eq!(
-        lines[..4],
+        lines[..5],
         [
             "on build: set off",
             when,
             "read failures = 2",
-            "read env(\"CI\") = none"
+            "read env(\"CI\") = none",
+            "used 14 of 10,000,000 units"
         ]
     );
     // A kept value that is given is that one, and the first `and` ends it there.
@@ -317,7 +328,7 @@ fn a_trial_says_the_condition_of_a_rule_and_what_it_read() {
     assert_eq!(lines.len(), 3, "{said}");
     assert_eq!(
         lines[1],
-        r##"{"kind": "value", "when": "failures >= 2 and event.branch == f\"ma{\"#\"}in\" and env(\"CI\") != \"off\"", "holds": false, "read": {"failures": 1}}"##
+        r##"{"kind": "value", "when": "failures >= 2 and event.branch == f\"ma{\"#\"}in\" and env(\"CI\") != \"off\"", "holds": false, "read": {"failures": 1}, "units": 5}"##
     );
     // A rule that is not set off has its summary too: the last line is one always.
     assert_eq!(
@@ -329,7 +340,7 @@ fn a_trial_says_the_condition_of_a_rule_and_what_it_read() {
     let event = tried(9, &["--event", r#"{"branch": "main"}"#]);
     assert_eq!(
         out(&event),
-        "on build: set off\nwhen event.branch == \"main\"\ngives \"yes\"\nused 4 of 10,000,000 units, 0 of 10,000 calls\n"
+        "on build: set off\nwhen event.branch == \"main\"\nused 7 of 10,000,000 units\ngives \"yes\"\nused 4 of 10,000,000 units, 0 of 10,000 calls\n"
     );
     // A rule without a condition has none of these lines.
     let always = tried(11, &["--event", "{}"]);
@@ -348,10 +359,11 @@ fn a_trial_says_the_condition_of_a_rule_and_what_it_read() {
     assert_eq!(lines[2], "read env(\"0\") = none");
     assert_eq!(lines[1001], "read env(\"999\") = none");
     assert_eq!(lines[1002], "read 501 more");
+    assert_eq!(lines[1003], "used 7,509 of 10,000,000 units");
     assert!(
-        lines[1003].ends_with("out.print \"many\""),
+        lines[1004].ends_with("out.print \"many\""),
         "{}",
-        lines[1003]
+        lines[1004]
     );
     let many = tried(13, &["--event", "{}", "--json"]);
     let said = out(&many);
@@ -362,7 +374,7 @@ fn a_trial_says_the_condition_of_a_rule_and_what_it_read() {
     );
     assert_eq!(value.matches("\"env(").count(), 1_000);
     assert!(
-        value.ends_with(r#""env(\"999\")": null}, "more": 501}"#),
+        value.ends_with(r#""env(\"999\")": null}, "more": 501, "units": 7509}"#),
         "{value}"
     );
 }

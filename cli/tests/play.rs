@@ -227,6 +227,7 @@ fn each_thing_is_told_with_its_time() {
 1m: door.cotl:29: run 13 has ended: failed at door.cotl:30: exit: it ended with 1
 1m: door.cotl:24: proc.run ["bye"]
 1m: door.cotl:23: run 9 has ended: failed at door.cotl:26: failed: enough
+65s: a condition used at most 8 of 10,000,000 units
 65s: a run used at most 11 of 10,000,000 units, 2 of 10,000 calls
 "#;
     assert_eq!(said, expected);
@@ -235,7 +236,8 @@ fn each_thing_is_told_with_its_time() {
     let again = folder.plays(1, &["--events", "doors.jsonl", "door.cotl"]);
     assert_eq!(again, said);
     let json = folder.plays(1, &["--json", "--events", "doors.jsonl", "door.cotl"]);
-    assert_eq!(json.lines().count(), said.lines().count());
+    // What the conditions and the runs used at most is in its one last line.
+    assert_eq!(json.lines().count() + 1, said.lines().count());
     let mut before = 0.0;
     for line in json.lines() {
         let read = cotl_core::Record::from_json(line, cotl_core::Limits::default());
@@ -264,7 +266,7 @@ fn each_thing_is_told_with_its_time() {
         r#"{"kind": "begins", "at": 20, "file": "door.cotl", "line": 29, "run": 11}"#,
         r#"{"kind": "call", "at": 60, "run": 9, "do": "proc.run", "with": {"command": ["bye"]}, "file": "door.cotl", "line": 24, "deferred": true}"#,
         r#"{"kind": "ended", "at": 60, "file": "door.cotl", "line": 23, "run": 9, "ended": "failed", "code": "failed", "message": "enough", "by": "script", "failed_at": {"file": "door.cotl", "line": 26}}"#,
-        r#"{"kind": "summary", "at": 65, "runs": 13, "calls": 8, "failed": 3, "units": 11}"#,
+        r#"{"kind": "summary", "at": 65, "runs": 13, "calls": 8, "failed": 3, "units": 11, "condition_units": 8}"#,
     ] {
         assert!(
             json.lines().any(|of| of == line),
@@ -713,10 +715,14 @@ fn a_play_ends_with_the_most_that_a_run_counted() {
     );
     let said = folder.plays(0, &["--events", "row.jsonl", "counted.cotl"]);
     assert_eq!(said.matches("out.print").count(), 6, "{said}");
-    let last = "2m: a run used at most 306 of 10,000,000 units, 4 of 10,000 calls\n";
+    // The units of the conditions are beside those of the runs, and on a line of their own.
+    let last = "2m: a condition used at most 9 of 10,000,000 units\n2m: a run used at most 306 of 10,000,000 units, 4 of 10,000 calls\n";
     assert!(said.ends_with(last), "{said}");
     let json = folder.plays(0, &["--json", "--events", "row.jsonl", "counted.cotl"]);
-    assert!(json.ends_with("\"units\": 306}\n"), "{json}");
+    assert!(
+        json.ends_with("\"units\": 306, \"condition_units\": 9}\n"),
+        "{json}"
+    );
     // With no time between two turns the units go on, and the calls are counted anew alone.
     folder.file(
         "at-once.cotl",
@@ -726,6 +732,77 @@ fn a_play_ends_with_the_most_that_a_run_counted() {
     let said = folder.plays(0, &["--events", "go.jsonl", "at-once.cotl"]);
     assert_eq!(said.matches("out.print").count(), 6, "{said}");
     assert!(said.ends_with(" units, 3 of 10,000 calls\n"), "{said}");
+}
+
+/// The `when` of a rule has the same limit as a run, and its own line: also where it set no
+/// rule off. One that passes the limit has used the limit, as a run has, by an event alone and
+/// by a row of them. A play that came to no `when` says nothing of one.
+#[test]
+fn a_play_ends_with_the_most_that_a_condition_counted() {
+    let folder = Folder::new("looked");
+    folder.file(
+        "place.json",
+        r#"{"place": "serve", "level": 2, "packs": ["out"], "only": ["out.*"], "keeps": false, "units": 1000, "calls": 5}"#,
+    );
+    let rules = "place \"place.json\" lines go\n\non go when len([n for n in range(int(event.line))]) < 0 { out.print 1 }\n";
+    folder.file("looked.cotl", rules);
+    let row = |lines: &[&str]| {
+        let mut row = String::new();
+        for (at, line) in lines.iter().enumerate() {
+            row += &format!(
+                "{{\"at\": {at}, \"event\": \"go\", \"fields\": {{\"line\": \"{line}\"}}}}\n"
+            );
+        }
+        folder.file("row.jsonl", &row);
+    };
+    let said = |words: &[&str]| text(&folder.tries(words).stdout);
+    let words = ["--events", "row.jsonl", "looked.cotl"];
+    let in_json = ["--json", "--events", "row.jsonl", "looked.cotl"];
+    row(&["100", "1", "10"]);
+    let play = said(&words);
+    let units = play
+        .rsplit_once("2s: a condition used at most ")
+        .and_then(|(_, most)| most.strip_suffix(" of 1,000 units\n"))
+        .unwrap_or_else(|| panic!("{play}"));
+    assert!((200..400).contains(&units.parse().unwrap()), "{play}");
+    let summary = format!("\"units\": 0, \"condition_units\": {units}}}\n");
+    assert!(said(&in_json).ends_with(&summary), "{}", said(&in_json));
+
+    // Past the limit.
+    row(&["1", "900"]);
+    let limit = "1s: a condition used at most 1,000 of 1,000 units\n";
+    assert!(said(&words).ends_with(limit), "{}", said(&words));
+    let alone = said(&["looked.cotl:3", "--event", r#"{"line": "900"}"#]);
+    assert!(
+        alone.contains("its condition fails with limit: "),
+        "{alone}"
+    );
+    assert!(alone.ends_with("\nused 1,000 of 1,000 units\n"), "{alone}");
+
+    // The least condition there is counts something too, and so is told.
+    row(&[""]);
+    folder.file(
+        "looked.cotl",
+        "place \"place.json\" lines go\n\non go when true { out.print 1 }\n",
+    );
+    let play = said(&words);
+    assert!(play.contains("0s: a condition used at most "), "{play}");
+    assert!(!play.contains("used at most 0 "), "{play}");
+    folder.file("looked.cotl", rules);
+
+    // No event came to a rule that has a `when`, and then to one that has none.
+    folder.file("row.jsonl", "{\"at\": 1}\n");
+    assert!(!said(&words).contains("used at most"), "{}", said(&words));
+    row(&["1"]);
+    folder.file(
+        "looked.cotl",
+        "place \"place.json\" lines go\n\non go { out.print 1 }\n",
+    );
+    let play = said(&words);
+    assert!(play.contains("0s: a run used at most "), "{play}");
+    assert!(!play.contains("a condition used"), "{play}");
+    let json = said(&in_json);
+    assert!(!json.contains("condition_units"), "{json}");
 }
 
 /// Whoever asked goes away, while a rule asks a person for them; and the rules that gave no
@@ -1133,6 +1210,7 @@ fn a_line_may_say_what_becomes_of_the_host_and_its_calls() {
 10h: the host ends, and waits for no deferred step any longer
 10h: lines.cotl:20: run 6 waits no longer for proc.run
 10h: lines.cotl:19: run 6 has ended: stopped
+10h: a condition used at most 7 of 10,000,000 units
 10h: a run used at most 21 of 10,000,000 units, 4 of 10,000 calls
 "#;
     assert_eq!(told.join("\n") + "\n", expected);

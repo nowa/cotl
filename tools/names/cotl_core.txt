@@ -128,6 +128,7 @@ cotl_core::Condition: is Debug
 cotl_core::Condition: more: u64
 cotl_core::Condition: read: Vec<(String, Value)>
 cotl_core::Condition: said: String
+cotl_core::Condition: spent: Spent
 cotl_core::Condition: struct, may grow
 cotl_core::Counted: is Clone, Copy, Debug, Send, Sync
 cotl_core::Counted: struct
@@ -353,6 +354,7 @@ cotl_core::Loaded: fn holds(&self, rule: usize, by: Option<&str>, event: &Record
 cotl_core::Loaded: fn keeps(&self) -> impl Iterator<Item = (&str, &str)>
 cotl_core::Loaded: fn lets(&self) -> impl Iterator<Item = &str>
 cotl_core::Loaded: fn listed(&self, host: &Host, shown: &str) -> Result<Vec<Listed>, Box<Finding>>
+cotl_core::Loaded: fn look(&self, rule: usize, by: Option<&str>, event: &Record, facts: &mut dyn Facts, zone: &dyn Zone, most: &mut u64) -> Option<Fallible<bool>>
 cotl_core::Loaded: fn may_hand_out(&self) -> bool
 cotl_core::Loaded: fn open_elements(&self, source: &str, named: &dyn Fn(&str) -> bool) -> Vec<OpenElement>
 cotl_core::Loaded: fn open_elements_of_used(&self, number: usize, source: &str, named: &dyn Fn(&str) -> bool) -> Vec<OpenElement>
