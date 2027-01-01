@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.2-alpha.6
+
+1 January 2027.
+
+### New in the tool
+
+- The guide on scripts says [how a person writes a long text](../guide/scripts.md#let-a-person-write-a-long-text): the script opens their editor, and reads the file that they wrote.
+
 ## 0.2.2-alpha.5
 
 1 January 2027.

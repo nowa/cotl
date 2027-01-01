@@ -51,6 +51,22 @@ git diff --name-only | cotl run -e 'action main() {
 
 Look at one of the two before it runs, as at a file: `cotl check -` and `cotl effects -` read the same text. What else holds of such a script is in [the reference](../reference/run.md#a-script-without-a-file).
 
+## Let a person write a long text
+
+While a person types at a terminal, the system limits the length of a line, on macOS to 1,023 bytes. For a longer text open the editor that they use, and read the file that they wrote:
+
+```cotl
+# Takes a text of any length from the editor of the person, and prints it.
+action main() {
+  let editor = shell.words(env("EDITOR") ?? "")
+  file.temp prefix="text-" as draft
+  proc.run (if editor == [] then ["vi"] else editor) + [draft]
+  out.print file.read(draft)
+}
+```
+
+The editor has the terminal of the script, which goes on once the editor has ended. Where the editor ends with a status other than 0, the script fails at that step. The file that `file.temp` made is removed when the run ends.
+
 ## Mounted facts
 
 ```text
