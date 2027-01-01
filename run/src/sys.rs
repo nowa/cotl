@@ -31,14 +31,18 @@ use std::cell::Cell;
 use std::ffi::CString;
 use std::fmt;
 use std::io::{self, Read, Write};
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+use std::os::fd::RawFd;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 #[cfg(any(target_os = "linux", target_os = "android"))]
-use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
+#[cfg(target_os = "macos")]
+use std::time::Instant;
 
 /// The most threads that take signals: the loop of the host, and 64 that do uses
 /// apart, which is the most uses that the place `run` lets go on at a time.
@@ -695,6 +699,35 @@ pub(crate) fn wait(files: &[BorrowedFd<'_>], millis: Option<u64>) -> Vec<bool> {
     wait_for(files, &[], millis)
 }
 
+/// How long the wait of a fact goes on before it looks at the word again, once something lies in
+/// the pipe of its seat that is not for it.
+const LOOKS_AGAIN: u64 = 50;
+
+/// Waits in the midst of a fact, which has no turn of the loop to wait in, until a file can be
+/// read or has been closed at its other end. Gives whether it can: a signal that ends the run
+/// ends the wait, by the word of this thread, as it ends a run that computes.
+///
+/// What comes meanwhile is the loop's to take, and stays in the pipe. That may be the end of a
+/// program, or the signal by which a run ended whose deferred steps read this. The pipe can be
+/// read from then on, and wakes nothing: the word is looked at every [`LOOKS_AGAIN`]
+/// milliseconds.
+pub(crate) fn readable(file: BorrowedFd<'_>) -> bool {
+    let mut pipe = PIPE_OF[SEAT.with(Cell::get)].get();
+    loop {
+        if stop_is_set() {
+            return false;
+        }
+        let ready = match pipe {
+            Some(pipe) => wait(&[file, pipe.read.as_fd()], None),
+            None => wait(&[file], Some(LOOKS_AGAIN)),
+        };
+        if ready[0] {
+            return true;
+        }
+        pipe = None;
+    }
+}
+
 /// Makes a file one whose reads and writes do not wait: a write gives what could be
 /// written at once, and an error where nothing could.
 pub(crate) fn no_wait(file: BorrowedFd<'_>) -> io::Result<()> {
@@ -722,6 +755,115 @@ fn polled(asked: &mut [libc::pollfd], timeout: i32) -> io::Result<()> {
     if asked.len() > 1 && REFUSES.get() {
         return Err(io::Error::from_raw_os_error(libc::EINVAL));
     }
+    #[cfg(target_os = "macos")]
+    if asked.iter().any(is_named_pipe) {
+        return polled_to_the_end(asked, timeout);
+    }
+    poll(asked, timeout)
+}
+
+/// How often a wait on macOS looks whether a pipe with a name was closed.
+#[cfg(target_os = "macos")]
+const LOOKS_FOR_THE_END: Duration = Duration::from_millis(50);
+
+/// As [`polled`], where one of the files is a pipe with a name. `poll` of macOS, and `kqueue` as
+/// well, say that something lies in such a pipe and never that the last who wrote into it has
+/// closed it, so a reader of it would wait for its end without one. `select` says it, but once
+/// only, and so to one of those that read the pipe. A read that does not wait is given the end as
+/// often as it asks: a pipe that is read so counts as ready after each piece of the wait, and its
+/// reader finds the end there, or nothing and waits on.
+#[cfg(target_os = "macos")]
+fn polled_to_the_end(asked: &mut [libc::pollfd], timeout: i32) -> io::Result<()> {
+    let until = u64::try_from(timeout)
+        .ok()
+        .map(|millis| Instant::now() + Duration::from_millis(millis));
+    let ends = |asked: &[libc::pollfd]| -> Vec<usize> {
+        let of = asked.iter().enumerate();
+        of.filter(|(_, file)| is_named_pipe(file) && can_be_read(file.fd))
+            .map(|(at, _)| at)
+            .collect()
+    };
+    loop {
+        let ended = ends(asked);
+        if !ended.is_empty() {
+            poll(asked, 0)?;
+            for at in ended {
+                asked[at].revents |= libc::POLLIN;
+            }
+            return Ok(());
+        }
+        let left = until.map(|until| until.saturating_duration_since(Instant::now()));
+        let piece = left.map_or(LOOKS_FOR_THE_END, |left| left.min(LOOKS_FOR_THE_END));
+        // A part of a millisecond is waited for as a whole one, and no time is none.
+        poll(asked, piece.as_micros().div_ceil(1000) as i32)?;
+        if asked.iter().any(|file| file.revents != 0) {
+            return Ok(());
+        }
+        let mut is_over = left.is_some_and(|left| left <= piece);
+        for file in asked.iter_mut() {
+            if is_named_pipe(file) && !reads_wait(file.fd) {
+                file.revents |= libc::POLLIN;
+                is_over = true;
+            }
+        }
+        if is_over {
+            return Ok(());
+        }
+    }
+}
+
+/// Whether a file that is waited for until it can be read is a pipe with a name. One without a
+/// name lies on no device.
+#[cfg(target_os = "macos")]
+fn is_named_pipe(asked: &libc::pollfd) -> bool {
+    if asked.events & libc::POLLIN == 0 {
+        return false;
+    }
+    // SAFETY: zero is a value of each field, and `fstat` writes into the one that it is given.
+    let mut about: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: as above, for a file that is open for as long as its borrow lives.
+    let is_known = unsafe { libc::fstat(asked.fd, &raw mut about) } == 0;
+    is_known && about.st_mode & libc::S_IFMT == libc::S_IFIFO && about.st_dev != 0
+}
+
+/// Whether a read of a file waits where nothing lies there.
+#[cfg(target_os = "macos")]
+fn reads_wait(file: RawFd) -> bool {
+    // SAFETY: `fcntl` is asked for the flags of a file, and takes no pointer.
+    unsafe { libc::fcntl(file, libc::F_GETFL) & libc::O_NONBLOCK == 0 }
+}
+
+/// Whether a read of a file would not wait, as `select` has it.
+#[cfg(target_os = "macos")]
+fn can_be_read(file: RawFd) -> bool {
+    unsafe extern "C" {
+        /// The `select` that takes files of any number. The other one refuses those from 1,024 on,
+        /// and a host that watches many files has more.
+        #[link_name = "select$DARWIN_EXTSN"]
+        fn select(
+            count: libc::c_int,
+            reads: *mut u32,
+            writes: *mut u32,
+            errors: *mut u32,
+            timeout: *mut libc::timeval,
+        ) -> libc::c_int;
+    }
+    // One bit for each file, 32 in a word.
+    let (word, bit) = (file as usize / 32, file as u32 % 32);
+    let mut reads = vec![0u32; word + 1];
+    reads[word] = 1 << bit;
+    let mut at_once = libc::timeval {
+        tv_sec: 0,
+        tv_usec: 0,
+    };
+    let none = std::ptr::null_mut();
+    // SAFETY: `select` reads and writes the words that hold a bit for each file below the count,
+    // which are all there, and the time. The two sets that are not given are not asked for.
+    unsafe { select(file + 1, reads.as_mut_ptr(), none, none, &raw mut at_once) == 1 }
+}
+
+/// Asks the system itself, as [`polled`] says.
+fn poll(asked: &mut [libc::pollfd], timeout: i32) -> io::Result<()> {
     // SAFETY: `poll` reads and writes the entries that it is given the count of,
     // and each names a file that is open for as long as its borrow lives.
     let ready = unsafe { libc::poll(asked.as_mut_ptr(), asked.len() as libc::nfds_t, timeout) };
@@ -2564,6 +2706,95 @@ mod tests {
         assert_eq!(wait(&[quiet.as_fd()], Some(1)), [false]);
         drop(held);
         assert_eq!(wait(&[quiet.as_fd()], None), [true]);
+    }
+
+    /// A wait ends where the last who wrote into a pipe has closed it, whether the pipe has a
+    /// name or none, and not before. `poll` of macOS alone does not say so of one with a name.
+    #[test]
+    fn the_end_of_a_pipe_ends_a_wait() {
+        use std::time::Instant;
+        let folder = std::env::temp_dir().join(format!("cotl-ends-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let name = folder.join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&name).status();
+        assert!(made.expect("mkfifo starts").success());
+        let with_name = || {
+            // Opened for both it waits for no other, and holds the pipe for the next one.
+            let both = std::fs::File::options().read(true).write(true).open(&name);
+            let both = both.expect("the pipe opens");
+            let reads = std::fs::File::open(&name).expect("to read");
+            let writes = std::fs::File::options().write(true).open(&name);
+            drop(both);
+            (reads, writes.expect("to write"))
+        };
+        let without = || {
+            let (reads, writes) = io::pipe().expect("a pipe");
+            let of = |file: std::os::fd::OwnedFd| std::fs::File::from(file);
+            (of(reads.into()), of(writes.into()))
+        };
+        // The system of a Mac tells the end of a pipe with a name once.
+        let is_told_once = cfg!(target_os = "macos");
+        for ((mut reads, mut writes), again) in [(with_name(), !is_told_once), (without(), true)] {
+            let (_held, _quiet) = io::pipe().expect("a pipe");
+            let ready = |file: &std::fs::File, millis| wait(&[_held.as_fd(), file.as_fd()], millis);
+            assert_eq!(ready(&reads, Some(0)), [false, false]);
+            let before = Instant::now();
+            assert_eq!(ready(&reads, Some(130)), [false, false]);
+            assert!(before.elapsed() >= Duration::from_millis(130));
+            writes.write_all(b"x").expect("written");
+            assert_eq!(ready(&reads, None), [false, true]);
+            let mut room = [0; 4];
+            assert_eq!(reads.read(&mut room).expect("read"), 1);
+            assert_eq!(ready(&reads, Some(0)), [false, false]);
+            let closes = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                drop(writes);
+            });
+            assert_eq!(ready(&reads, Some(60_000)), [false, true]);
+            closes.join().expect("the thread ends");
+            #[cfg(target_os = "macos")]
+            {
+                // The host has files of such numbers where it watches many.
+                may_open(4_096);
+                // SAFETY: the call makes one more file of one that is open.
+                let high = unsafe { libc::fcntl(reads.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 1_100) };
+                assert!(high >= 1_100, "{:?}", io::Error::last_os_error());
+                // SAFETY: the file was made by the call above, and nothing else has it.
+                let high = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(high) };
+                assert_eq!(ready(&high, Some(0)), [false, true]);
+            }
+            assert_eq!(reads.read(&mut room).expect("read"), 0);
+            assert_eq!(ready(&reads, Some(0)), [false, again]);
+        }
+        // Each that reads a pipe without a wait comes to its end.
+        let (one, writes) = with_name();
+        let other = std::fs::File::open(&name).expect("to read");
+        drop(writes);
+        for mut file in [one, other] {
+            no_wait(file.as_fd()).expect("the flag is set");
+            let before = Instant::now();
+            loop {
+                assert!(before.elapsed() < Duration::from_secs(60), "no end");
+                wait(&[file.as_fd()], Some(1_000));
+                match file.read(&mut [0; 4]) {
+                    Ok(0) => break,
+                    Err(error) => assert_eq!(error.kind(), io::ErrorKind::WouldBlock),
+                    Ok(_) => panic!("nothing was written"),
+                }
+            }
+        }
+        // A wait for what has no name is not cut into pieces.
+        #[cfg(target_os = "macos")]
+        for (pair, named) in [(with_name(), true), (without(), false)] {
+            let asked = |events| libc::pollfd {
+                fd: pair.0.as_raw_fd(),
+                events,
+                revents: 0,
+            };
+            assert_eq!(is_named_pipe(&asked(libc::POLLIN)), named);
+            assert!(!is_named_pipe(&asked(libc::POLLOUT)));
+        }
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     /// The system refuses the waits of this thread for more than one file until

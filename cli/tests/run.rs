@@ -1090,17 +1090,325 @@ fn a_signal_ends_long_work_of_the_host_and_a_file_that_gives_nothing() {
     assert_eq!(running(&format!("sleep {long}")), "");
 }
 
+/// What a fact reads may have nothing to give for as long as it likes, as a pipe into which
+/// nobody writes. A signal ends the run there at once, and its deferred steps are done.
+#[test]
+fn a_signal_ends_a_fact_that_waits_at_a_pipe() {
+    let scratch = Scratch::new("waits");
+    let long = own_time(46);
+    let reads = [
+        "out.print file.read(\"PIPE\")",
+        "out.print file.read(\"PIPE.link\", \"replace\")",
+        "out.print len(file.bytes(\"PIPE\"))",
+        "out.print file.sha256(\"PIPE\")",
+        "out.print file.hmac_sha256(\"PIPE\", utf8.encode(\"k\"))",
+        "for line in file.lines(\"PIPE\") { let _l = line }",
+        // In threads beside the run, each of which has a seat of its own.
+        "_reads n each n in range(2) parallel 2\n}\n\naction _reads(n: int) {\n  let _n = n\n  out.print file.read(\"PIPE\")",
+    ];
+    std::thread::scope(|scope| {
+        for (at, read) in reads.into_iter().enumerate() {
+            // Something has the pipe open and writes one line; or nothing opens it at all.
+            for written in [true, false] {
+                let pipe = scratch.0.join(format!("pipe-{at}-{written}"));
+                let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+                assert!(made.success());
+                let pipe = pipe.to_str().unwrap();
+                std::os::unix::fs::symlink(pipe, format!("{pipe}.link")).unwrap();
+                let begins = if written {
+                    format!(
+                        "proc.start [\"sh\", \"-c\", \"exec 3> {pipe}; echo one >&3; exec sleep {long}\"]\n  "
+                    )
+                } else {
+                    String::new()
+                };
+                let script = scratch.file(
+                    &format!("script-{at}-{written}.cotl"),
+                    &format!(
+                        "action main() {{\n  defer {{ out.print \"tidied\" }}\n  {begins}{}\n}}\n",
+                        read.replace("PIPE", pipe)
+                    ),
+                );
+                let checked = cotl().args(["check", &script]).ended();
+                assert_eq!(checked.status.code(), Some(0), "{}", err(&checked));
+                scope.spawn(move || {
+                    let (ended, took) = interrupted(&script, &[600]);
+                    let what = format!("{read}, written {written}: {}", err(&ended));
+                    assert_eq!(ended.status.code(), Some(130), "{what}");
+                    assert_eq!(out(&ended), "tidied\n", "{what}");
+                    assert_eq!(err(&ended), "", "{what}");
+                    assert!(took < Duration::from_secs(2), "{what} {took:?}");
+                });
+            }
+        }
+    });
+}
+
+/// A run that has nothing more to do at a signal ends in the same way, and not as one that
+/// failed: no step counts after the one that was given up.
+#[test]
+fn a_signal_at_a_pipe_ends_a_run_that_puts_nothing_off() {
+    let scratch = Scratch::new("plain");
+    let pipe = scratch.0.join("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    let pipe = pipe.to_str().unwrap();
+    for read in [
+        "for line in file.lines(\"PIPE\") { out.print line }",
+        "out.print file.read(\"PIPE\")",
+    ] {
+        let script = scratch.script(&read.replace("PIPE", pipe));
+        let (ended, _) = interrupted(&script, &[400]);
+        assert_eq!(ended.status.code(), Some(130), "{read}: {}", err(&ended));
+        assert_eq!((out(&ended), err(&ended)), (String::new(), String::new()));
+    }
+}
+
+/// Each of several readings of one pipe is told of the line that comes, and one of them takes
+/// it. The others wait on, and a signal ends them too.
+#[test]
+fn a_signal_ends_the_facts_that_wait_at_one_pipe() {
+    let scratch = Scratch::new("shared");
+    let long = own_time(47);
+    let reads = [
+        "out.print file.read(\"PIPE\")",
+        "out.print file.sha256(\"PIPE\")",
+        "for line in file.lines(\"PIPE\") { let _l = line }",
+    ];
+    for (at, read) in reads.into_iter().enumerate() {
+        let pipe = scratch.0.join(format!("pipe-{at}"));
+        let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+        assert!(made.success());
+        let pipe = pipe.to_str().unwrap();
+        let text = format!(
+            r#"action main() {{
+  defer {{ out.print "tidied" }}
+  proc.start ["sh", "-c", "exec 3> $0; sleep 0.4; echo one >&3; exec sleep {long}", "{pipe}"]
+  _reads n each n in range(8) parallel 8
+}}
+
+action _reads(n: int) {{
+  let _n = n
+  {}
+}}
+"#,
+            read.replace("PIPE", pipe)
+        );
+        let script = scratch.file(&format!("script-{at}.cotl"), &text);
+        let (ended, took) = interrupted(&script, &[1200]);
+        let what = format!("{read}: {}", err(&ended));
+        assert_eq!(ended.status.code(), Some(130), "{what}");
+        assert_eq!(out(&ended), "tidied\n", "{what}");
+        assert!(took < Duration::from_secs(3), "{what} {took:?}");
+    }
+    assert_eq!(running(&format!("sleep {long}")), "");
+}
+
+/// The one line that comes to a pipe is given to one of those that read it, and the others read
+/// to its end: that a line was there, and is gone, is no failure of theirs.
+#[test]
+fn what_comes_to_a_pipe_is_given_to_one_of_those_that_read_it() {
+    let scratch = Scratch::new("taken");
+    let reads = [
+        "out.print trim(file.read(\"PIPE\"))",
+        "out.print trim(utf8.decode(file.bytes(\"PIPE\")))",
+        "for line in file.lines(\"PIPE\") { out.print line }",
+    ];
+    for (at, read) in reads.into_iter().enumerate() {
+        let pipe = scratch.0.join(format!("pipe-{at}"));
+        let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+        assert!(made.success());
+        let pipe = pipe.to_str().unwrap();
+        let text = format!(
+            r#"action main() {{
+  proc.start ["sh", "-c", "exec 3> $0; sleep 0.4; echo one >&3; sleep 0.3", "{pipe}"]
+  _reads n each n in range(8) parallel 8
+}}
+
+action _reads(n: int) {{
+  let _n = n
+  {}
+}}
+"#,
+            read.replace("PIPE", pipe)
+        );
+        let script = scratch.file(&format!("script-{at}.cotl"), &text);
+        let ended = cotl().args(["run", &script]).ended();
+        assert_eq!(ended.status.code(), Some(0), "{read}: {}", err(&ended));
+        assert_eq!(out(&ended).trim(), "one", "{read}: {}", err(&ended));
+    }
+}
+
+/// Lines are read to the end of a pipe with a name, whether the script names it or has it as its
+/// standard input.
+#[test]
+fn the_lines_of_a_pipe_with_a_name_end_where_it_is_closed() {
+    let scratch = Scratch::new("closed");
+    let pipe = scratch.0.join("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    let writer = || {
+        let mut writer = Command::new("sh");
+        writer.args([
+            "-c",
+            "exec 3> \"$0\"; echo one >&3; sleep 0.4; echo two >&3",
+        ]);
+        writer.arg(&pipe).started()
+    };
+    let of = |lines: &str| format!("for line in {lines} {{ out.print line }}\n  out.print \"end\"");
+
+    let script = scratch.script(&of(&format!("file.lines(\"{}\")", pipe.display())));
+    let mut writes = writer();
+    let ended = cotl().args(["run", &script]).ended();
+    assert_eq!(out(&ended), "one\ntwo\nend\n", "{}", err(&ended));
+    assert!(writes.status().success());
+
+    let script = scratch.script(&of("script.lines"));
+    let mut writes = writer();
+    let input = std::fs::File::open(&pipe).unwrap();
+    let ended = cotl().args(["run", &script]).ended_reading(input);
+    assert_eq!(out(&ended), "one\ntwo\nend\n", "{}", err(&ended));
+    assert!(writes.status().success());
+}
+
+/// A standard input whose reads do not wait may be read by others too. One that finds nothing
+/// there, as another has taken the line, waits on: that is not the end of the input.
+#[test]
+fn an_input_that_others_read_too_ends_where_it_is_closed() {
+    use std::os::unix::fs::OpenOptionsExt;
+    let scratch = Scratch::new("others");
+    let closed = scratch.0.join("closed");
+    for (at, read) in [
+        "for line in script.lines { out.print line }",
+        "out.print trim(script.input)",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let pipe = scratch.0.join(format!("pipe-{at}"));
+        let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+        assert!(made.success());
+        let mut reads = std::fs::File::options();
+        let reads = reads.read(true).custom_flags(libc::O_NONBLOCK).open(&pipe);
+        let reads = reads.unwrap();
+        let mut writes = std::fs::File::options().write(true).open(&pipe).unwrap();
+        let script = scratch.script(&format!(
+            "{read}\n  out.print f\"closed {{file.exists(\"{}\")}}\"",
+            closed.display()
+        ));
+        let tools: Vec<_> = std::iter::repeat_with(|| {
+            let mut tool = cotl();
+            tool.args(["run", &script])
+                .stdin(reads.try_clone().unwrap())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .started()
+        })
+        .take(8)
+        .collect();
+        for number in 0..20 {
+            std::thread::sleep(Duration::from_millis(40));
+            writes
+                .write_all(format!("line {number}\n").as_bytes())
+                .unwrap();
+        }
+        std::fs::write(&closed, "").unwrap();
+        drop(writes);
+        let mut given = 0;
+        for tool in tools {
+            let ended = tool.ended();
+            assert_eq!(ended.status.code(), Some(0), "{read}: {}", err(&ended));
+            assert!(out(&ended).ends_with("closed true\n"), "{read}: {ended:?}");
+            given += out(&ended).matches("line ").count();
+        }
+        assert_eq!(given, 20, "{read}");
+        std::fs::remove_file(&closed).unwrap();
+    }
+}
+
+/// A pipe that the script was given by its number is open in the program that gave it too, and
+/// the reads of that program wait as they did.
+#[test]
+fn a_pipe_that_is_read_by_its_number_is_as_it_was_for_others() {
+    use std::os::fd::AsRawFd;
+    let scratch = Scratch::new("number");
+    let script = scratch.script("out.print file.read(\"/dev/fd/0\")");
+    let (reads, mut writes) = std::io::pipe().unwrap();
+    writes.write_all(b"given").unwrap();
+    drop(writes);
+    let ended = cotl()
+        .args(["run", &script])
+        .ended_reading(reads.try_clone().unwrap());
+    assert_eq!(out(&ended), "given\n", "{}", err(&ended));
+    // SAFETY: the file is open for as long as `reads` is there, and its flags are a number.
+    let flags = unsafe { libc::fcntl(reads.as_raw_fd(), libc::F_GETFL) };
+    assert!(flags != -1 && flags & libc::O_NONBLOCK == 0, "{flags}");
+}
+
+/// A reading that waits gives all that comes, also where it comes in pieces, and another
+/// program ends meanwhile, which wakes the host.
+#[test]
+fn a_fact_that_waits_at_a_pipe_gives_all_that_is_written() {
+    let scratch = Scratch::new("pieces");
+    let folder = scratch.0.to_str().unwrap();
+    for name in ["text", "bytes", "hash"] {
+        let made = Command::new("mkfifo").arg(scratch.0.join(name)).status();
+        assert!(made.unwrap().success());
+    }
+    let script = scratch.script(&format!(
+        r#"for name in ["text", "bytes", "hash"] {{
+    let pipe = f"{folder}/{{name}}"
+    proc.start ["sh", "-c", "sleep 0.1; exec 3> $0; printf one >&3; sleep 0.2; printf two >&3; sleep 0.1; printf three >&3", pipe]
+    proc.start ["sleep", "0.05"]
+    proc.start ["sleep", "0.15"]
+    if name == "text" {{ out.print file.read(pipe) }}
+    if name == "bytes" {{ out.print utf8.decode(file.bytes(pipe, count=5)) }}
+    if name == "hash" {{ out.print file.sha256(pipe) == hex.encode(hash.sha256(utf8.encode("onetwothree"))) }}
+  }}"#
+    ));
+    let ended = cotl().args(["run", &script]).ended();
+    assert_eq!(
+        (out(&ended), err(&ended)),
+        ("onetwothree\nonetw\ntrue\n".into(), String::new())
+    );
+}
+
+/// A signal that ended the run does not end a reading of its deferred steps, and one more does.
+#[test]
+fn a_deferred_step_waits_at_a_pipe_until_one_more_signal() {
+    let scratch = Scratch::new("deferred");
+    let pipe = scratch.0.join("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    let pipe = pipe.to_str().unwrap();
+    let writes_after = |seconds: &str| {
+        scratch.script(&format!(
+            "proc.start [\"sh\", \"-c\", \"trap '' INT; sleep {seconds}; echo late > {pipe}\"]\n  \
+             defer {{ out.print file.read(\"{pipe}\") }}\n  \
+             while true {{ let x = 1 }}"
+        ))
+    };
+    // Where the system does not say that a program takes signals, they come a second later.
+    let (ended, _) = interrupted(&writes_after("2.2"), &[300]);
+    assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
+    assert_eq!(out(&ended), "late\n\n", "{}", err(&ended));
+    let (ended, took) = interrupted(&writes_after("20"), &[300, 600]);
+    assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
+    assert_eq!(out(&ended), "", "{}", err(&ended));
+    assert!(took < Duration::from_secs(10), "{took:?}");
+}
+
 #[test]
 fn a_host_that_is_stuck_ends_at_a_second_signal_after_a_while() {
     let scratch = Scratch::new("stuck");
     let fifo = scratch.0.join("pipe");
     let made = Command::new("mkfifo").arg(&fifo).status().unwrap();
     assert!(made.success());
-    // Nothing ever writes into the pipe, so the system does not return from opening
+    // Nothing ever reads from the pipe, so the system does not return from opening
     // it, and no signal is taken. One more signal after two seconds ends the host
     // where it stands, as one that is killed ends: no deferred step is done.
     let script = scratch.script(&format!(
-        "defer {{ out.print \"tidied\" }}\n  out.print file.read(\"{}\")",
+        "defer {{ out.print \"tidied\" }}\n  file.write \"{}\" text=\"a\" append=true",
         fifo.display()
     ));
     let (ended, took) = interrupted(&script, &[300, 600, 2500]);

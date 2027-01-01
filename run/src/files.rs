@@ -6,15 +6,17 @@
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::fd::AsFd;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use cotl_core::tools::{HmacSha256, Sha256};
 use cotl_core::{Failure, FailureCode, Fallible, Limits, Record, Time, Value};
+use cotl_std::replaced;
 
 use crate::programs::nonce;
-use crate::sys;
+use crate::{step_files, sys};
 
 /// The failure of an action that the system refused: `no_file` where what it needs is
 /// not there, which the same use would meet again, and `io` with the system's words
@@ -64,6 +66,7 @@ fn unread(what: &str, error: &io::Error) -> Box<Failure> {
         | ErrorKind::InvalidInput => {
             Failure::new(FailureCode::NotThere, format!("{what} is not there"))
         }
+        _ if error.get_ref().is_some_and(|inner| inner.is::<GivenUp>()) => let_go(),
         _ => Failure::new(FailureCode::Refused, format!("{what}: {error}")),
     }
 }
@@ -147,12 +150,111 @@ pub(crate) fn was_let_go(gave: &Fallible<Value>) -> bool {
 
 const LET_GO: &str = "the run is being ended by a signal";
 
+/// A file that is open to be read by a fact. Only a regular file always has something to read, or
+/// its end: with any other, as a pipe, each read waits until there is something. A signal that
+/// ends the run ends that wait, and the wait for what opens a pipe at its other end.
+#[derive(Debug)]
+pub(crate) struct ToRead {
+    pub(crate) file: File,
+    is_waited_for: bool,
+}
+
+/// What a read fails with that was given up, as [`let_go`] says.
+#[derive(Debug)]
+struct GivenUp;
+
+impl std::fmt::Display for GivenUp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(LET_GO)
+    }
+}
+
+impl std::error::Error for GivenUp {}
+
+impl ToRead {
+    /// Opens the file at `path`, which the script wrote as `written`, with the failures of
+    /// `file.read` where it cannot be read.
+    pub(crate) fn open(written: &str, path: &Path) -> Fallible<Self> {
+        let refused = |error: io::Error| unread(written, &error);
+        // What a link leads to is asked for, as that of `/dev/fd/3`.
+        let about = fs::metadata(path).map_err(refused)?;
+        // A folder opens on some systems, and is no file.
+        if about.is_dir() {
+            return Err(Failure::new(
+                FailureCode::NotThere,
+                format!("{written} is a folder, and no file"),
+            ));
+        }
+        let file = if about.file_type().is_fifo() {
+            step_files::pipe_to_read(path).ok_or_else(let_go)?
+        } else {
+            File::open(path)
+        };
+        Ok(Self {
+            file: file.map_err(refused)?,
+            is_waited_for: !about.is_file(),
+        })
+    }
+
+    /// Reads to the end of the file, and `most` bytes at most.
+    fn read_within(mut self, most: u64, into: &mut Vec<u8>) -> io::Result<usize> {
+        if self.is_waited_for {
+            self.by_ref().take(most).read_to_end(into)
+        } else {
+            self.file.take(most).read_to_end(into)
+        }
+    }
+}
+
+impl Read for ToRead {
+    fn read(&mut self, room: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.is_waited_for && !sys::readable(self.file.as_fd()) {
+                return Err(io::Error::other(GivenUp));
+            }
+            match self.file.read(room) {
+                // Another reader of a pipe has taken what was there.
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                read => return read,
+            }
+        }
+    }
+}
+
+/// `file.read(path, invalid?)`: the text of a file, as the standard pack gives it.
+pub(crate) fn read(path: &str, file: ToRead, replaces: bool, limits: Limits) -> Fallible<Value> {
+    let most = limits.text;
+    let mut bytes = Vec::new();
+    // One byte past the limit is enough to know that the file is longer.
+    file.read_within(most.saturating_add(1), &mut bytes)
+        .map_err(|error| unread(path, &error))?;
+    let too_long = || {
+        Failure::new(
+            FailureCode::Limit,
+            format!("{path} is longer than a text may be here, {most} bytes"),
+        )
+    };
+    if bytes.len() as u64 > most {
+        return Err(too_long());
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(Value::text(text)),
+        Err(wrong) if replaces => replaced(wrong.as_bytes(), most)
+            .map(Value::text)
+            .ok_or_else(too_long),
+        Err(_) => Err(Failure::new(
+            FailureCode::BadInput,
+            format!("{path} is not UTF-8"),
+        )),
+    }
+}
+
 /// A file with the part of it that is read: `from` and `count` of `file.bytes` and of the two
 /// hashes.
 struct Part<'p> {
     path: &'p str,
     /// The file, moved to where the part begins, or nothing where no file reaches so far.
-    file: Option<File>,
+    file: Option<ToRead>,
     /// Whether a place in the file was given.
     is_moved: bool,
     /// How many bytes are read at most.
@@ -163,7 +265,8 @@ struct Part<'p> {
 
 impl<'p> Part<'p> {
     /// `part` has the two arguments, or fewer where they were left out.
-    fn of(path: &'p str, mut file: File, part: &[Value]) -> Fallible<Self> {
+    fn of(path: &'p str, mut of: ToRead, part: &[Value]) -> Fallible<Self> {
+        let file = &mut of.file;
         let whole = |at: usize, name: &str| match part.get(at) {
             None | Some(Value::None) => Ok(None),
             Some(Value::Int(number)) => Ok(Some(*number)),
@@ -210,7 +313,7 @@ impl<'p> Part<'p> {
         }
         Ok(Self {
             path,
-            file: is_there.then_some(file),
+            file: is_there.then_some(of),
             is_moved: from.is_some(),
             count,
             there,
@@ -256,14 +359,14 @@ impl<'p> Part<'p> {
 
 /// `file.bytes(path, from?, count?)`: the bytes of a file, or some of them. The limit is of
 /// those that are read, so a part of a file of any size can be had.
-pub(crate) fn bytes(path: &str, file: File, part: &[Value], limits: Limits) -> Fallible<Value> {
+pub(crate) fn bytes(path: &str, file: ToRead, part: &[Value], limits: Limits) -> Fallible<Value> {
     let mut part = Part::of(path, file, part)?;
     let most = limits.text;
     // One byte past the limit is enough to know that there are more.
     let asked = part.count.unwrap_or(u64::MAX).min(most.saturating_add(1));
     let mut read = Vec::with_capacity(part.there.unwrap_or(0).min(asked) as usize);
     if let Some(file) = part.file.take() {
-        part.read(file.take(asked).read_to_end(&mut read))?;
+        part.read(file.read_within(asked, &mut read))?;
     }
     if read.len() as u64 > most {
         return Err(Failure::new(
@@ -278,7 +381,7 @@ pub(crate) fn bytes(path: &str, file: File, part: &[Value], limits: Limits) -> F
 
 /// `file.sha256(path, from?, count?)`: the hash of the bytes of a file, as 64 hexadecimal
 /// digits.
-pub(crate) fn sha256(path: &str, file: File, part: &[Value]) -> Fallible<Value> {
+pub(crate) fn sha256(path: &str, file: ToRead, part: &[Value]) -> Fallible<Value> {
     let mut hash = Sha256::new();
     Part::of(path, file, part)?.go_through(|bytes| hash.take(bytes))?;
     let digits = hash
@@ -290,7 +393,7 @@ pub(crate) fn sha256(path: &str, file: File, part: &[Value]) -> Fallible<Value> 
 }
 
 /// `file.hmac_sha256(path, key, from?, count?)`: the signature of the bytes of a file.
-pub(crate) fn hmac_sha256(path: &str, file: File, key: &[u8], part: &[Value]) -> Fallible<Value> {
+pub(crate) fn hmac_sha256(path: &str, file: ToRead, key: &[u8], part: &[Value]) -> Fallible<Value> {
     let mut signature = HmacSha256::new(key);
     Part::of(path, file, part)?.go_through(|bytes| signature.take(bytes))?;
     Ok(Value::bytes(signature.end()))

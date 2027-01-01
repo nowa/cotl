@@ -7,6 +7,16 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.2-alpha.2
+
+1 January 2027.
+
+### Mended
+
+- **A signal ends a run that reads a pipe at once.** `file.read`, `file.bytes`, `file.sha256` and `file.hmac_sha256` of a pipe waited until something had written into it and closed it, and `file.lines` until something had opened it. A script that got TERM, INT or HUP meanwhile ended only then, and now it ends as it does anywhere else, with its deferred steps. This is so with `cotl serve` too, and for a path such as `/dev/fd/3`. It is so as well where several uses in threads, or several programs, read one pipe: one of them took what came, and a `file.lines` of another then held the run until the pipe was closed. Its deferred steps came only then, and after 15 s not at all.
+- **On macOS the lines of a pipe with a name come to their end.** `file.lines` of such a pipe, and `script.lines` with one as the standard input, went on waiting when the last program that wrote into it had closed it, so the loop never ended.
+- **A standard input that other programs read as well is read to its end.** Where the program that started the script had made the reads of the input ones that do not wait, and another had taken what came, `script.lines` took that for the end, and `script.input` failed.
+
 ## 0.2.2-alpha.1
 
 1 January 2027.
