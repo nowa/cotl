@@ -7,6 +7,44 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.3
+
+2 January 2027.
+
+A text of several lines stands in as the code around it does, an example gives each of two reads a value of its own, and an example that does not hold says why the run failed. Scripts written for 0.2.2 need no change, and neither do hosts in Rust.
+
+### New in the language
+
+- **A text of several lines is a text block,** between `"""` or `'''`, and with values between `f"""` or `f'''` ([Texts of several lines](../guide/language.md#texts-of-several-lines)). The white space before its last quotes is taken away from each line, and a value of several lines goes to where its braces stand. `f'…'` is a text with values on one line that takes its backslashes as they are, for what is full of double quotes.
+- **An example may give each call of a fact or an action a value of its own:** `given {file.read("a.txt"): "red", file.read("b.txt"): "blue"}` ([Two reads with two values](../guide/testing.md#two-reads-with-two-values)). `--assume` takes the same, as `--assume 'file.read("a.txt")="red"'`.
+- **`re.places` gives the matches of a pattern with their places:** `{text, groups, from, to}` for each, and `slice(t, m.from, m.to)` is `m.text` ([Functions](../reference/functions.md)).
+
+### New in the tool
+
+- **`script.here` is the folder of the file in which it is written,** so that a file that others take with `use` reads what lies beside it ([The packs out and script](../reference/standard-packs.md#the-packs-out-and-script)).
+- **`cotl fmt` moves the margin of a text block with the code around it,** and the value stays ([Text blocks](../reference/formatting.md#text-blocks)).
+
+### New in the hosts
+
+- **A fact of a pack may be `of_file`:** its value depends on the file that the use is written in ([Packs](../reference/packs.md)).
+
+### Changed
+
+- **An example that does not hold says why the run failed,** with the line, and so for the condition of a rule ([Files](../reference/files.md#examples)). It only said that the run used other actions than the example names.
+- **A quote with a backslash in the braces of a text is told of where it stands,** once, with a fix. Each text behind it could have a finding of its own.
+- **A fact or an action that an example gives a value twice is an error.** One of the two was taken, and nothing said so.
+- **Three quotes side by side always begin a text block.** `"""x"""` was an error before, and is one still, with the fix `"x"`.
+- **The page on limits says which of them a host may set,** and has the numbers of `cotl run` and `cotl serve` ([Limits](../reference/limits.md)). The guide says how to read data that is a list as a whole.
+
+### Mended
+
+- **A call with `concurrent` or `parallel` tries again as often as its `retry` says.** Ten thousand tries that failed at once ended the program of the host. A file could do that to any host since 0.1.0.
+- **A run that waits is taken up again as deep as its place lets it stand.** Where a place had raised `limits.depth`, a run that waited more than 64 actions deep was lost at the next start of the host.
+- `file.read` and the other facts that read a file ask what it is of the file that they have opened, and no longer of its path, at which another may stand by then.
+- **In Rust,** `Run::spent` of a run that counts on from one of a place with more calls gave a wrong number, or panicked in a debug build.
+
+The entries of the versions below have each change in full.
+
 ## 0.2.3-alpha.10
 
 1 January 2027.
