@@ -1,0 +1,36 @@
+diff --git a/core/src/value.rs b/core/src/value.rs
+index 20256955..a09bfd99 100644
+--- a/core/src/value.rs
++++ b/core/src/value.rs
+@@ -699,12 +699,12 @@ fn release(pending: &mut Vec<Value>) {
+                 if let Ok(mut elements) = Rc::try_unwrap(list.0)
+                     && let Some(values) = elements.values.get_mut()
+                 {
+-                    pending.append(values);
++                    put_behind(pending, values);
+                 }
+             }
+             Some(Value::Record(record)) => {
+                 if let Ok(mut fields) = Rc::try_unwrap(record.0) {
+-                    pending.append(&mut fields.values);
++                    put_behind(pending, &mut fields.values);
+                 }
+             }
+             Some(other) => let_go(other),
+@@ -713,6 +713,16 @@ fn release(pending: &mut Vec<Value>) {
+     }
+ }
+ 
++/// Puts some values behind others. Where there are no others the two trade places, and no
++/// room is asked for.
++fn put_behind(pending: &mut Vec<Value>, values: &mut Vec<Value>) {
++    if pending.is_empty() {
++        std::mem::swap(pending, values);
++    } else {
++        pending.append(values);
++    }
++}
++
+ /// The key that the hashes of the texts of this thread are made with. It differs from
+ /// one run of a program to the next, so that no one can write names that all fall in
+ /// one place of a record.

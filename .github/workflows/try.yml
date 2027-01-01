@@ -21,8 +21,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: |
-          cp try/seen.sh "$RUNNER_TEMP/seen.sh"
+          cp try/counts.sh "$RUNNER_TEMP/counts.sh"
           git fetch -q origin assumed-by-argument
           rustup toolchain install "$RUST" --profile minimal
           sudo apt-get update -q > /dev/null; sudo apt-get install -y -q --no-install-recommends valgrind > /dev/null
-          bash "$RUNNER_TEMP/seen.sh"
+          bash "$RUNNER_TEMP/counts.sh"
