@@ -1320,6 +1320,43 @@ fn no_such(host: &Host, entry: Entry, kind: &str, name: &str) -> Bad {
 
 /// What is said of a fact: its name alone, or a use as a file writes one, `env("HOME")`.
 pub(super) fn stated(said: &str, value: Value, host: &Host) -> Result<Stated, Bad> {
+    let (name, args, schema) = fact_of(said, host)?;
+    let value = match fails_of(&value) {
+        Some(fails) => {
+            let failure = failure_of(fails);
+            // It is that of a call which a line has in `fails`.
+            Err(failure.map_err(|Bad(message, nearest)| {
+                Bad(message.replace("`fails`", "`$fails`"), nearest)
+            })?)
+        }
+        None => Ok(value_of_fact(name, typed(value)?, schema, host)?),
+    };
+    Ok(Stated {
+        name: name.to_owned(),
+        args,
+        value,
+    })
+}
+
+/// That a fact fails so.
+pub(super) fn stated_to_fail(
+    said: &str,
+    failure: Box<Failure>,
+    host: &Host,
+) -> Result<Stated, Bad> {
+    let (name, args, _) = fact_of(said, host)?;
+    Ok(Stated {
+        name: name.to_owned(),
+        args,
+        value: Err(failure),
+    })
+}
+
+/// A fact of which a value is said, the arguments for which it is, and its type.
+fn fact_of<'s, 'h>(
+    said: &'s str,
+    host: &'h Host,
+) -> Result<(&'s str, Option<Vec<Value>>, &'h Schema), Bad> {
     let (name, args) = match said.split_once('(') {
         None => (said, None),
         Some((name, args)) => {
@@ -1340,21 +1377,7 @@ pub(super) fn stated(said: &str, value: Value, host: &Host) -> Result<Stated, Ba
                 .into(),
         );
     }
-    let value = match fails_of(&value) {
-        Some(fails) => {
-            let failure = failure_of(fails);
-            // It is that of a call which a line has in `fails`.
-            Err(failure.map_err(|Bad(message, nearest)| {
-                Bad(message.replace("`fails`", "`$fails`"), nearest)
-            })?)
-        }
-        None => Ok(value_of_fact(name, typed(value)?, schema, host)?),
-    };
-    Ok(Stated {
-        name: name.to_owned(),
-        args,
-        value,
-    })
+    Ok((name, args, schema))
 }
 
 /// How a fact fails to be read, where its value says `{"$fails": …}`.

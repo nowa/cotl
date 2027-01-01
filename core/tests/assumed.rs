@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use cotl_core::tools::{Assumed, name_and_value, try_action};
+use cotl_core::tools::{Assumed, failing, given_name, name_and_value, read_given, try_action};
 use cotl_core::{
     Ahead, Files, Finding, Host, Loaded, Pack, Place, Record, Tried, UseError, Used, Value, load,
 };
@@ -404,5 +404,172 @@ example {{\n{}}} gives 49995000\n",
         began.elapsed() < Duration::from_secs(10),
         "{:?}",
         began.elapsed()
+    );
+}
+
+/// A fact and an action may be given a failure in the place of a value: for each use by its
+/// name, however that is written, and for one call.
+#[test]
+fn what_is_given_may_be_a_failure() {
+    for example in [
+        "shop.price(\"x\") given {\"shop.price\": fails \"gone\"} fails \"gone\"",
+        "shop.price(\"x\") given {shop: {price: fails \"gone\"}} fails \"gone\"",
+        "shop.price(\"x\") given {shop: {\"price\": fails {code: \"odd\"}}} fails {code: \"odd\", message: \"\", final: false, result: none}",
+        "shop.price(\"x\") given {shop.price(\"x\"): fails f\"gone{1}\"} fails \"gone1\"",
+        "total(\"x\", \"y\") given {\"shop.price\": 5, shop.price(\"y\"): fails \"gone\"} fails \"gone\"",
+        "total(\"x\", \"y\") given {\"shop.price\": fails \"gone\", shop.price(\"x\"): 1, shop.price(\"y\"): 2} gives 3",
+        "[shop.price(\"x\"), total(\"x\", \"y\")] given {\"shop.price\": fails \"gone\", shop.price(\"x\"): 1} fails \"gone\"",
+        "shop.price(\"x\") given {\"shop.price\": fails {message: \"m\", final: true, result: {n: 1}}} fails {code: \"failed\", message: \"m\", final: true, result: {n: 1}}",
+        // As the host has it: the same call would be refused again.
+        "shop.price(\"x\") given {\"shop.price\": fails {code: \"refused\"}} fails {code: \"refused\", final: true}",
+        // `??` takes what says that the data has it not, and no other failure.
+        "shop.price(\"x\") ?? 7 given {\"shop.price\": fails {code: \"not_there\"}} gives 7",
+        "shop.price(\"x\") ?? 7 given {\"shop.price\": fails \"gone\"} fails \"gone\"",
+        "shop.open and true given {\"shop.open\": fails \"gone\"} fails \"gone\"",
+    ] {
+        holds(&format!("{PRICES}example {example}\n"));
+    }
+}
+
+#[test]
+fn a_run_takes_a_failure_that_is_given_as_one_of_its_host() {
+    let file = "action main(item, fails: int = 1) {
+  shop.buy item retry 2 wait 1s as got else {
+    shop.send to=failed.code what=[failed.message, failed.final, failed.result ?? none]
+    stop
+  }
+  for row in shop.rows(item) { shop.send what=row }
+  return got
+}
+";
+    for example in [
+        // Each try fails so, and a final failure is not tried again.
+        "{item: \"x\", \"shop.buy\": fails \"gone\"} gives [\"shop.buy\", \"shop.buy\", \"shop.buy\", {\"shop.send\": {to: \"failed\", what: [\"gone\", false, none]}}]",
+        "{item: \"x\", \"shop.buy\": fails {code: \"out\", final: true, result: 3}} gives [\"shop.buy\", {\"shop.send\": {to: \"out\", what: [\"\", true, 3]}}]",
+        "{item: \"x\", shop.buy(\"x\"): fails \"gone\", \"shop.buy\": 1} gives [\"shop.buy\", \"shop.buy\", \"shop.buy\", \"shop.send\"]",
+        "{item: \"y\", shop.buy(\"x\"): fails \"gone\", \"shop.buy\": 1} gives 1",
+        "{item: \"x\", shop.buy(\"x\"): 4, \"shop.buy\": fails \"gone\"} gives 4",
+        // A stream fails before its first element.
+        "{item: \"x\", \"shop.rows\": fails {code: \"no_rows\"}} fails {code: \"no_rows\"}",
+        "{item: \"x\", \"shop.rows\": fails {code: \"no_rows\"}} gives [\"shop.buy\"]",
+        "{item: \"x\", shop.rows(\"x\"): fails \"gone\", \"shop.rows\": [1]} fails \"gone\"",
+        // What fails not is as it was, and `fails` is a name where no failure stands behind it.
+        "{item: \"x\", \"shop.rows\": [1, 2], \"shop.buy\": 4, fails: 2} gives 4",
+    ] {
+        holds(&format!("{file}example {example}\n"));
+    }
+    holds(
+        "let fails = {n: 1}\nexample [fails.n, {n: fails}] gives [1, {n: {n: 1}}]\nexample shop.price(\"x\") given {\"shop.price\": fails} gives {n: 1}\n",
+    );
+    holds(
+        "on bell when shop.open { shop.buy \"x\" }\nexample {\"shop.open\": true, \"shop.buy\": fails \"gone\"} fails \"gone\"\n",
+    );
+    assert_eq!(
+        wrong(
+            "on bell when shop.open { shop.buy \"x\" }\nexample {\"shop.open\": fails \"gone\"} gives [\"shop.buy\"]\n"
+        ),
+        [
+            "bad_example: the rule is not set off, since its condition fails with `failed`: gone, and the example was to use [\"shop.buy\"]"
+        ]
+    );
+}
+
+#[test]
+fn a_failure_is_given_to_a_fact_or_an_action_alone() {
+    let file = "action main(item, more: record = {}) { shop.buy item }\n";
+    let only = "`fails` says how a fact or an action fails, and";
+    let part = "this is a part of a value";
+    for (given, says) in [
+        ("item: fails \"x\"", format!("{only} `item` is a parameter of the action")),
+        ("item: \"x\", more: {a: fails \"x\"}", format!("{only} {part}")),
+        ("item: \"x\", more: {a: [{b: fails \"x\"}]}", String::new()),
+        ("item: \"x\", event: {room: fails \"x\"}", format!("{only} the place `counter` has none named `event.room`")),
+        ("item: \"x\", \"shop.prise\": fails \"x\"", format!("{only} the place `counter` has none named `shop.prise`")),
+        ("item: \"x\", shop: {buy: {now: fails \"x\"}}", format!("{only} the place `counter` has none named `shop.buy.now`")),
+        ("item: \"x\", shop.buy(\"x\"): {now: fails \"x\"}", format!("{only} {part}")),
+        // A call is a name in the record itself alone.
+        ("item: \"x\", shop: {shop.buy(\"x\"): 1}", String::new()),
+        ("item: \"x\", (\"shop.buy\"): fails \"x\"", format!("{only} {part}")),
+        ("item: \"x\", \"shop.buy\": 1, \"shop.buy\": fails \"x\"", "`shop.buy` is given twice".to_owned()),
+        ("item: \"x\", \"shop.buy\": fails \"x\", shop: {buy: fails \"y\"}", "`shop.buy` is given twice".to_owned()),
+        ("item: \"x\", \"shop.buy\": fails \"x\", shop: {buy: 1}", "`shop.buy` is given twice".to_owned()),
+        ("item: \"x\", shop.buy(\"x\"): 1, shop.buy(\"x\", count=1): fails \"y\"", "`shop.buy(\"x\")` and `shop.buy(\"x\", count=1)` may be one call: two that are given for one name differ in an argument that both write".to_owned()),
+        ("item: \"x\", shop.buy(3): fails \"y\"", "`item` of `shop.buy` takes a text, and this is an int".to_owned()),
+        ("item: \"x\", \"shop.buy\": fails {}", "`shop.buy`: an empty record says no failure".to_owned()),
+        ("item: \"x\", shop.buy(\"x\"): fails {code: \"limit\"}", "`shop.buy(\"x\")`: `limit` is no failure that an example can say: how much may be used is a matter of the place".to_owned()),
+        ("item: \"x\", \"shop.buy\": fails {final: 1}", "`shop.buy`: the `final` of a failure is a bool, and this is 1".to_owned()),
+    ] {
+        let found = wrong(&format!("{file}example {{{given}}} gives [\"shop.buy\"]\n"));
+        if says.is_empty() {
+            let is_syntax = |said: &String| said.starts_with("syntax: ");
+            assert!(found.iter().any(is_syntax), "{given}: {found:?}");
+            continue;
+        }
+        assert_eq!(found, [format!("bad_example: {says}")], "{given}");
+    }
+    let host = host();
+    let found = |given: &str| {
+        let source = format!("{file}example {{item: \"x\", {given}}} gives [\"shop.buy\"]\n");
+        match load("shop.cotl", &source, &host, &mut NoFiles) {
+            Ok(loaded) => loaded.examples(&source, &host, &Ahead(0)).remove(0),
+            Err(mut findings) => findings.remove(0),
+        }
+    };
+    let kept = "keep bought = 0\non bell { shop.buy \"x\" }\nexample {bought: fails \"x\"} gives [\"shop.buy\"]\n";
+    // This place keeps nothing, which is the first finding.
+    let of_kept = format!("bad_example: {only} `bought` is a kept value of the file");
+    assert_eq!(wrong(kept)[1..], [of_kept]);
+    assert_eq!(found("\"shop.prise\": fails \"x\"").nearest, ["shop.price"]);
+    let misread = found("\"shop.buy\": fails {mesage: \"x\"}");
+    assert_eq!(misread.nearest, ["message"]);
+    assert!(
+        misread
+            .hint
+            .expect("a hint")
+            .starts_with("`fails \"MESSAGE\"` is")
+    );
+    // A value of a `let`, and a record that is built, hold no failure.
+    let built = "example {(k): fails \"x\" for k in [\"shop.buy\"]} gives [\"shop.buy\"]\n";
+    assert_eq!(wrong(&format!("{file}{built}")).len(), 1);
+    assert!(wrong("let a = {\"shop.buy\": fails \"x\"}\n")[0].starts_with("syntax: "));
+}
+
+/// What a command gives is as what an example gives, by the text behind the `=`.
+#[test]
+fn a_command_gives_a_failure_by_the_same_words() {
+    let said = |written: &str| {
+        let (said, value) = read_given("shop.buy", written).expect(written);
+        assert_eq!(given_name(&said), "shop.buy");
+        (said, value)
+    };
+    for (written, name, text) in [
+        ("fails \"x\"", failing("shop.buy"), "x"),
+        (" fails  'x'", failing("shop.buy"), "x"),
+        ("fails\"x\"", failing("shop.buy"), "x"),
+        ("fails f\"x\"", failing("shop.buy"), "x"),
+        ("\"fails\"", "shop.buy".to_owned(), "fails"),
+    ] {
+        let (said, value) = said(written);
+        let is_text = matches!(&value, Value::Text(value) if value.as_str() == text);
+        assert!(said == name && is_text, "{written}: {said}, {value:?}");
+    }
+    assert!(read_given("shop.buy", "fails").is_err() && read_given("shop.buy", "fails {").is_err());
+    // A longer word is told as it was written.
+    let longer = read_given("shop.buy", "failsafe").expect_err("no value");
+    assert!(longer.to_string().contains("`failsafe`"), "{longer}");
+    let source = "action main() { shop.buy \"x\" else { shop.send to=failed.message } }\n";
+    let (name, value) = said("fails {code: \"gone\", message: \"none left\"}");
+    let given = given(&[(&name, value)]);
+    let host = host();
+    assert!(Assumed::read(&given, &host).is_ok());
+    let tried = tried(source, 1, &given).expect("a trial");
+    let send = tried.calls[1].args.get_str("to");
+    assert!(matches!(send, Some(Value::Text(text)) if text.as_str() == "none left"));
+    let (name, value) = read_given("shop.bye", "fails \"x\"").expect("a failure");
+    let mut wrong = Record::default();
+    wrong.set(name.as_str().into(), value);
+    assert_eq!(
+        Assumed::read(&wrong, &host).expect_err("no such name"),
+        "`shop.bye` cannot fail: the place `counter` has no action and no fact of that name"
     );
 }

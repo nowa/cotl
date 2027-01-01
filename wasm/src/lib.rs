@@ -15,7 +15,7 @@ use cotl_core::tools::{Assumed, LIST_WRITTEN, ops};
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, ListedUse, Loaded, Pack,
     Place, Record, SaidPlace, Time, Tried, UseError, Used, Value, action_heads, laid_out, load,
-    read_value, said,
+    said,
 };
 use cotl_lsp::{Server, Tool};
 
@@ -310,8 +310,10 @@ struct PlaygroundFacts<'a> {
 
 impl Facts for PlaygroundFacts<'_> {
     fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
-        let of_call = self.of_calls.of_fact(name, args);
-        if let Some(val) = of_call.or_else(|| self.given.get_str(name)) {
+        if let Some(given) = self.of_calls.of_fact(name, args) {
+            return given.clone();
+        }
+        if let Some(val) = self.given.get_str(name) {
             return Ok(val.clone());
         }
         if let Some(missed) = self.of_calls.missed_fact(name, args) {
@@ -450,10 +452,8 @@ fn parse_assumes(assumes_text: &str) -> (Record, Vec<String>) {
             errors.push(format!("line {}: missing name before `=`", idx + 1));
             continue;
         }
-        match read_value(expr) {
-            Ok(val) => {
-                record.set(key.into(), val);
-            }
+        match cotl_core::tools::read_given(key, expr) {
+            Ok((key, val)) => record.set(key.as_str().into(), val),
             Err(why) => {
                 errors.push(format!("`{key}`: {why}"));
             }

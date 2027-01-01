@@ -2,7 +2,7 @@
 // that comes next (RFC 0017, "The language: its text", under "Lines" and "Words
 // that are read by their place").
 //
-// It gives five tokens of no length, and one mark, the dot of a name:
+// It gives tokens of no length, and one mark, the dot of a name:
 //
 // - `_end`, where the end of a line ends an item, a step or a `let` at the head of a
 //   value: where the grammar can take an end and the next line that holds something
@@ -13,6 +13,7 @@
 //   `count` and `first`, where a name and `in` follow the word;
 // - `_until_ahead`, before `until`, where something follows the word on its line;
 // - `_match_ahead`, before `match`, where a value and a `{` follow the word;
+// - `_fails_ahead`, before `fails`, where a text or a record follows the word;
 // - `_dot`, `_dot_of_line` and `_dot_joined`, a dot with a word after it. Outside
 //   brackets the word and what stands before the dot are on the line of the dot. The
 //   last of the three has nothing between it and what stands before it.
@@ -35,6 +36,7 @@ enum Token {
   SEARCH_AHEAD,
   UNTIL_AHEAD,
   MATCH_AHEAD,
+  FAILS_AHEAD,
   DOT,
   DOT_OF_LINE,
   DOT_JOINED,
@@ -521,6 +523,23 @@ bool tree_sitter_cotl_external_scanner_scan(void *payload, TSLexer *lexer, const
   if (valid[MATCH_AHEAD] && is(word, "match")) {
     if (value_and_brace_follow(lexer)) {
       lexer->result_symbol = MATCH_AHEAD;
+      return true;
+    }
+    return false;
+  }
+  if (valid[FAILS_AHEAD] && is(word, "fails")) {
+    pass_between(lexer);
+    if (is_letter(lexer->lookahead)) {
+      read_word(lexer, word);
+      if (!is(word, "f")) {
+        return false;
+      }
+    } else if (lexer->lookahead == '{') {
+      lexer->result_symbol = FAILS_AHEAD;
+      return true;
+    }
+    if (lexer->lookahead == '"' || lexer->lookahead == '\'') {
+      lexer->result_symbol = FAILS_AHEAD;
       return true;
     }
     return false;

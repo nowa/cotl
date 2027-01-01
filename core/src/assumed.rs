@@ -5,8 +5,11 @@
 //! Such a one stands in the record under its call as a text, as it was written. That is no
 //! name that a fact, an action, a parameter or a kept value can have, so what looks for one
 //! of those passes over it.
+//!
+//! A failure that is given stands there as well, under [`failing`] of its name or its call.
 
-use crate::failure::Work;
+use crate::examples::failing::failure_of;
+use crate::failure::{Failure, Fallible, Work};
 use crate::finding::Level;
 use crate::fits::Taker;
 use crate::gathered::Seen;
@@ -17,12 +20,14 @@ use crate::names::records::written;
 use crate::pack::{Limits, Schema};
 use crate::tree::{Argument, Given, ItemKind, Key, ValueKind};
 use crate::value::{Record, Text, Value};
-use crate::{parse, token};
+use crate::{ValueError, parse, read_value, token};
 
 /// What is given for calls with certain arguments, by the names of their facts and actions.
 #[derive(Debug, Default)]
 pub struct Assumed {
     names: Vec<OfName>,
+    /// What fails at every use, by the names of the facts and the actions.
+    failures: Vec<(Box<str>, Fallible<Value>)>,
 }
 
 #[derive(Debug)]
@@ -44,7 +49,7 @@ struct OfName {
 struct OfCall {
     /// The call as it was written.
     said: Box<str>,
-    gives: Value,
+    gives: Fallible<Value>,
 }
 
 /// The calls that write arguments for the same parameters.
@@ -57,6 +62,47 @@ struct Form {
     seen: Seen,
     /// The place of each among the calls of the name.
     calls: Vec<usize>,
+}
+
+/// What stands before a name or a call that fails, where it stands in the record. A name has no
+/// space.
+const FAILS: &str = "fails ";
+
+/// Under what a failure stands in the record of what is given, for a fact, an action, or one call
+/// of it.
+#[must_use]
+pub fn failing(said: &str) -> String {
+    format!("{FAILS}{said}")
+}
+
+/// The name or the call that such a one stands for, or any other as it is.
+#[must_use]
+pub fn given_name(said: &str) -> &str {
+    said.strip_prefix(FAILS).unwrap_or(said)
+}
+
+/// What `NAME=VALUE` of a command gives, as it stands in the record of what is given: the value
+/// under its name or its call, or, with `fails` before it, the failure.
+///
+/// # Errors
+///
+/// As [`crate::read_value`] has them.
+pub fn read_given(name: &str, written: &str) -> Result<(String, Value), ValueError> {
+    // A value that is written has no names, so this word is none of it.
+    let fails = written.trim_start().strip_prefix("fails");
+    match fails.filter(|failure| !failure.starts_with(|next: char| next.is_alphanumeric())) {
+        Some(failure) => Ok((failing(name), read_value(failure)?)),
+        None => Ok((name.to_owned(), read_value(written)?)),
+    }
+}
+
+/// The failure that is given by what stands behind `fails`.
+///
+/// # Errors
+///
+/// What is wrong with it, in a sentence.
+pub fn given_failure(said: &Value) -> Result<Box<Failure>, String> {
+    failure_of(said)
 }
 
 /// The most of the calls of a name that a sentence lists.
@@ -73,13 +119,30 @@ impl Assumed {
     /// one; and a name that the record gives a value twice.
     pub fn read(given: &Record, host: &Host) -> Result<Self, String> {
         let mut assumed = Self::default();
-        let is_plain = |name: &Text| !name.as_str().contains(['.', '(']);
+        let is_plain = |name: &Text| !name.as_str().contains(['.', '(', ' ']);
         if given.iter().all(|(name, _)| is_plain(name)) {
             return Ok(assumed);
         }
         for (said, gives) in given.iter() {
-            if said.as_str().ends_with(')') {
-                assumed.add(said.as_str(), gives, host)?;
+            let fails = said.as_str().starts_with(FAILS);
+            let said = given_name(said.as_str());
+            let is_call = said.ends_with(')');
+            if !fails {
+                if is_call {
+                    assumed.add(said, Ok(gives.clone()), host)?;
+                }
+                continue;
+            }
+            let failure = failure_of(gives).map_err(|why| format!("`{said}`: {why}"))?;
+            if is_call {
+                assumed.add(said, Err(failure), host)?;
+            } else if host.has(said) {
+                assumed.failures.push((said.into(), Err(failure)));
+            } else {
+                let place = host.place().name();
+                return Err(format!(
+                    "`{said}` cannot fail: the place `{place}` has no action and no fact of that name"
+                ));
             }
         }
         given_once(given, host)?;
@@ -89,7 +152,7 @@ impl Assumed {
         Ok(assumed)
     }
 
-    fn add(&mut self, said: &str, gives: &Value, host: &Host) -> Result<(), String> {
+    fn add(&mut self, said: &str, gives: Fallible<Value>, host: &Host) -> Result<(), String> {
         let (name, arguments) = call_of(said)?;
         let place = host.place().name();
         let fact = match host.fact(&name) {
@@ -112,7 +175,7 @@ impl Assumed {
                 Ok((args, params)) => {
                     let one = OfCall {
                         said: said.into(),
-                        gives: gives.clone(),
+                        gives,
                     };
                     return self.of_name(&name, is_fact, params).add(one, args);
                 }
@@ -147,22 +210,33 @@ impl Assumed {
     }
 
     /// What is given for a use of a fact with these arguments, in the order of its
-    /// parameters. One that the use left out is `none`, or is missing at the end.
+    /// parameters: a value, or the failure that it has. One that the use left out is `none`, or is
+    /// missing at the end. A value for every use of the fact is not among it: that stands in the
+    /// record under the name of the fact.
     #[must_use]
-    pub fn of_fact(&self, name: &str, args: &[Value]) -> Option<&Value> {
-        let of = self.named(name, true)?;
+    pub fn of_fact(&self, name: &str, args: &[Value]) -> Option<&Fallible<Value>> {
         let given = |at: usize| args.get(at).filter(|arg| !matches!(arg, Value::None));
-        of.find(|at| given(at).unwrap_or(&of.params[at].1))
+        let of_call = (self.named(name, true))
+            .and_then(|of| of.find(|at| given(at).unwrap_or(&of.params[at].1)));
+        of_call.or_else(|| self.failure(name))
     }
 
     /// What is given for a use of an action with these arguments, by their names.
     #[must_use]
-    pub fn of_action(&self, name: &str, args: &Record) -> Option<&Value> {
-        let of = self.named(name, false)?;
-        of.find(|at| {
-            let (param, left_out) = &of.params[at];
-            args.get_str(param.as_str()).unwrap_or(left_out)
-        })
+    pub fn of_action(&self, name: &str, args: &Record) -> Option<&Fallible<Value>> {
+        let of_call = self.named(name, false).and_then(|of| {
+            of.find(|at| {
+                let (param, left_out) = &of.params[at];
+                args.get_str(param.as_str()).unwrap_or(left_out)
+            })
+        });
+        of_call.or_else(|| self.failure(name))
+    }
+
+    /// The failure that is given for every use of a fact or an action.
+    fn failure(&self, name: &str) -> Option<&Fallible<Value>> {
+        let found = self.failures.iter().find(|(of, _)| **of == *name);
+        found.map(|(_, failure)| failure)
     }
 
     /// Of a fact for which something is given for calls with certain arguments: that the
@@ -189,7 +263,7 @@ impl Assumed {
 const SAID: usize = 1_000;
 
 impl OfName {
-    fn find<'v>(&self, given: impl Fn(usize) -> &'v Value) -> Option<&Value> {
+    fn find<'v>(&self, given: impl Fn(usize) -> &'v Value) -> Option<&Fallible<Value>> {
         self.forms.iter().find_map(|form| {
             let args = form.writes.iter().map(|at| given(*at).clone());
             let at = form.seen.find(&Value::list(args.collect()), &form.args)?;
@@ -412,7 +486,11 @@ fn args_of(
 fn given_once(given: &Record, host: &Host) -> Result<(), String> {
     let mut met: Vec<String> = Vec::new();
     for (name, value) in given.iter() {
-        name_met(name.as_str().to_owned(), value, host, &mut met)?;
+        match name.as_str().strip_prefix(FAILS) {
+            // What stands behind it is a failure, and holds no name.
+            Some(name) => name_met(name.to_owned(), &Value::None, host, &mut met)?,
+            None => name_met(name.as_str().to_owned(), value, host, &mut met)?,
+        }
     }
     Ok(())
 }

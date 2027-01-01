@@ -60,6 +60,25 @@ example greeting("fr") given {
 
 只给了几次调用的值、又出现与它们都不相符的调用时，示例不成立，并指出是哪次调用。`??` 与 `else` 都不处理这种情况，因此漏写的假定不会被当作文件不存在。规则见[按实参给定](../reference/files.md#内联示例断言example)。
 
+### 测试失败时的行为
+
+`else` 里的步骤、`retry` 的次数同样是代码，而且往往是从没有运行过的代码。在值的位置写 `fails` 与一种失败，就能测试它们：
+
+```cotl
+# 推送标签，最多三次；没有成功时说明原因。
+action push(name) {
+  proc.run ["git", "push", "origin", name] retry 2 wait 5s else {
+    out.print f"{name}: {failed.message}"
+    return false
+  }
+  return true
+}
+example {name: "v1", "proc.run": fails "no network"} gives ["proc.run", "proc.run", "proc.run", "out.print"]
+example {name: "v1", "proc.run": fails {code: "exit", final: true}} gives false
+```
+
+`fails` 之后写的内容与 `fail` 相同：一个字符串，或者带有 `code`、`message`、`result`、`final` 的记录，只写需要的字段。`"file.read": fails {code: "not_there"}` 表示文件不存在，`??` 会处理这种失败。每一次尝试都以同样的方式失败。只让某一次调用失败时，在名称后面写出实参：`file.read("a.txt"): fails {code: "not_there"}`。
+
 ## 文件可能执行的操作
 
 `cotl effects` 不运行文件，只列出其中每一处会读取或改变外部环境的动作调用：
@@ -97,7 +116,7 @@ release.cotl:7: script.fail "there are changes that are not committed"
 release.cotl:7: failed: there are changes that are not committed
 ```
 
-退出状态与真实运行一致，这里是 1。`--assume` 也可以只指定一次调用，例如 `--assume 'file.read("a.txt")="red"'`；运行用到其他 `file.read` 调用、又没有为它们指定值时，空跑在那里停止，状态码为 2。只想推演文件中的某一个动作时，使用 `cotl try release.cotl:main`；要推演某一行上的动作或规则，使用 `cotl try FILE:LINE`，并用 `--event JSON` 给出规则的事件。`cotl serve --dry-run` 会监听真实事件，但只打印规则将要执行的调用。
+退出状态与真实运行一致，这里是 1。`--assume` 也可以只指定一次调用，例如 `--assume 'file.read("a.txt")="red"'`；运行用到其他 `file.read` 调用、又没有为它们指定值时，空跑在那里停止，状态码为 2。也可以像示例那样指定一次失败：`--assume 'proc.read=fails "no repository"'`。只想推演文件中的某一个动作时，使用 `cotl try release.cotl:main`；要推演某一行上的动作或规则，使用 `cotl try FILE:LINE`，并用 `--event JSON` 给出规则的事件。`cotl serve --dry-run` 会监听真实事件，但只打印规则将要执行的调用。
 
 ## 规则与时间
 

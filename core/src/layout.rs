@@ -661,7 +661,9 @@ impl Walk<'_> {
                 self.value(base);
                 self.places(places);
             }
-            ValueKind::Negative(value) | ValueKind::Not { value, .. } => self.value(value),
+            ValueKind::Negative(value) | ValueKind::Fails(value) | ValueKind::Not { value, .. } => {
+                self.value(value);
+            }
             ValueKind::Chain { first, rest } => {
                 self.value(first);
                 for (_, value) in rest {

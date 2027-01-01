@@ -577,6 +577,15 @@
           "match": "(?<![A-Za-z0-9_.])(let|as|when|gives)(?![A-Za-z0-9_])(?![ \\t]*:)"
         },
         {
+          "comment": "`fails` in the place of the value of a field, where an example says how a fact or an action fails.",
+          "match": "(?<=:)[ \\t]*(fails)(?=[ \\t]*(?:f?[\"']|\\{))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.cotl"
+            }
+          }
+        },
+        {
           "comment": "What follows the list of a `for`, of an `each`, and of a list or a record that is built.",
           "name": "keyword.control.cotl",
           "match": "(?<![A-Za-z0-9_.])(take)(?![A-Za-z0-9_])(?![ \\t]*(?:=(?![=>])|\\+=|:))(?![ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=(?![=>]))(?=[ \\t]+[A-Za-z0-9_\"'(\\[{-])"

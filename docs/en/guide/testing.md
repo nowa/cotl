@@ -60,6 +60,25 @@ The name alone gives a value for every other call, so `{"file.read": "", file.re
 
 Where values are given for some calls only and another one comes, the example does not hold, and the finding names that call. Neither `??` nor `else` takes this, so a value that was forgotten is not mistaken for a file that is not there. The rules are in [what is given for one call](../reference/files.md#examples).
 
+### What happens when something fails
+
+What stands in an `else`, and how often a `retry` tries, is code like any other, and mostly the code that nobody ran. Write `fails` and a failure in the place of the value:
+
+```cotl
+# Pushes a tag, three times at most, and says why it did not arrive.
+action push(name) {
+  proc.run ["git", "push", "origin", name] retry 2 wait 5s else {
+    out.print f"{name}: {failed.message}"
+    return false
+  }
+  return true
+}
+example {name: "v1", "proc.run": fails "no network"} gives ["proc.run", "proc.run", "proc.run", "out.print"]
+example {name: "v1", "proc.run": fails {code: "exit", final: true}} gives false
+```
+
+After `fails` stands what stands after `fail`: a text, or a record with `code`, `message`, `result` and `final`, as many of them as you need. `"file.read": fails {code: "not_there"}` is a file that is not there, which a `??` takes. Each try fails in the same way. For one call alone, write its arguments behind the name: `file.read("a.txt"): fails {code: "not_there"}`.
+
 ## What a file may do
 
 `cotl effects` lists each use of an action that changes or reads something outside the file, without running it:
@@ -97,7 +116,7 @@ release.cotl:7: script.fail "there are changes that are not committed"
 release.cotl:7: failed: there are changes that are not committed
 ```
 
-The status is that of a real run, here 1. An `--assume` may be for one call, as `--assume 'file.read("a.txt")="red"'`; where the run comes to another `file.read` and nothing is assumed for it, the dry run ends there with status 2. For one action of a file, `cotl try release.cotl:main` does the same, and `cotl try FILE:LINE` for the action or the rule on a line, and `--event JSON` gives the event of a rule. `cotl serve --dry-run` listens to real events and prints the calls that its rules would make.
+The status is that of a real run, here 1. An `--assume` may be for one call, as `--assume 'file.read("a.txt")="red"'`; where the run comes to another `file.read` and nothing is assumed for it, the dry run ends there with status 2. A failure is assumed as an example gives one: `--assume 'proc.read=fails "no repository"'`. For one action of a file, `cotl try release.cotl:main` does the same, and `cotl try FILE:LINE` for the action or the rule on a line, and `--event JSON` gives the event of a rule. `cotl serve --dry-run` listens to real events and prints the calls that its rules would make.
 
 ## Rules and time
 

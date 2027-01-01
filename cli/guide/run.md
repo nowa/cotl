@@ -103,6 +103,8 @@ cotl run --dry-run --assume proc.read='"v1.2"' --assume file.exists=true FILE ..
 cotl run --dry-run --assume 'file.read("a.txt")="red"' FILE ...
                                     # for calls with these arguments; another file.read ends the dry
                                     # run with status 2, where no --assume file.read=... is there
+cotl run --dry-run --assume 'proc.read=fails "no repository"' FILE ...
+                                    # fails so, as an example says it: the `else` is worked out
 cotl run --record last.rec FILE ... # writes down what the run asks and what it is answered
 cotl run --replay last.rec FILE     # does that run again from the recording, and nothing outside
 cotl try FILE:main                  # works out the action of that name, and does nothing

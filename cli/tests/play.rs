@@ -1482,6 +1482,69 @@ fn a_line_says_in_base64_which_bytes_rules_ask_for() {
     }
 }
 
+/// What is assumed may be a failure, of a fact and of an action, and of one call of either. A play
+/// takes it as one that a line says.
+#[test]
+fn what_is_assumed_may_fail() {
+    let folder = Folder::new("assumed-to-fail");
+    folder.file(
+        "rules.cotl",
+        "place serve lines go\n\non go {\n  let home = env(event.n) ?? \"none\"\n  proc.read [home] retry 1 as who else { out.print f\"{home}: {failed.code} {failed.message}\" }\n}\n",
+    );
+    folder.file(
+        "row.jsonl",
+        r#"{"at": 0, "event": "go", "fields": {"n": "A"}}
+{"at": 5, "event": "go", "fields": {"n": "B"}}
+"#,
+    );
+    let printed = |assumed: &[&str]| {
+        let mut words = vec!["--events", "row.jsonl"];
+        for one in assumed {
+            words.extend(["--assume", one]);
+        }
+        words.push("rules.cotl");
+        let said = folder.plays(0, &words);
+        let of = |what: &str| said.lines().filter(|line| line.contains(what)).count();
+        let printed = said
+            .lines()
+            .filter_map(|line| line.split_once("out.print "))
+            .map(|(_, text)| text.to_owned())
+            .collect::<Vec<_>>();
+        (printed, of("proc.read"))
+    };
+    let (texts, reads) = printed(&[
+        "env(\"A\")=fails {code: \"not_there\"}",
+        "env=\"b\"",
+        "proc.read=fails \"broken\"",
+    ]);
+    assert_eq!(texts, ["\"none: failed broken\"", "\"b: failed broken\""]);
+    assert!(reads >= 4, "{reads}");
+    let (texts, _) = printed(&[
+        "env=fails {code: \"not_there\"}",
+        "env(\"B\")=\"b\"",
+        "proc.read([\"b\"])=fails {code: \"exit\", message: \"3\", final: true}",
+        "proc.read=\"x\"",
+    ]);
+    assert_eq!(texts, ["\"b: exit 3\""]);
+    for (assumed, says) in [
+        (
+            "env=fails {x: 1}",
+            "--assume env: a failure has no field `x`",
+        ),
+        (
+            "envv=fails \"x\"",
+            "--assume envv: the place `serve` has no fact `envv`",
+        ),
+        (
+            "clock.now=fails \"x\"",
+            "--assume clock.now: `clock.now` is the time of the play",
+        ),
+    ] {
+        let wrong = folder.refuses(&["--events", "row.jsonl", "--assume", assumed, "rules.cotl"]);
+        assert!(wrong.contains(says), "{wrong}");
+    }
+}
+
 /// What `--assume` says for a call with its arguments goes before what is said of the name,
 /// and behind what a line says of that very use. A play reads nothing of the machine, so a
 /// use that nothing is said of has an empty value, and the play goes on.

@@ -2746,6 +2746,24 @@ fn a_run_that_is_worked_out_does_nothing() {
             "cotl run: --assume proc.read: ",
         ),
         (
+            &["--dry-run", "--assume", "proc.read=fails {x: 1}"][..],
+            "cotl run: --assume: `proc.read`: a failure has no field `x`",
+        ),
+        (
+            &["--dry-run", "--assume", "nope=fails \"x\""][..],
+            "cotl run: --assume nope: the place `run` has no",
+        ),
+        (
+            &[
+                "--dry-run",
+                "--assume",
+                "env=\"x\"",
+                "--assume",
+                "env=fails \"x\"",
+            ][..],
+            "cotl run: --assume env is given twice",
+        ),
+        (
             &["--dry-run", "--assume", "proc.read"][..],
             "cotl run: --assume takes NAME=VALUE",
         ),
@@ -2766,6 +2784,42 @@ fn a_run_that_is_worked_out_does_nothing() {
             "{options:?}: {}",
             err(&ended)
         );
+    }
+}
+
+/// A failure that is assumed is the one that the host would tell of: of each use of an action or a
+/// fact, of one call, and of a stream.
+#[test]
+fn a_dry_run_assumes_a_failure() {
+    let code = "action main() { proc.read [\"who\"] retry 1 as who else { out.print f\"{failed.code} {failed.message}\" }\n\
+                for line in file.lines(\"a\") { out.print line } }\n";
+    for (assumed, printed, wrong, status) in [
+        (
+            ["proc.read=fails \"gone\"", "file.lines=[\"x\"]"],
+            "1: proc.read [\"who\"]\n1: proc.read [\"who\"]\n1: out.print \"failed gone\"\n2: out.print \"x\"\n",
+            "",
+            0,
+        ),
+        (
+            [
+                "proc.read([\"who\"])=fails {code: \"exit\", message: \"3\", final: true}",
+                "file.lines(\"a\")=fails {code: \"no_file\", message: \"none\"}",
+            ],
+            "1: proc.read [\"who\"]\n1: out.print \"exit 3\"\n",
+            "2: no_file: none\n",
+            1,
+        ),
+    ] {
+        let options = ["--assume", assumed[0], "--assume", assumed[1]];
+        let ended = cotl()
+            .args(["run", "--dry-run"])
+            .args(options)
+            .args(["-e", code])
+            .ended();
+        let bare = |said: String| said.replace("-e:", "");
+        assert_eq!(bare(out(&ended)), printed, "{assumed:?}");
+        assert_eq!(bare(err(&ended)), wrong, "{assumed:?}");
+        assert_eq!(ended.status.code(), Some(status), "{assumed:?}");
     }
 }
 

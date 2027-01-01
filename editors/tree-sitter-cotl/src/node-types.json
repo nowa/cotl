@@ -1208,6 +1208,10 @@
           {
             "type": "_value",
             "named": true
+          },
+          {
+            "type": "given_failure",
+            "named": true
           }
         ]
       }
@@ -1472,6 +1476,22 @@
         ]
       },
       "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_value",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "given_failure",
+    "named": true,
+    "fields": {
+      "failure": {
         "multiple": false,
         "required": true,
         "types": [

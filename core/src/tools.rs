@@ -18,7 +18,7 @@ use crate::{
     Zone, examples, loaded, rules, token, uses,
 };
 
-pub use crate::assumed::{Assumed, name_and_value};
+pub use crate::assumed::{Assumed, failing, given_failure, given_name, name_and_value, read_given};
 pub use crate::changes::compared;
 pub use crate::effects::LIST_WRITTEN;
 pub use crate::examples::Noting;

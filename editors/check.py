@@ -284,7 +284,7 @@ GROUPS = [
     (
         re.compile(
             r"^cotl(Keyword|Control|OperatorWord|Constant|ItemWord|PlaceWord|Step"
-            r"|WaitUntil|Until|RetryWait|UpTo|To|ElsePass|Pass|Each|EachLine|Take|Given|Mode"
+            r"|WaitUntil|Until|RetryWait|UpTo|To|ElsePass|Pass|Each|EachLine|Take|Given|Fails|Mode"
             r"|ModeWord|Time|Match|CasePass)$"
         ),
         "words",
@@ -436,6 +436,9 @@ APART = {
     # line to the end of that line, and names on every other line: at the beginning of
     # one they may as well be the name of an action.
     TEST + "lines.txt: A line that begins with keeps goes on with the example above it",
+    # `fails` in the place of the value of a field is a word where a text or a record
+    # stands behind it, which may be on a line below.
+    TEST + "words.txt: A failure stands on the line below its word",
 }
 
 # How many times over a text is read once more with ends of lines taken out of it.

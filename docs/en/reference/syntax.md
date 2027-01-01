@@ -28,7 +28,9 @@ modifier  = "held" duration | "every" duration
           | "mode" ( "single" | "restart" | "queue" [ number ] | "parallel" [ number ] )
 example   = "example" ( value [ "given" assumed ] | assumed ) expected
 assumed   = value | "{" [ entry { "," entry } [ "," ] ] "}"
-entry     = ( word | text | name "(" fixed { "," fixed } [ "," ] ")" ) ":" value
+entry     = ( word | text | name "(" fixed { "," fixed } [ "," ] ")" ) ":" outcome
+outcome   = value | "fails" value | "{" [ inner { "," inner } [ "," ] ] "}"
+inner     = ( word | text ) ":" outcome
 fixed     = [ word "=" ] written
 expected  = ( "gives" | "fails" ) value [ "keeps" value ] | "keeps" value
 

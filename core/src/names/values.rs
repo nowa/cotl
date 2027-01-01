@@ -163,6 +163,11 @@ impl<'a> Finder<'a> {
                     self.value(&field.value);
                 }
             }
+            // Where an example is given something, `given` reads it.
+            ValueKind::Fails(failure) => {
+                self.report(super::cannot_fail(value.span, super::PART));
+                self.value(failure);
+            }
             ValueKind::Search(search) => {
                 self.value_at(&search.list, inside);
                 self.open_with(&search.name, Local::Element);
