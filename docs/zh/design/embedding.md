@@ -2,7 +2,7 @@
 title: "嵌入到自己的程序"
 linkTitle: "嵌入"
 weight: 40
-description: "宿主怎样声明文件可以读取、执行和监听什么，以及让自己的程序支持脚本与规则的两种方式。"
+description: "宿主怎样声明文件可以读取、执行和监听什么，以及让自己的程序支持脚本与规则的三种方式。"
 ---
 
 语言本身没有任何输入输出。运行文件的程序称为**宿主**，由它声明文件可以读取、执行和监听什么，而且声明的形式就是数据：
@@ -138,6 +138,10 @@ for change in &changes.fails {
 ### 版本
 
 本站的 Playground 就是这样一个程序，只是编译成了 WebAssembly。[`cotl-core`](https://crates.io/crates/cotl-core) 与 `cotl-rules` 都已发布到 crates.io。它们的接口在 `0.2.x` 期间保持兼容，manifest 中写 `cotl-core = "0.2"` 即可，具体范围见[兼容性](../releases/compatibility.md#rust-接口)。
+
+## 在 C 或其他语言的程序内部使用
+
+`cotl.h` 与对应的库让非 Rust 程序获得同样的能力：为每个事实和动作登记函数，加载文件，让运行在自己的事件循环中等待，以及执行规则。[在 C 程序中使用 cotl](c.md) 从一个完整的程序讲起。
 
 ## 现有的宿主
 

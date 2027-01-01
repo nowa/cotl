@@ -1808,6 +1808,17 @@ impl Rules {
     /// the state with a ticket is taken back: it is not said, and its step fails with
     /// `refused`.
     pub fn not_kept(&mut self, file: &str) {
+        self.is_not_kept(file, |ticket| ticket.is_some());
+    }
+
+    /// As [`Rules::not_kept`], for a host that does nothing behind a state which it could not
+    /// keep: each call of the file that stands behind it is taken back, and its step fails
+    /// with `refused`.
+    pub fn not_kept_and_refused(&mut self, file: &str) {
+        self.is_not_kept(file, |_| true);
+    }
+
+    fn is_not_kept(&mut self, file: &str, takes_back: impl Fn(&Option<String>) -> bool) {
         let Some(store) = store(&mut self.stores, file) else {
             return;
         };
@@ -1820,9 +1831,9 @@ impl Rules {
                 Output::Call {
                     number,
                     run,
-                    ticket: Some(_),
+                    ticket,
                     ..
-                } if self.is_of_file(*run, file) => back.push(*number),
+                } if takes_back(ticket) && self.is_of_file(*run, file) => back.push(*number),
                 _ => {}
             }
         }

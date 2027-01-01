@@ -15,7 +15,6 @@ Repairs only, which are released from the branch `0.1`. What is new goes into 0.
 
 Each of these adds something. None changes what a file means that there is, and a program with cotl inside needs no change.
 
-- **A C interface in the process,** by which programs in other languages take cotl inside, and answer a call of a script at once.
 - **Events that carry bytes,** and compressed data.
 - **`cotl serve` on several cores,** with the same results as on one.
 - **The extensions for editors** can be installed from the stores of the editors.

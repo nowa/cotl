@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.4-alpha.2
+
+1 January 2027.
+
+### New in the hosts
+
+- **cotl can be inside a program in C,** and in any language that can call a C function ([cotl in a C program](../design/c.md)). The library `libcotl` has one header, `cotl.h`: it loads files, computes their values, does runs that wait for their host, writes a run down and takes it up again, and does rules. The functions of the program serve facts, actions and events. What a file means is the same as in every other host.
+- **In Rust,** `Rules::not_kept_and_refused` is as `Rules::not_kept`, for a host that does nothing behind a state which it could not keep: each call behind it is taken back, and its step fails with `refused`.
+
 ## 0.2.4-alpha.1
 
 1 January 2027.

@@ -11,9 +11,10 @@
 //!   cotl-bench start TIMINGS PROGRAM [WORD ...]
 //!                                    the least of so many timings of a whole process
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod data;
+mod in_c;
 mod measures;
 
 use std::process::{Command, ExitCode, Stdio};
