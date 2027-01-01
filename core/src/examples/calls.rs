@@ -366,41 +366,41 @@ mod tests {
         for (gives, says) in [
             (
                 r#"[{say: {text: "ho"}}, "light.set", "say"]"#,
-                r#"`text` of `say`, call 1 of the example, is "hi", and not "ho""#,
+                r#"`text` of `say`, call 1 of the example of `go`, is "hi", and not "ho""#,
             ),
             (
                 r#"["say", {"light.set": {on: false}}, "say"]"#,
-                "`on` of `light.set`, call 2 of the example, is true, and not false",
+                "`on` of `light.set`, call 2 of the example of `go`, is true, and not false",
             ),
             (
                 r#"["say", "light.set", {say: {loud: true}}]"#,
-                "`loud` of `say`, call 3 of the example, is not given, and was to be true",
+                "`loud` of `say`, call 3 of the example of `go`, is not given, and was to be true",
             ),
             // The default of a pack is put in by its host, and the call did not give it.
             (
                 r#"["say", "light.set", {say: {loud: false}}]"#,
-                "`loud` of `say`, call 3 of the example, is not given, and was to be false",
+                "`loud` of `say`, call 3 of the example of `go`, is not given, and was to be false",
             ),
             (
                 r#"["say", {"light.set": {on: none}}, "say"]"#,
-                "`on` of `light.set`, call 2 of the example, is true, and was not to be given",
+                "`on` of `light.set`, call 2 of the example of `go`, is true, and was not to be given",
             ),
             (
                 r#"["say", {"light.set": {secs: 5}}, "say"]"#,
-                "`secs` of `light.set`, call 2 of the example, is not given, and was to be 5",
+                "`secs` of `light.set`, call 2 of the example of `go`, is not given, and was to be 5",
             ),
             (
                 r#"[{say: {to: [{y: 2}]}}, "light.set", "say"]"#,
-                "`to` of `say`, call 1 of the example, is [{x: 1, y: 2}, 3], and not [{y: 2}]",
+                "`to` of `say`, call 1 of the example of `go`, is [{x: 1, y: 2}, 3], and not [{y: 2}]",
             ),
             (
                 r#"[{say: {with: {b: {c: 9}}}}, "light.set", "say"]"#,
-                "`with` of `say`, call 1 of the example, is {a: 1, b: {c: 2, d: 3}}, and not {b: {c: 9}}",
+                "`with` of `say`, call 1 of the example of `go`, is {a: 1, b: {c: 2, d: 3}}, and not {b: {c: 9}}",
             ),
             // Which actions are used comes first.
             (
                 r#"[{say: {text: "ho"}}, "say"]"#,
-                r#"the example uses ["say", "light.set", "say"], and not [{say: {text: "ho"}}, "say"]"#,
+                r#"the example of `go` uses ["say", "light.set", "say"], and not [{say: {text: "ho"}}, "say"]"#,
             ),
         ] {
             assert_eq!(found(STEPS, gives), [says], "{gives}");
@@ -460,7 +460,7 @@ mod tests {
         );
         assert_eq!(
             found("any.thing a=1", "[{\"any.thing\": {b: 1}}]"),
-            ["`b` of `any.thing`, call 1 of the example, is not given, and was to be 1"]
+            ["`b` of `any.thing`, call 1 of the example of `go`, is not given, and was to be 1"]
         );
     }
 
@@ -479,7 +479,7 @@ mod tests {
         assert_eq!(bad.len(), 1);
         assert!(
             bad[0].starts_with(
-                "what the example gives is not compared with what it was to give: `limit`"
+                "what the example of `go` gives is not compared with what it was to give: `limit`"
             ),
             "{bad:?}"
         );

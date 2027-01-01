@@ -184,7 +184,7 @@ example {event: {output: join(["ok" for _n in range(10000)], "\n")}} gives none
 An example is worked out with the limits of this place, and does not hold where it passes one. When someone changes the rule later, or the host lowers a limit, `cotl check` says so before the file is loaded. With 30000 in the place of 10000:
 
 ```text
-build.cotl:11:1: error bad_example: the example fails with `limit`: the work passed the limit of 100000 units, and was to give none
+build.cotl:11:1: error bad_example: the example of the rule `on build.ended` fails with `limit`: the work passed the limit of 100000 units, and was to give none
 ```
 
 It is `gives none` here, and not `gives []`: a list only says which actions were used, and may hold for a run that fails on the way.

@@ -2028,9 +2028,9 @@ fn the_examples_of_an_action_are_worked_out() {
     assert_eq!(
         out(&checked),
         format!(
-            "{bad}:12:1: error bad_example: the example gives {{version: \"v1.2\", to: \"web1\"}}, and not {{version: \"v9\"}}\n\
-             {bad}:13:1: error bad_example: the example uses [\"proc.read\", \"proc.run\", \"out.print\"], and not [\"proc.read\"]\n\
-             {bad}:14:1: error bad_example: the example fails at line 3 with `failed`: no version, and was to give {{version: \"v1\"}}\n\
+            "{bad}:12:1: error bad_example: the example of `main` gives {{version: \"v1.2\", to: \"web1\"}}, and not {{version: \"v9\"}}\n\
+             {bad}:13:1: error bad_example: the example of `main` uses [\"proc.read\", \"proc.run\", \"out.print\"], and not [\"proc.read\"]\n\
+             {bad}:14:1: error bad_example: the example of `main` fails at line 3 with `failed`: no version, and was to give {{version: \"v1\"}}\n\
              1 file: 3 errors, 0 warnings\n"
         )
     );

@@ -697,7 +697,10 @@ fn an_example_of_a_rule_writes_an_answer_as_the_rule_does() {
     for gives in ["deny(\"nor there\")", "allow()"] {
         let bad = bad(&format!("{shell} {gives}"));
         assert_eq!(bad.len(), 1, "{bad:?}");
-        assert!(bad[0].starts_with("the example gives "), "{bad:?}");
+        assert!(
+            bad[0].starts_with("the example of the rule `on tool.use` gives "),
+            "{bad:?}"
+        );
     }
     let found = |source: &str| -> Vec<String> {
         let found = cotl_core::check(source, &host(""));

@@ -961,6 +961,34 @@ fn not_said(fails: bool, failure: &Failure) -> String {
     )
 }
 
+/// Names in each finding the action or the rule that its example is of. An example belongs to
+/// what stands above it, which may be another one than its writer had in mind.
+fn say_whose(form: &Form, findings: &mut [(Span, Position, Bad)]) {
+    let mut examples = form.action_examples.iter().peekable();
+    for (span, _, bad) in findings {
+        // Both are in the order of the examples, and an example may have several findings.
+        while examples.next_if(|example| example.span != *span).is_some() {}
+        let Some(example) = examples.peek() else {
+            return;
+        };
+        let (what, whose) = match example.rule {
+            Some(rule) => {
+                let rule = format!("the rule `{}`", form.rules[rule as usize].said);
+                if bad.message.starts_with("the rule ") {
+                    ("the rule", rule)
+                } else {
+                    ("the example", format!("the example of {rule}"))
+                }
+            }
+            None => {
+                let action = &form.actions[example.action as usize];
+                ("the example", format!("the example of `{}`", action.name))
+            }
+        };
+        bad.message = bad.message.replacen(what, &whose, 1);
+    }
+}
+
 /// The finding of two values that took more to compare than what is worked out has.
 fn not_compared(failure: &Failure) -> String {
     format!(
@@ -1205,6 +1233,7 @@ fn not_held(
             }
         }
     }
+    let of_values = findings.len();
     for example in &loaded.main().action_examples {
         let mut bad = |message: String| {
             findings.push((example.span, example.at, Bad::from(message)));
@@ -1400,6 +1429,7 @@ fn not_held(
         }
         findings.extend(of_kept.map(|bad| (example.span, example.at, bad)));
     }
+    say_whose(loaded.main(), &mut findings[of_values..]);
     // In the order of the text: the examples of values were computed first.
     findings.sort_by_key(|(span, _, _)| span.start);
     findings

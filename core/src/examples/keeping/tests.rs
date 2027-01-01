@@ -108,7 +108,7 @@ fn each_kept_value_that_is_otherwise_is_told() {
     );
     tells(
         r#"example {event: {to: "none"}} keeps {washing: true}"#,
-        "the rule is not set off: `washing` is kept as false, and was to be true",
+        "the rule `on came` is not set off: `washing` is kept as false, and was to be true",
     );
     // A failure that the example does not say is what kept it so.
     tells(
@@ -127,7 +127,7 @@ fn each_kept_value_that_is_otherwise_is_told() {
     assert_eq!(
         found(r#"example {event: {to: "on"}} gives [] keeps {count: 2}"#),
         [
-            r#"the example uses ["say"], and not []"#,
+            r#"the example of the rule `on came` uses ["say"], and not []"#,
             "`count` is kept as 3, and was to be 2"
         ]
     );
@@ -183,7 +183,10 @@ fn what_names_no_kept_value_of_the_file_is_refused() {
     }
     let all = found(&format!("{run}{{count: [1][3]}}"));
     assert!(
-        all.len() == 1 && all[0].starts_with("what the example is to keep fails with `not_there`"),
+        all.len() == 1
+            && all[0].starts_with(
+                "what the example of the rule `on came` is to keep fails with `not_there`"
+            ),
         "{all:?}"
     );
 }

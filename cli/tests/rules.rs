@@ -656,13 +656,13 @@ fn the_examples_of_a_rule_are_worked_out_when_its_file_is_read() {
     let said = out(&checked);
     assert!(
         said.contains(
-            ":10:1: error bad_example: the rule is not set off, since its condition fails with `not_there`: the record has no field `x-hook-token`, and the example was to use [\"proc.run\"]"
+            ":10:1: error bad_example: the rule `on http.post \"/hooks/deploy\"` is not set off, since its condition fails with `not_there`: the record has no field `x-hook-token`, and the example was to use [\"proc.run\"]"
         ),
         "{said}"
     );
     assert!(
         said.contains(
-            ":11:1: error bad_example: the example gives {answer: \"respond\", status: 200, text: \"in place\"}, and not {status: 500}"
+            ":11:1: error bad_example: the example of the rule `on http.post \"/hooks/deploy\"` gives {answer: \"respond\", status: 200, text: \"in place\"}, and not {status: 500}"
         ),
         "{said}"
     );

@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.5-alpha.5
+
+2 January 2027.
+
+### Changed
+
+- **An example that does not hold says whose it is:** ``the example of `tag` uses …``, or ``the rule `on build` is not set off …``. An example belongs to what stands above it, which may be another action than its writer had in mind ([Files](../reference/files.md#examples)).
+- **The page on cotl inside a Rust program has what each `Needs` asks for and what answers it,** how a run is kept over a restart, when the units begin anew, and how a program tells a limit from a failure of the file ([Embedding](../design/embedding.md#inside-a-rust-program)).
+
 ## 0.2.5-alpha.4
 
 2 January 2027.
