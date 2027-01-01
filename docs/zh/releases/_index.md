@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.6-alpha.2
+
+2027 年 1 月 2 日。
+
+### 变更
+
+- **`base64.encode` 与 `base64.decode` 更快：** 现在查表处理，一次四个字符。结果和拒绝的内容都不变。事件源的事件与调用、保存的运行中，字节都写成 base64，读写也随之变快。
+
 ## 0.2.6-alpha.1
 
 2027 年 1 月 2 日。
