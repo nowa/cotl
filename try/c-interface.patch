@@ -8280,29 +8280,31 @@ index 00000000..dce3b453
 +}
 diff --git c/c/tests/msvc.cmd w/c/tests/msvc.cmd
 new file mode 100644
-index 00000000..14ec425d
+index 00000000..5d3ce119
 --- /dev/null
 +++ w/c/tests/msvc.cmd
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,23 @@
 +@echo off
 +rem Compiles program.c with the compiler of Visual Studio, as C and as C++, against the library that
 +rem is loaded and the one that is linked in, and runs each. FOLDER has what cargo built:
 +rem
-+rem   c\tests\msvc.cmd FOLDER
++rem   cmd /c c\tests\msvc.cmd FOLDER
++rem
++rem It ends the `cmd` that runs it, with 1 where something failed.
 +setlocal
 +set "built=%~f1"
 +set "find=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 +for /f "usebackq delims=" %%i in (`"%find%" -latest -products * -property installationPath`) do set "studio=%%i"
-+call "%studio%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
-+cd /d "%~dp0" || exit /b 1
++call "%studio%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit 1
++cd /d "%~dp0" || exit 1
 +rem What the standard library of Rust asks of the system, as `--print native-static-libs` tells it.
-+set "system=kernel32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib"
++set "system=kernel32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib"
 +set "strict=/nologo /MD /W4 /WX /DCOTL_TRIES_A_FAULT /I ..\include"
 +for %%w in ("/std:c11 /TC" "/std:c17 /TC" "/std:c++14 /EHsc /TP" "/std:c++20 /EHsc /TP") do (
-+  cl %strict% %%~w program.c "/Fo%built%\shared.obj" "/Fe%built%\shared.exe" /link "%built%\cotl.dll.lib" || exit /b 1
-+  "%built%\shared.exe" || exit /b 1
-+  cl %strict% /DCOTL_STATIC %%~w program.c "/Fo%built%\static.obj" "/Fe%built%\static.exe" /link "%built%\cotl.lib" %system% || exit /b 1
-+  "%built%\static.exe" || exit /b 1
++  cl %strict% %%~w program.c "/Fo%built%\shared.obj" "/Fe%built%\shared.exe" /link "%built%\cotl.dll.lib" || exit 1
++  "%built%\shared.exe" || exit 1
++  cl %strict% /DCOTL_STATIC %%~w program.c "/Fo%built%\static.obj" "/Fe%built%\static.exe" /link "%built%\cotl.lib" %system% || exit 1
++  "%built%\static.exe" || exit 1
 +)
 +echo ok: four ways to compile, each with both libraries
 diff --git c/c/tests/program.c w/c/tests/program.c
@@ -13765,10 +13767,10 @@ index 91849d07..16bc59ac 100644
  [lints]
  workspace = true
 diff --git c/tasks.cotl w/tasks.cotl
-index 0b96fa6c..730944f8 100644
+index 0b96fa6c..0cd25f79 100644
 --- c/tasks.cotl
 +++ w/tasks.cotl
-@@ -39,6 +39,55 @@ action test_builds() {
+@@ -39,6 +39,56 @@ action test_builds() {
    _cargo ["test", "--locked", "-p", "cotl-compat"]
  }
  
@@ -13782,13 +13784,14 @@ index 0b96fa6c..730944f8 100644
 +    set_env={RUSTFLAGS: "--cfg cotl_fault"}
 +  let built = path.join(folder, "release")
 +  let strict = ["-DCOTL_TRIES_A_FAULT", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-g", "-I", "c/include"]
-+  let archive = [path.join(built, "libcotl.a")] + (if script.os == "linux" then ["-lm", "-lpthread", "-ldl"] else [])
++  # What follows is no source, whatever `-x` said of the file before it.
++  let archive = ["-x", "none", path.join(built, "libcotl.a")] + (if script.os == "linux" then ["-lm", "-lpthread", "-ldl"] else [])
 +  let shared = ["-L", built, "-lcotl", f"-Wl,-rpath,{built}"]
 +  let program = path.join(folder, "program")
 +  for name in ["gcc", "clang"] where proc.which(name) != none {
 +    let plus = if name == "gcc" then "g++" else "clang++"
 +    for words in [[name, "-std=c11"], [name, "-std=c2x"], [plus, "-x", "c++", "-std=c++11"], [plus, "-x", "c++", "-std=c++20"]] {
-+      let source = words + strict + ["c/tests/program.c", "-x", "none"]
++      let source = words + strict + ["c/tests/program.c"]
 +      _c_program source + shared + ["-o", program] run=[program]
 +      _c_program source + ["-DCOTL_STATIC"] + archive + ["-o", program] run=[program]
 +    }
@@ -13824,7 +13827,7 @@ index 0b96fa6c..730944f8 100644
  # Holds what is built for other systems than this one: lints what only macOS has of the workspace, lints the tool for FreeBSD, and runs its tests on Linux without glibc. Needs the three targets, as `rustup target add` gives them.
  action others() {
    _cargo ["clippy", "--locked", "--target", "aarch64-apple-darwin", "-p", "cotl-run", "-p", "cotl", "--all-targets", "--", "-D", "warnings"]
-@@ -139,7 +188,7 @@ action verify() {
+@@ -139,7 +189,7 @@ action verify() {
  # another version where `before` names the folder of its build. The keys of the hash tables are fixed,
  # as in the build of a fuzzer: drawn anew for each start, they change the counts.
  action bench(before = "") {
