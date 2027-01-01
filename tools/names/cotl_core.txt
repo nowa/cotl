@@ -548,6 +548,7 @@ cotl_core::RuleHead: mode: Mode
 cotl_core::RuleHead: said: String
 cotl_core::RuleHead: struct, may grow
 cotl_core::Run: fn apart(&mut self, most: u32)
+cotl_core::Run: fn apart_within_limits(&mut self, most: u32)
 cotl_core::Run: fn calls(&self) -> u64
 cotl_core::Run: fn counted(&self) -> Counted
 cotl_core::Run: fn counts_on(&mut self, counted: Counted)

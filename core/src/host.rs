@@ -147,6 +147,7 @@ impl Host {
         for pack in packs.iter_mut().filter(|pack| place.asks_for(&pack.name)) {
             for action in &mut pack.actions {
                 action.waits = true;
+                action.is_asked_for = true;
             }
         }
         // Each name that is mounted, with the pack that has it.

@@ -28,6 +28,7 @@ use std::ops::Deref;
 
 use crate::about::{About, By};
 use crate::failure::{Failure, FailureCode};
+use crate::purse::Purse;
 use crate::span::Origin;
 use crate::value::{Duration, Num, Record, Text, Time, Truth, Value};
 
@@ -316,6 +317,16 @@ impl Sent {
         Self(pieces)
     }
 
+    /// What it takes to write the row, or to make the value again, in units of a run.
+    pub(crate) fn units(&self) -> u64 {
+        let of = |piece: &Piece| match piece {
+            Piece::Text(text) | Piece::Name(text) => text.len(),
+            Piece::Bytes(bytes) => bytes.len(),
+            _ => 0,
+        };
+        self.0.iter().map(|piece| 1 + of(piece) as u64 / 64).sum()
+    }
+
     /// Makes the value again.
     pub fn into_value(self) -> Value {
         let pieces = self.0.len();
@@ -533,11 +544,20 @@ pub struct UseApart {
     pub(crate) room: u32,
     /// What its parameters are given, in their order.
     pub(crate) given: Vec<Sent>,
+    /// What the run and its uses in other threads have together of the units and the calls of
+    /// the place, where it limits either.
+    pub(crate) purse: Option<Purse>,
 }
 
 impl UseApart {
-    /// Writes the use as bytes, after what `out` holds.
+    /// Writes the use as bytes, after what `out` holds. A use that counts together with the
+    /// run that asked for it, [`crate::Run::apart_within_limits`], is done in the process of
+    /// that run: what is written of it is read as nothing.
     pub fn write(&self, out: &mut Vec<u8>) {
+        if self.purse.is_some() {
+            put(out, u64::MAX);
+            return;
+        }
         for number in [self.form, self.action, self.depth, self.room] {
             put(out, u64::from(number));
         }
@@ -565,6 +585,7 @@ impl UseApart {
             depth,
             room,
             given,
+            purse: None,
         })
     }
 }
@@ -696,6 +717,7 @@ mod tests {
             depth: 3,
             room: 16,
             given: vec![Sent::of(&Value::text("a")), Sent::of(&Value::Int(4))],
+            purse: None,
         };
         let mut bytes = Vec::new();
         of.write(&mut bytes);

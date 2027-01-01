@@ -26,7 +26,7 @@
 
 #define COTL_VERSION_MAJOR 0
 #define COTL_VERSION_MINOR 2
-#define COTL_VERSION_PATCH 5
+#define COTL_VERSION_PATCH 6
 
 #if defined(_WIN32) && !defined(COTL_STATIC)
 #  ifdef COTL_BUILDS

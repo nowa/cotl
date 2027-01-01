@@ -133,6 +133,9 @@ const FAILED: u8 = 1;
 const NOT_STARTED: u8 = 2;
 /// How long the deferred steps have after a signal.
 const TIDY: Duration = Duration::from_secs(15);
+
+/// More than any run takes.
+const A_LONG_TIME: Duration = Duration::from_secs(10 * 365 * 86_400);
 /// How often a `wait until` computes its value again: this host is not told when a
 /// file or a variable changes.
 const LOOK: Duration = Duration::from_millis(100);
@@ -815,9 +818,7 @@ impl Left {
         if !self.going.is_empty() {
             return false;
         }
-        for path in std::mem::take(&mut self.temps).into_iter().rev() {
-            let _ = files::remove(&path.to_string_lossy(), true);
-        }
+        files::remove_temps(std::mem::take(&mut self.temps));
         true
     }
 
@@ -1591,6 +1592,24 @@ impl<'a> Script<'a> {
         script
     }
 
+    /// Such a host for one use of a call with `parallel` in another thread, whose run is that
+    /// of a rule: does the use, and gives how it ended and what it made for a while. The loop
+    /// says when it ends.
+    pub(crate) fn does_a_use(
+        mut self,
+        loaded: &Loaded,
+        of: UseApart,
+    ) -> (apart::How, Vec<PathBuf>) {
+        self.apart = true;
+        let how = self.does_apart(loaded, of);
+        (how, std::mem::take(&mut self.temps))
+    }
+
+    /// The run has what one of its uses in another thread made for a while.
+    pub(crate) fn takes_temps(&mut self, temps: Vec<PathBuf>) {
+        self.temps.extend(temps);
+    }
+
     /// Under a loop that works every run out and does nothing (`cotl serve --dry-run`):
     /// each call of the run is printed and gives `none` or what is assumed for it.
     pub(crate) fn worked_out(mut self, dry: bool, assume: &[(String, Value)]) -> Self {
@@ -2065,7 +2084,7 @@ impl<'a> Script<'a> {
                 // A thread does the use, and its answer comes with the others.
                 Needs::Use { id, of, .. } => match &mut self.workers {
                     Some(workers) => {
-                        workers.hand(id, Handed::Use(of));
+                        workers.hand(id, Handed::Use { of, file: 0 });
                         run.go(None, self, &zone)
                     }
                     None => {
@@ -2181,9 +2200,7 @@ impl<'a> Script<'a> {
         let kept = self.put_off_jobs();
         self.give_up_jobs(false);
         self.jobs = kept;
-        if self.ending.is_none() {
-            self.ending = Some((signal, Instant::now() + TIDY));
-        }
+        self.has_time_to_tidy(signal);
         self.timers.clear();
         let put_off = &self.put_off;
         self.asks.retain(|ask| put_off.contains(&ask.id));
@@ -2248,6 +2265,14 @@ impl<'a> Script<'a> {
         files::let_go()
     }
 
+    /// From the first signal on the deferred steps have a while. Under a loop that has many
+    /// runs it is the loop that says when it is over.
+    fn has_time_to_tidy(&mut self, signal: i32) {
+        let most = if self.hosted { A_LONG_TIME } else { TIDY };
+        self.ending
+            .get_or_insert_with(|| (signal, Instant::now() + most));
+    }
+
     /// A signal ends a run that found the word of the host itself. Such a run leaves
     /// its blocks, and awaits what its other uses side by side had asked: each of
     /// those things is given up here and answered at once, so that its use goes on
@@ -2256,9 +2281,7 @@ impl<'a> Script<'a> {
         if let Some(workers) = &mut self.workers {
             workers.tell(signal);
         }
-        if self.ending.is_none() {
-            self.ending = Some((signal, Instant::now() + TIDY));
-        }
+        self.has_time_to_tidy(signal);
         let given_up = || Reply::Failed(files::let_go());
         let jobs: Vec<u32> = self.jobs.iter().map(|job| job.id).collect();
         self.give_up_jobs(false);
@@ -3702,9 +3725,7 @@ impl<'a> Script<'a> {
             }
         }
         pack_programs::end_all(&mut self.programs, self.signals, hurry || self.twice);
-        for path in std::mem::take(&mut self.temps).into_iter().rev() {
-            let _ = files::remove(&path.to_string_lossy(), true);
-        }
+        files::remove_temps(std::mem::take(&mut self.temps));
         let _ = io::stdout().flush();
     }
 
@@ -3874,16 +3895,15 @@ pub(crate) fn serve(
     let host = packs.and_then(|packs| {
         crate::host_with(shared.place.as_deref(), &packs).map_err(|error| error.to_string())
     });
-    let loaded =
-        host.and_then(
-            |host| match load(&shared.known, &shared.text, &host, &mut Again(shared)) {
-                Ok(loaded) => Ok((host, loaded)),
-                Err(found) => Err(found
-                    .iter()
-                    .find(|finding| finding.is_error())
-                    .map_or_else(String::new, |finding| finding.message.clone())),
-            },
-        );
+    let loaded = host.and_then(|host| {
+        match load(&shared.known, &shared.text, &host, &mut Again(&shared.used)) {
+            Ok(loaded) => Ok((host, loaded)),
+            Err(found) => Err(found
+                .iter()
+                .find(|finding| finding.is_error())
+                .map_or_else(String::new, |finding| finding.message.clone())),
+        }
+    });
     let (host, loaded) = match loaded {
         Ok(loaded) => loaded,
         // The files were loaded once, so this does not come to pass: every use
@@ -3926,7 +3946,7 @@ pub(crate) fn serve(
     loop {
         let (id, handed) = next_use(inbox, &signals, &mut script.ending);
         let (how, call) = match handed {
-            Handed::Use(of) => (script.does_apart(&loaded, of), false),
+            Handed::Use { of, .. } => (script.does_apart(&loaded, of), false),
             Handed::Call { action, args } => (script.does_call(&action, args), true),
             Handed::Quit => return,
         };
@@ -4000,7 +4020,7 @@ pub fn serve_process() -> u8 {
                 while let Some(frame) = frames.next() {
                     match ToProcess::read(&frame) {
                         Some(ToProcess::Handed(id, of)) => hand(id, of),
-                        Some(ToProcess::End(signal)) => sys::tell(0, signal),
+                        Some(ToProcess::End(signal)) => sys::tell(0, signal, true),
                         Some(ToProcess::GiveUp) => sys::press(0, sys::TERM),
                         // What is no frame of the host is as a host that is gone.
                         Some(ToProcess::Shared(_)) | None => {

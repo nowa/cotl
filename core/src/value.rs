@@ -532,6 +532,14 @@ impl Value {
         Ok(())
     }
 
+    /// What [`Value::count_made_once`] counts for a value that is within these limits.
+    pub(crate) fn units_made(&self, limits: crate::pack::Limits) -> u64 {
+        let mut free = Work::new(None, limits);
+        // A value that a run made is within its limits.
+        let _ = self.count_made_once(&mut free);
+        free.units()
+    }
+
     /// Whether the value is one that several may hold, and so has a word on that it was handed
     /// over: a text, bytes, a list or a record.
     #[inline(always)]

@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.6-alpha.1
+
+2 January 2027.
+
+### New in the hosts
+
+- **`cotl serve` does the uses of a call with `parallel` on other cores** ([The place](../reference/serve.md#the-place)), and goes on with other events meanwhile. Until now they took turns in the run, since the place limits what a run may count. A run and its uses now have that one amount together. So they count what they count in turns, and pass a limit where those do ([Steps](../reference/steps.md)).
+- **In Rust** `Run::apart_within_limits` and `Setup::apart` do the same for a program that carries cotl ([Embedding](../design/embedding.md#rules)). Without them nothing changes.
+
+### Changed
+
+- What the uses of a call with `parallel` are given, and what they give, counts at a place with limits as what a host hands a run does, also where they take turns.
+
 ## 0.2.5
 
 2 January 2027.

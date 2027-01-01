@@ -26,6 +26,7 @@ mod read;
 mod recording;
 mod replay;
 mod rules;
+mod rules_apart;
 mod rules_recording;
 mod script;
 mod started;

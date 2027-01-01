@@ -486,6 +486,8 @@ impl<'a> Lower<'a> {
             kinds: Vec::new(),
             gives: crate::kinds::Known::Any,
             side_by_side: false,
+            may_rest: false,
+            asks_outside: false,
             is_used_whole: false,
         });
     }
@@ -781,6 +783,8 @@ impl<'a> Lower<'a> {
             kinds: Vec::new(),
             gives: crate::kinds::Known::Any,
             side_by_side: false,
+            may_rest: false,
+            asks_outside: false,
             is_used_whole: false,
         });
         self.form.actions.len() as u32 - 1
@@ -1116,6 +1120,7 @@ impl<'a> Lower<'a> {
                     pack: host.pack_of_action(&text).unwrap_or_default().into(),
                     params: action.params.clone(),
                     gives: (action.gives != Schema::any()).then(|| action.gives.clone().into()),
+                    is_asked_for: action.is_asked_for,
                 });
                 self.pack_action_at.insert(text.into_owned(), at);
                 self.pack_names.push(Rc::default());

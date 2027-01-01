@@ -40,6 +40,7 @@ mod parse;
 mod pattern;
 mod places;
 mod public;
+mod purse;
 mod reads;
 pub mod ready;
 mod reference;
@@ -1268,7 +1269,8 @@ impl Loaded {
         // The uses inside it have the share of the place that it was handed.
         let room = of.room.clamp(1, self.parallel.max(1));
         let counts = || run::Counts::new(self.units, self.calls, room, self.limits);
-        let beside = CHECKS.then(counts);
+        // The reference beside it would count a second time what the run has with others.
+        let beside = (CHECKS && of.purse.is_none()).then(counts);
         Some(Run::of_use(self.held(true), of, counts(), beside))
     }
 

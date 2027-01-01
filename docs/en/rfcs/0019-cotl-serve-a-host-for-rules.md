@@ -37,7 +37,7 @@ Non-goals:
 - **A listener.** HTTP, TLS, a WebSocket, a queue: each is a source, and none is part of the host. No source for HTTP comes with version 0.
 - **Several sources.** Version 0 starts one program.
 - **Facts of a source.** Version 0 mounts the events and the actions of a source's pack, and no fact of it.
-- **Many cores.** The runs of rules take turns on one thread. A run that computes is held to the units of its place.
+- **Runs on many cores.** The runs of rules take turns on one thread. What computes much is an action that a rule uses with `parallel`, and those uses are done on other threads ([The place](#the-place)).
 - **Reading a changed file again.** The host is started again; with a folder for its state, what it kept is there.
 - **Starting the host with the machine,** and starting it again after a fault. That is the work of systemd or launchd.
 - **cotty's runner.** It stays as RFC 0017 has it, and does not become this host with cotty as the source: it is a host of its own, built on the crate of this one ([Open questions](#open-questions), the ninth).
@@ -254,7 +254,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 - With `--lines NAME`, the pack of the source is one event of that name, with any fields, that is asked for nothing and takes no answer. The name is words of small letters, digits and `_`, each beginning with a letter, with dots between them.
 - With `--state`, `keeps` is true.
 - `script.path` and `script.dir` are of the file in which the rule stands, and `script.here` is the folder of the file in which it is written.
-- At this place the uses of a call with `parallel` take turns in the run, by RFC 0017: a place that sets `units` or `calls` counts them in the one run.
+- The uses of an action of the file by a call with `parallel` are done by other threads of the host, which goes on with other events meanwhile: 64 at a time for all its runs together, and what is more waits for a thread. RFC 0017 says how they are held to the limits of their run, and when they take turns in it. A host that records (`--record`), one that works its runs out (`--dry-run`) and the replay of a recording have all such uses in turns, so that they come to the same each time. Where a run is ended, its uses end first, each with its deferred steps, and then the deferred steps of the run are done; where the host gives deferred steps a time, those of the uses are within it.
 
 #### The source
 
@@ -402,6 +402,8 @@ on file.changed "src/**/*.rs" mode restart {
   | A call, with a number, the action, its arguments by their names, the file and the line, and a ticket where its run is kept at it | Begins it, and says under that number how it ended |
   | A call that a host before this one was asked for, with a number, its ticket, the action, its arguments, and the file and the line | Looks it up by its ticket, begins it where it was not begun, and says under that number how it ended |
   | A stream that is opened, asked for its next element, or closed | Does so |
+  | A use of an action of the file to be done apart, with a number, its run, the action and what it is given | Does it in another thread as a run of its own, and says under that number how it ended |
+  | The end of such a use | Ends it with its deferred steps, and says under its number once it has ended |
   | A number that is given up | Ends that call or lets it go on, as it chooses. What it says of it later is passed over |
   | An answer to an event, with how many rules gave no judgement | Hands it to who waits |
   | That a run began, or goes on from a state; that it has ended, as done with what it gave, as stopped, or as failed with the failure; that a run of a state was let go, and why; and that a condition failed: each with its rule. Where the host asked for it, also that an event did not set a rule off, and why | Tells whom it tells |
@@ -429,6 +431,7 @@ on file.changed "src/**/*.rs" mode restart {
 - **What a host holds for a run,** as a program that it started for the run, ends with the run. The host says that it holds such a thing, and that run is not kept while it waits. Said of a run that waits for a call with a ticket, the next state is without that run, and the call goes on as one without a ticket.
 - **The events of the clock.** `cotl_rules::clock()` is a pack `clock` with the two events that the crate sets off itself, `clock.at` and `clock.tick`. The one of `cotl-std` has the fact `clock.now` beside them, which its host has to give: a host that mounts that one and gives no such fact has rules that pass the check and fail as they run.
 - **One thread.** A scheduler and its runs stay on the thread that made them. A host that does calls elsewhere brings back how they ended. A run that computes gives the thread back when it asks for something or has ended; before that, a host ends it with a word that it sets from elsewhere, and the run looks for that word where its units are counted.
+- **Uses apart.** A host that does the uses of `parallel` in other threads says at the start how many of one run it does at a time. Each of its threads loads the file once more, at the same place. Without that number the uses take turns in their run, and so they do where the runs are worked out. Where a run is ended, the scheduler first says the end of each of its uses, and goes on with the deferred steps of the run once all of them have ended.
 - **Worked out.** A host can have the runs worked out, as `--dry-run` does: it does no call and says what each is taken to give, no time is waited, and a state is read and none is given.
 - **An end** is one of four, and each ends more than the one before it. A host may ask for the next while one goes on:
   1. The runs that go on, and those whose turn is still to come, do their steps up to where they wait for a time, or for a call with a ticket. This is the end of `cotl serve` with its source.
@@ -754,3 +757,4 @@ In this order, each step with its tests:
 - 2026-12-30: bytes at this host ([The protocol](#the-protocol)). Where a pack says that something is bytes, the lines have a text in base64. The form of the state folder is `cotl state 2`. They come with the kind `bytes` of [RFC 0017](0017-a-language-for-rules-and-steps.md#the-language-values), and with 0.2.0. The maintainer confirmed this revision on 2026-12-30.
 - 2027-01-01: It is said that a name written as a call in `facts` is that call as a whole, and what an `--assume` with arguments does in a play ([Events played by their times](#events-played-by-their-times)). The maintainer confirmed this revision on 2027-01-01.
 - 2027-01-01: The fact `script.here` (see [The place](#the-place)). A file that was taken with `use` could not tell its own folder, so it could not read what lies beside it unless the script that used it handed it the path. The maintainer confirmed this revision on 2027-01-01.
+- 2027-01-02: The uses of a call with `parallel` are done by other threads of the host ([The place](#the-place)). They took turns in the run, and a rule that computes much held up every other. A host that records, works its runs out or replays them keeps them in turns. To run the rules themselves on several threads was not chosen: what a recording says of the order of events and of kept values would hold no longer. The maintainer confirmed this revision on 2027-01-02.

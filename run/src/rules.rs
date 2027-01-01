@@ -31,7 +31,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cotl_core::{
     DataError, Event, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits, Origin,
-    Pack, Place, Record, Reply, Time, UseError, Used, Value, Zone as _, load,
+    Pack, Place, Record, Reply, Time, UseApart, UseError, Used, Value, Zone as _, load,
 };
 use cotl_rules::{
     Asker, Awaited, End, Ended, Missed, NotRead, Now, Occurrence, Output, RuleFacts, Rules, Setup,
@@ -43,6 +43,7 @@ use crate::place::PlaceError;
 use crate::programs::{self, Errors, GRACE, How, Input, To};
 use crate::protocol::{self, About, HELLO, Judged, Said, Says};
 use crate::recording::SourceFile;
+use crate::rules_apart::{self, Crew, OfRules, Told};
 use crate::rules_recording::{Book, Came, Noted};
 use crate::script::{
     Did, Disk, Kept, Left, Reads, Script, Shows, kept_errors, let_go, note_the_tool, shown,
@@ -446,6 +447,11 @@ struct Serving<'l> {
     calls: HashMap<i64, Called>,
     /// How many calls the source was told.
     called: i64,
+    /// The threads that do uses of calls with `parallel` apart from their runs, where the host
+    /// has them.
+    crew: Option<Crew>,
+    /// Until when the host waits at the latest for uses that no run waits for any longer.
+    crew_until: Option<Instant>,
 }
 
 /// Why a host whose source was started serves nothing.
@@ -687,7 +693,20 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
         options.record.is_some(),
         now.wall,
     ));
-    let made = rules_of(&read, &host, (folder, options.dry), &zone, now, &mut used);
+    // The uses of a call with `parallel` are done by threads, in a host that does its runs. One
+    // that works them out or writes them down does them in turns, so that they come to the
+    // same each time.
+    let hands_over = !options.dry && options.record.is_none();
+    let apart = if hands_over { rules_apart::MOST } else { 0 };
+    let made = rules_of(
+        &read,
+        &host,
+        (folder, options.dry),
+        apart,
+        &zone,
+        now,
+        &mut used,
+    );
     let Began {
         rules,
         state,
@@ -886,6 +905,31 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     serving.speaks = speaks;
     serving.says = says;
     serving.changes = changes;
+    if hands_over {
+        let files = read.iter().map(|file| rules_apart::File {
+            written: file.written.clone(),
+            known: file.known.clone(),
+            text: file.text.clone(),
+        });
+        let keeps = options.state.is_some();
+        let of_source = (lines_named, pack_named.is_some().then_some(pack_text));
+        serving.crew = Some(Crew::new(OfRules {
+            trace: options.trace,
+            files: files.collect(),
+            used: used.0,
+            folder: serving.folder.clone(),
+            host: Box::new(move || {
+                let pack = match &of_source {
+                    (Some(lines), _) => Some(lines_pack(lines).map_err(|why| why.to_string())?),
+                    (None, Some(text)) => {
+                        Some(crate::pack_of_source(text).map_err(|why| why.to_string())?)
+                    }
+                    (None, None) => None,
+                };
+                host_of_rules(place.as_deref(), pack.as_ref(), keeps).map_err(|why| why.to_string())
+            }),
+        }));
+    }
     let status = serving.serve(source);
     // What the host was to end at its own end and could not.
     say_what_runs_on();
@@ -1011,7 +1055,7 @@ pub fn fed(rules: &str, pack: &Pack, lines: &[&str]) -> Result<Fed, FedError> {
     }];
     let now = now();
     let zone = Rc::new(Noted::new(Shows::System, false, now.wall));
-    let rules = match rules_of(&read, &host, (None, false), &zone, now, &mut NoFiles) {
+    let rules = match rules_of(&read, &host, (None, false), 0, &zone, now, &mut NoFiles) {
         Ok(began) => began.rules,
         Err(NotReady::Rules(NotRead::Files(files))) => {
             let found = files.into_iter().flat_map(|(_, found)| found);
@@ -1104,6 +1148,7 @@ fn rules_of(
     read: &[Read],
     host: &Host,
     (folder, dry): (Option<&Path>, bool),
+    apart: u32,
     zone: &Rc<Noted<Shows>>,
     now: Now,
     files: &mut dyn Files,
@@ -1142,7 +1187,8 @@ fn rules_of(
     // time (RFC 0019, "The place"). When they look again at a value, the loop says.
     let setup = Setup::new(host.clone(), zone.clone(), files, &mut states)
         .stop_at(sys::stop_word())
-        .worked_out(dry);
+        .worked_out(dry)
+        .apart(apart);
     match Rules::new(&sources, setup, now) {
         Ok(rules) => Ok(Began {
             rules,
@@ -1296,6 +1342,8 @@ impl<'l> Serving<'l> {
             held_ends: Vec::new(),
             calls: HashMap::default(),
             called: 0,
+            crew: None,
+            crew_until: None,
         };
         serving.does_its_runs(false, false, &[]);
         serving
@@ -1413,6 +1461,7 @@ impl<'l> Serving<'l> {
             went |= self.look_at_the_files(now);
             went |= self.look_at_the_time(now);
             went |= self.give_turns(now);
+            went |= self.take_what_the_crew_tells(now);
             went |= self.does_what_the_rules_say(now);
             // What read the output of the host has gone: the host ends as PIPE would
             // end it, and as at a signal, with the deferred steps of its runs.
@@ -1431,7 +1480,8 @@ impl<'l> Serving<'l> {
                 }
                 !ended
             });
-            let over = !went && self.rules.is_over() && self.left.is_empty();
+            let over =
+                !went && self.rules.is_over() && self.left.is_empty() && !self.awaits_the_crew(now);
             // What the turns set is written once for all of them, before anything is
             // waited for, and then what was held for the source is said.
             self.keep(now);
@@ -1455,6 +1505,9 @@ impl<'l> Serving<'l> {
             // Nothing goes on by itself: the host waits for what comes first.
             let mut due: Option<Instant> = self.until;
             let mut by = |at: Instant| due = Some(due.map_or(at, |due: Instant| due.min(at)));
+            if let Some(at) = self.crew_until {
+                by(at);
+            }
             for run in &self.desk.runs {
                 if let Some(at) = run.script.due(now) {
                     by(at);
@@ -2090,7 +2143,34 @@ impl<'l> Serving<'l> {
                     }
                 }
             }
+            Output::Use {
+                number, run, of, ..
+            } => self.hands_over(number, run, of, now),
+            Output::EndUse { number, .. } => {
+                // As the programs of a step that is given up: each has the signal from the
+                // system, or from here.
+                let (signal, goes_on) = match (self.sent, self.phase) {
+                    (Some(signal), _) => (signal, true),
+                    (None, Phase::Ending(signal)) => (signal, false),
+                    (None, _) => (sys::TERM, true),
+                };
+                let over = self
+                    .crew
+                    .as_mut()
+                    .and_then(|crew| crew.end(number, signal, goes_on));
+                if let Some(reply) = over {
+                    let time = self.time(&Came::Time);
+                    self.rules.use_ended(number, reply, time);
+                }
+            }
             Output::GiveUp { number, .. } => {
+                if let Some(crew) = &mut self.crew
+                    && crew.give_up(number)
+                {
+                    self.crew_until
+                        .get_or_insert(now + GRACE + Duration::from_secs(1));
+                    return;
+                }
                 if let Some(book) = &mut self.desk.book {
                     book.gives_up(number);
                 }
@@ -2538,6 +2618,74 @@ impl<'l> Serving<'l> {
         told::at("run", file, Some(i64::from(line)), &text, fields);
     }
 
+    /// Hands a use of a call with `parallel` to a thread. What the run set before it is in the
+    /// folder by then, as before an action.
+    fn hands_over(&mut self, number: u64, run: u64, of: UseApart, now: Instant) {
+        self.keep(now);
+        let working = self.desk.runs.iter().find(|working| working.id == run);
+        if let (Some(working), Some(crew)) = (working, &mut self.crew) {
+            crew.hand(run, number, self.desk.file_of[working.rule], of);
+        }
+    }
+
+    /// Takes what the threads tell of the uses that they have done: each run has what its use
+    /// gave, and what the use made for a while. Whether something came.
+    fn take_what_the_crew_tells(&mut self, now: Instant) -> bool {
+        let Some(crew) = &mut self.crew else {
+            return false;
+        };
+        let (told, broken) = crew.told();
+        // The loop ends every run then, and those that wait for such a use hear of it so.
+        self.broken |= broken;
+        let went = !told.is_empty();
+        for Told { run, reply, temps } in told {
+            match self.desk.runs.iter_mut().find(|working| working.id == run) {
+                Some(working) => {
+                    working.script.takes_temps(temps);
+                    if self.state.is_some() {
+                        let holds = !working.script.holds_nothing();
+                        self.rules.holds(run, holds);
+                    }
+                }
+                None => crate::files::remove_temps(temps),
+            }
+            if let Some((number, reply)) = reply {
+                let time = self.time(&Came::Time);
+                self.rules.use_ended(number, reply, time);
+                self.does_what_the_rules_say(now);
+            }
+        }
+        went
+    }
+
+    /// Whether the host stays for uses that no run waits for any longer: they are being ended,
+    /// and have a while for it.
+    fn awaits_the_crew(&self, now: Instant) -> bool {
+        self.crew.as_ref().is_some_and(Crew::is_busy)
+            && self.crew_until.is_none_or(|until| now < until)
+    }
+
+    /// Waits for the threads of the uses that were ended at once, for a while, so that
+    /// nothing is left of what they made. One more signal ends the wait.
+    fn awaits_the_last_of_the_crew(&mut self) {
+        let until = Instant::now() + GRACE + Duration::from_secs(1);
+        while let Some(crew) = &mut self.crew {
+            let (told, _) = crew.told();
+            for Told { temps, .. } in told {
+                crate::files::remove_temps(temps);
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if !crew.is_busy() || left.is_zero() {
+                break;
+            }
+            let millis = left.as_micros().div_ceil(1000) as u64;
+            sys::wait(&[self.signals.fd()], Some(millis));
+            if self.signals.came().iter().any(|taken| taken.ends) {
+                break;
+            }
+        }
+    }
+
     /// Writes what the runs set of the kept values, and those of them that wait, and then
     /// says to the source what was held back for it (RFC 0019, "State"). The folder is
     /// written once for all the turns since the last time: before a run uses an action,
@@ -2669,6 +2817,9 @@ impl<'l> Serving<'l> {
         if let Some(book) = &mut self.desk.book {
             book.ends(sys::passed());
         }
+        if let Some(crew) = &mut self.crew {
+            crew.give_up_all();
+        }
         for mut run in std::mem::take(&mut self.desk.runs) {
             let mut left = run.script.leave();
             left.gone(true);
@@ -2681,6 +2832,7 @@ impl<'l> Serving<'l> {
         {
             source.program.has_left(true);
         }
+        self.awaits_the_last_of_the_crew();
     }
 
     /// The runs have ended: the source is ended, and the host gives its status.
@@ -2834,6 +2986,7 @@ mod tests {
             &read,
             &host,
             (Some(&folder), false),
+            0,
             &zone,
             begins,
             &mut NoFiles,
@@ -2929,6 +3082,7 @@ mod tests {
             &read,
             &host,
             (Some(&folder), false),
+            0,
             &zone,
             begins,
             &mut NoFiles,

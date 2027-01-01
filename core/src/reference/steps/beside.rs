@@ -131,21 +131,48 @@ struct Around<'a> {
     looping: &'a mut Looping,
     /// Whether a step that was put off makes the call.
     deferred: bool,
+    /// Whether the call stands in a use of another call whose uses go on beside one another.
+    is_inside: bool,
 }
 
 impl Around<'_> {
+    /// Whether what the uses of this call are given, and what they give, counts as handed over
+    /// between a run and its host: where the call says `parallel` and the run has limits. So
+    /// the run counts the same whether its host does the uses apart or they take turns.
+    fn crosses(&self, counts: &Counts) -> bool {
+        self.each.apart && counts.is_limited()
+    }
+
     /// Whether the host does the uses of this call apart from the run: the call says
     /// `parallel`, it uses an action of the file, and the host does such uses. What
     /// a deferred step does stays in the run: a host that ends the run lets it go
     /// on there, and ends the uses that it does apart. Once the run has reached a
     /// limit or its host has ended it, what it does are deferred steps.
-    fn hands_out(&self, counts: &Counts) -> bool {
-        self.each.apart
-            && matches!(self.call.action, Callee::OfFile { .. })
-            && counts.most_apart > 0
-            && !self.deferred
-            && !counts.over
-            && !counts.ended
+    ///
+    /// An action that the host asks a program or the source of its events for stays in the
+    /// run, and every action that reaches one: that pipe is of the run alone. A run that is
+    /// held to `units` or to `calls` hands out only what shares them with it from its
+    /// beginning to its end: a use that waited for a time would have the units begin anew for
+    /// all.
+    fn hands_out(&self, forms: &[Form], counts: &Counts) -> bool {
+        let Callee::OfFile { form, action, .. } = &self.call.action else {
+            return false;
+        };
+        if !self.each.apart
+            || counts.most_apart == 0
+            || self.deferred
+            || counts.over
+            || counts.ended
+        {
+            return false;
+        }
+        let action = &forms[*form as usize].actions[*action as usize];
+        let waits = || {
+            let retry = self.call.retry.as_ref();
+            action.may_rest || retry.is_some_and(|retry| retry.wait.is_some())
+        };
+        !action.asks_outside
+            && (!counts.is_limited() || (counts.shares_more() && !self.is_inside && !waits()))
     }
 }
 
@@ -358,15 +385,22 @@ impl Beside {
             }
             // The next use begins, while the call and the place have room for one,
             // and the host where it does the use.
-            let apart = around.hands_out(counts);
+            let apart = around.hands_out(cx.forms, counts);
             let counts_as = if apart {
                 self.share(around, cx, counts)
             } else {
                 1
             };
+            // A run with limits does no use itself while others have a part of what it may
+            // count.
+            let has_host = if apart {
+                counts.apart < counts.most_apart
+            } else {
+                !counts.is_shared()
+            };
             let room = self.uses.len() < self.most
                 && counts.going + counts_as <= counts.most_going
-                && (!apart || counts.apart < counts.most_apart);
+                && has_host;
             if room && !self.dry && !self.ending && self.fell.is_none() {
                 match self.begin(around, cx, counts) {
                     Turned::Asks(needs) => return Went::Asks(needs),
@@ -515,7 +549,7 @@ impl Beside {
         }
         match (&around.call.action, &self.uses[at].given) {
             (Callee::OfPack { action, .. }, Given::OfPack(args)) => {
-                if let Err(failure) = counts.call() {
+                if let Err(failure) = counts.call(cx.work) {
                     return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
                 }
                 if let Err(failure) = args.hand_out(cx.work) {
@@ -563,12 +597,13 @@ impl Beside {
                     );
                     return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
                 }
-                if around.hands_out(counts) {
-                    if cx.work.has_parts()
-                        && let Err(failure) = value::hand_out(given.iter(), cx.work)
-                    {
-                        return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
-                    }
+                let hands_out = around.hands_out(cx.forms, counts);
+                if (hands_out && cx.work.has_parts() || around.crosses(counts))
+                    && let Err(failure) = value::hand_out(given.iter(), cx.work)
+                {
+                    return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
+                }
+                if hands_out {
                     let Callee::OfFile { action, .. } = &around.call.action else {
                         return self.ended(around, cx, counts, at, Err(Fell::Misled));
                     };
@@ -579,7 +614,9 @@ impl Beside {
                         depth: around.depth + 1,
                         room: share,
                         given: given.iter().map(Sent::of).collect(),
+                        purse: counts.shares(cx.work),
                     };
+                    counts.copied(of.given.iter().map(Sent::units).sum());
                     let id = counts.ask();
                     counts.apart += 1;
                     // It counts as its share of the place, of which one is counted
@@ -656,6 +693,22 @@ impl Beside {
             Going::Apart(_) => {
                 counts.apart = counts.apart.saturating_sub(1);
                 counts.going = counts.going.saturating_sub(share - 1);
+                if counts.apart == 0 {
+                    counts.settles(cx.work);
+                }
+                // A run with limits has one count of all, in which what the use gave is where
+                // it was made.
+                if counts.is_limited() {
+                    let gave = match &reply {
+                        Reply::Gave(value) => Some(value),
+                        Reply::Failed(failure) => Some(&failure.result),
+                        _ => None,
+                    };
+                    if let Some(gave) = gave {
+                        gave.hand_over();
+                        counts.copied(gave.units_made(cx.work.limits()));
+                    }
+                }
                 let outcome = match reply {
                     // The host ended the use with the run, and its deferred steps are
                     // done: it is over, and gave nothing.
@@ -672,6 +725,8 @@ impl Beside {
                     // What a use gave is what a run of the same file made: a list
                     // that it holds in more than one place is counted once, as it
                     // was made once.
+                    Reply::Gave(value) if counts.is_limited() => Ok(value),
+                    Reply::Failed(failure) if counts.is_limited() => Err(Fell::Failed(failure)),
                     Reply::Gave(value) => match value.count_made_once(cx.work) {
                         Ok(()) => {
                             value.hand_over();
@@ -702,15 +757,31 @@ impl Beside {
         // What is computed after it is of the use that the call stands in: of its file,
         // by the text of that file and by its rows.
         let (form, form_at, depth) = (cx.form, cx.form_at, cx.depth);
+        if cx.work.has_purse() {
+            cx.work.puts_off(machine.is_put_off());
+        }
         let needs = machine.goes(cx, counts, answer);
         let (stopped, reached) = (machine.stopped, machine.reached);
+        cx.work.puts_off(around.deferred);
         (cx.form, cx.form_at, cx.depth) = (form, form_at, depth);
         match needs {
             Needs::Answers => Turned::Waits,
             Needs::Done(_) if stopped => self.ended(around, cx, counts, at, Err(Fell::Stopped)),
-            Needs::Done(value) => self.ended(around, cx, counts, at, Ok(value)),
+            Needs::Done(value) => {
+                let gave = match around.crosses(counts) {
+                    true => value::hand_out(std::iter::once(&value), cx.work),
+                    false => Ok(()),
+                };
+                let outcome = gave.map(|()| value).map_err(Fell::Failed);
+                self.ended(around, cx, counts, at, outcome)
+            }
             Needs::Failed(_) if reached => self.ended(around, cx, counts, at, Err(Fell::Reached)),
             Needs::Failed(failure) => {
+                let carries = match around.crosses(counts) {
+                    true => value::hand_out(std::iter::once(&failure.result), cx.work),
+                    false => Ok(()),
+                };
+                let failure = carries.err().unwrap_or(failure);
                 self.ended(around, cx, counts, at, Err(Fell::Failed(failure)))
             }
             // The host ended the run, and the strand has left its blocks.
@@ -810,7 +881,7 @@ impl Machine {
         answer: Option<(u32, Reply)>,
     ) -> Option<Needs> {
         let (form, depth) = (cx.form, cx.depth);
-        let deferred = self.is_put_off();
+        let (deferred, is_inside) = (self.is_put_off(), self.is_use);
         let frame = self.frames.last_mut()?;
         let (slots, doing) = (&mut frame.slots, &mut frame.doing);
         let Some(Doing::Call(calling)) = doing.last_mut() else {
@@ -834,8 +905,15 @@ impl Machine {
             slots,
             looping,
             deferred,
+            is_inside,
         };
-        match beside.go(&mut around, cx, counts, answer) {
+        let went = beside.go(&mut around, cx, counts, answer);
+        if let Some((_, Fell::Failed(failure))) = &beside.fell
+            && failure.code == FailureCode::Limit
+        {
+            counts.finds_the_word(cx.work);
+        }
+        match went {
             Went::Asks(needs) => {
                 // One of the uses waits for a time. It has handed over what it holds itself,
                 // and what the steps around the call hold goes with that. Where this passes
@@ -887,6 +965,12 @@ impl Machine {
         match (beside.ending, beside.fell) {
             (true, fell) => {
                 frame.doing.pop();
+                // A use reached a limit before the host ended the run, and nothing took it yet.
+                if matches!(&fell, Some((_, Fell::Failed(failure))) if failure.code == FailureCode::Limit)
+                {
+                    self.limited = true;
+                    counts.tenth(cx.work);
+                }
                 // A deferred step that failed then makes the run end as failed.
                 self.leave(match fell {
                     Some((_, Fell::Failed(failure))) => Exit::Failed(failure),

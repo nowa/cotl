@@ -12,6 +12,10 @@
 //! host does at a time, and then lives as long as the run of the script: the next use
 //! finds it with the files loaded. When the host is done with the run, each thread is
 //! told that nothing more comes, and ends, and its seat is the next thread's.
+//!
+//! The threads of a host of rules live as long as that host, and do the uses of all its
+//! runs. Its loop alone takes the signals of the system, and says to a thread when the use
+//! that it does is to end.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -76,12 +80,12 @@ pub(crate) struct Shared {
 }
 
 /// The files that were read when the script was loaded, given again as they were.
-pub(crate) struct Again<'a>(pub(crate) &'a Shared);
+pub(crate) struct Again<'a>(pub(crate) &'a [((String, String), Used)]);
 
 impl Files for Again<'_> {
     fn used(&mut self, from: &str, path: &str) -> Result<Used, UseError> {
-        let kept = self.0.used.iter();
-        kept.into_iter()
+        self.0
+            .iter()
             .find(|((by, named), _)| by == from && named == path)
             .map(|(_, used)| used.clone())
             .ok_or_else(|| "the file was not read when the script was loaded".into())
@@ -91,8 +95,9 @@ impl Files for Again<'_> {
 /// What a thread is handed, of a call with `parallel`.
 #[derive(Debug)]
 pub(crate) enum Handed {
-    /// A use of an action of the file, which the thread does in a run of its own.
-    Use(UseApart),
+    /// A use of an action of the file, which the thread does in a run of its own: of the
+    /// file with this place among those of a host of rules, and 0 for a script.
+    Use { of: UseApart, file: usize },
     /// A use of an action of a pack that is done at once and may take a while, with
     /// its arguments written out.
     Call { action: Arc<str>, args: Sent },
@@ -113,15 +118,22 @@ struct Thread {
     inbox: Arc<Inbox>,
     /// The seat of its signals, by which it is woken.
     seat: usize,
-    busy: bool,
+    /// The use that it was handed and has not told of.
+    does: Option<u32>,
     /// The thread itself, to await its end.
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
+/// What a thread does for as long as it lives: it takes what it is handed from its inbox,
+/// one after another, and tells of each.
+pub(crate) type Does = dyn Fn(Signals, &Inbox, &mut dyn FnMut(Report)) + Send + Sync;
+
 /// The threads that do uses apart from the run.
-#[derive(Debug)]
 pub(crate) struct Threads {
-    shared: Arc<Shared>,
+    what: Arc<Does>,
+    /// Whether the loop of the host says when a thread ends what it does, as that of a
+    /// host of rules, which has many runs: no signal of the system ends it then.
+    led: bool,
     reports: Arc<Reports>,
     threads: Vec<Thread>,
     /// The most threads, which is the most uses that the host does at a time.
@@ -149,8 +161,18 @@ impl Threads {
     /// of the run and its place say, and no more than have a seat. None is started
     /// before a use comes.
     pub(crate) fn new(shared: Shared) -> Self {
+        let what = move |signals: Signals, inbox: &Inbox, tell: &mut dyn FnMut(Report)| {
+            crate::script::serve(&shared, signals, inbox, tell);
+        };
+        Self::that_do(Arc::new(what), false)
+    }
+
+    /// Threads that do this. With `led` the loop of the host ends each use by itself, with
+    /// [`Threads::end`], and no signal of the system does.
+    pub(crate) fn that_do(what: Arc<Does>, led: bool) -> Self {
         Self {
-            shared: Arc::new(shared),
+            what,
+            led,
             reports: Arc::default(),
             threads: Vec::new(),
             most: sys::SEATS - 1,
@@ -173,7 +195,7 @@ impl Threads {
     /// Hands a use over: to a thread that does nothing, to a new one, or to the next
     /// that is free.
     pub(crate) fn hand(&mut self, id: u32, of: Handed) {
-        if let Some(at) = self.threads.iter().position(|thread| !thread.busy) {
+        if let Some(at) = self.threads.iter().position(|thread| thread.does.is_none()) {
             return self.give(at, id, of);
         }
         if self.threads.len() < self.most {
@@ -200,7 +222,7 @@ impl Threads {
 
     fn give(&mut self, at: usize, id: u32, of: Handed) {
         let thread = &mut self.threads[at];
-        thread.busy = true;
+        thread.does = Some(id);
         self.going += 1;
         let mut inbox = thread.inbox.lock().unwrap_or_else(PoisonError::into_inner);
         inbox.push_back((id, of));
@@ -211,11 +233,11 @@ impl Threads {
     /// Starts one more thread. Its seat is taken here, so that the loop of the host
     /// can wake it and tell it of the end of the run from its first moment.
     fn start(&mut self) -> std::io::Result<()> {
-        let signals = Signals::seat_for_a_thread()?;
+        let signals = Signals::seat_for_a_thread(self.led)?;
         let seat = signals.seat();
         let inbox: Arc<Inbox> = Arc::default();
         let at = self.threads.len();
-        let (shared, mine, reports) = (self.shared.clone(), inbox.clone(), self.reports.clone());
+        let (what, mine, reports) = (self.what.clone(), inbox.clone(), self.reports.clone());
         let handle = std::thread::Builder::new()
             .name(format!("uses apart {}", at + 1))
             .stack_size(STACK)
@@ -229,17 +251,17 @@ impl Threads {
                     // The loop of the host waits on the first seat.
                     sys::nudge(0);
                 };
-                crate::script::serve(&shared, signals, &mine, &mut tell);
+                what(signals, &mine, &mut tell);
             })?;
         self.threads.push(Thread {
             inbox,
             seat,
-            busy: false,
+            does: None,
             handle: Some(handle),
         });
         // A thread that begins after the threads were told is told as well.
         if let Some(signal) = self.told {
-            sys::tell(seat, signal);
+            sys::tell(seat, signal, true);
         }
         Ok(())
     }
@@ -255,7 +277,7 @@ impl Threads {
             let Some(thread) = self.threads.get_mut(report.thread) else {
                 continue;
             };
-            thread.busy = false;
+            thread.does = None;
             self.going -= 1;
             if let Some((id, of)) = self.waiting.pop_front() {
                 self.give(report.thread, id, of);
@@ -272,8 +294,63 @@ impl Threads {
             return;
         }
         for thread in &self.threads {
-            sys::tell(thread.seat, signal);
+            sys::tell(thread.seat, signal, true);
         }
+    }
+
+    /// Ends one use, with its deferred steps: one that no thread has begun is over at once,
+    /// and the thread that does another is told. `goes_on` says that the programs of the use
+    /// are to be sent the signal. It is told of as every use is.
+    pub(crate) fn end(&mut self, id: u32, signal: i32, goes_on: bool) {
+        self.ends(id, signal, |seat| sys::tell(seat, signal, goes_on));
+    }
+
+    /// Waits no longer for the deferred steps of a use, which was told that it ends.
+    pub(crate) fn give_up(&mut self, id: u32) {
+        self.ends(id, sys::TERM, |seat| sys::press(seat, sys::TERM));
+    }
+
+    fn ends(&mut self, id: u32, signal: i32, tell: impl FnOnce(usize)) {
+        let is_it = |(of, _): &(u32, Handed)| *of == id;
+        let thread = if let Some(at) = self.waiting.iter().position(is_it) {
+            self.waiting.remove(at);
+            usize::MAX
+        } else {
+            let mut threads = self.threads.iter().enumerate();
+            // One that has told of it is not told.
+            let Some((at, thread)) = threads.find(|(_, thread)| thread.does == Some(id)) else {
+                return;
+            };
+            // The thread takes a use from its inbox and forgets what it was told before in one
+            // moment, so what it is told here is of this use.
+            let mut inbox = thread.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(of) = inbox.iter().position(is_it) else {
+                return tell(thread.seat);
+            };
+            inbox.remove(of);
+            at
+        };
+        let mut reports = self.reports.lock().unwrap_or_else(PoisonError::into_inner);
+        reports.push_back(Report {
+            thread,
+            id,
+            how: How::Signal(signal),
+            temps: Vec::new(),
+            call: false,
+        });
+        drop(reports);
+        // The loop of the host looks at what was told.
+        sys::nudge(0);
+    }
+}
+
+impl std::fmt::Debug for Threads {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Threads")
+            .field("threads", &self.threads)
+            .field("most", &self.most)
+            .field("waiting", &self.waiting)
+            .finish_non_exhaustive()
     }
 }
 
@@ -292,7 +369,7 @@ impl Drop for Threads {
             sys::nudge(thread.seat);
         }
         for thread in &mut self.threads {
-            if !thread.busy
+            if thread.does.is_none()
                 && let Some(handle) = thread.handle.take()
             {
                 let _ = handle.join();
