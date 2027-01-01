@@ -102,6 +102,7 @@ cotl_rules::Rules: fn new(sources: &[Source<'_>], setup: Setup<'_>, now: Now) ->
 cotl_rules::Rules: fn next_element(&mut self, number: u64, element: Fallible<Option<Value>>, now: Now)
 cotl_rules::Rules: fn next_output(&mut self, facts: &mut dyn RuleFacts) -> Option<Output>
 cotl_rules::Rules: fn not_kept(&mut self, file: &str)
+cotl_rules::Rules: fn not_kept_and_refused(&mut self, file: &str)
 cotl_rules::Rules: fn rules(&self) -> &[Rule]
 cotl_rules::Rules: fn start(&mut self, start: Start, now: Now) -> Result<u64, NotStarted>
 cotl_rules::Rules: fn stop(&mut self, run: u64, now: Now)

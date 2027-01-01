@@ -12,6 +12,7 @@ use cotl_lsp::{Server, Tool};
 use cotl_rules::{Now, Occurrence, Output, Rules, Setup, Source};
 
 use crate::data::{self, COMMANDS, FILES, FRAMES, ITEMS, LINES, STREAM};
+use crate::in_c;
 
 /// One round of a measure, made ready.
 pub(crate) type Round = Box<dyn FnMut()>;
@@ -85,6 +86,7 @@ pub(crate) fn measures(only: Option<&str>) -> Vec<Measure> {
     }
     add("action", 20, 1_000, Box::new(|| an_action(1_000)));
     add("action_at_once", 20, 1_000, Box::new(|| at_once(1_000)));
+    add("action_in_c", 20, 1_000, Box::new(|| in_c::at_once(1_000)));
     // An action of actions.cotl.
     add("own_action", 20, 1_000, Box::new(|| own_actions(1_000)));
     add(
@@ -488,7 +490,10 @@ fn an_edit(complete: bool) -> Round {
 mod tests {
     #[test]
     fn each_measure_does_two_rounds() {
-        for of in super::measures(None) {
+        // The check of the baseline does those in C, where the library is built.
+        let in_c = crate::in_c::is_built();
+        for of in (super::measures(None).into_iter()).filter(|of| in_c || of.name != "action_in_c")
+        {
             let mut round = (of.ready)();
             round();
             round();

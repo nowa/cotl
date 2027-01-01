@@ -144,6 +144,7 @@ The tool is `target/release/cotl`. Its tests run on Linux and on macOS. One crat
 | `cotl-core` | The language: the reader of its text with its findings, the engine and the reference that run a file, and what a host needs. It reaches no file, no clock and no thread, and has no `unsafe`. |
 | `cotl-std` | The standard packs: `clock`, `env` and `file`. |
 | `cotl-rules` | Rules in a program of one's own: events, waits, answers and what is kept, without a clock, a file or a thread. |
+| `cotl-c` | The C interface: `cotl.h` with a shared and a static library, for a program that is not in Rust. |
 | `cotl-run` | The two hosts, `cotl run` and `cotl serve`, with their places and their packs. |
 | `cotl-lsp` | The server of `cotl lsp`, without its pipes. |
 | `cotl-made` | Files of cotl made from the grammar, for the tests and for the fuzzer. |

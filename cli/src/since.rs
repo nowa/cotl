@@ -847,6 +847,7 @@ mod tests {
                 let mut marked = Vec::new();
                 for change in &given.uses {
                     let line = use_as_json(change.listed, &host, of(change.since));
+                    let line = line.expect("no use here is as long as a list may be");
                     uses.push(with_since(change.since, &line));
                     if change.since == cotl_core::Since::Other {
                         marked.extend(others(change));

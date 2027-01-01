@@ -13,9 +13,9 @@
 use crate::host::Mounted;
 use crate::reference::UsedBy;
 use crate::{
-    Act, Effect, Entry, Event, Failure, Files, Finding, Host, Loaded, Needs, Origin, Pack, Place,
-    Record, Reply, RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried, Value, Zone, examples,
-    loaded, rules, token, uses,
+    Act, Effect, Entry, Event, Failure, Files, Finding, Host, ListedUse, Loaded, Needs, Origin,
+    Pack, Place, Record, Reply, RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried, Value,
+    Zone, examples, loaded, rules, token, uses,
 };
 
 pub use crate::assumed::{Assumed, name_and_value};
@@ -414,4 +414,86 @@ pub fn asked_again<T>(
         },
         deferred,
     }))
+}
+
+/// Which step makes the use of an action, as a number: what has one number is of one step,
+/// whose arguments have the same names in the same order, for as long as the file is loaded. A
+/// step may have two, one where a row of the engine does it and one where it is done alone.
+/// `None` of a use that [`asked_again`] asks for.
+pub fn step_of(act: &Act<'_>) -> Option<usize> {
+    match act.by {
+        // Both lie in what was loaded, and stay where they are.
+        UsedBy::Step { call, .. } => Some(std::ptr::from_ref(call).addr()),
+        UsedBy::Row { ask, .. } => Some(std::ptr::from_ref(ask).addr()),
+        UsedBy::Told { .. } => None,
+    }
+}
+
+/// The values of the arguments of the use, in the order of [`Act::iter`].
+pub fn values_of<'a>(act: &Act<'a>) -> &'a [Value] {
+    act.values
+}
+
+/// The names of the parameters of a fact, in the order of its pack. `None` where the place
+/// mounts no fact of this name.
+pub fn params_of_fact(host: &Host, name: &str) -> Option<Vec<Box<str>>> {
+    match host.fact(name) {
+        Mounted::Here(of) => Some(names_in(of.params.as_ref())),
+        _ => None,
+    }
+}
+
+/// The same of an action. A pack may give a fact and an action one name.
+pub fn params_of_action(host: &Host, name: &str) -> Option<Vec<Box<str>>> {
+    match host.action(name) {
+        Mounted::Here(of) => Some(names_in(Some(&of.params))),
+        _ => None,
+    }
+}
+
+fn names_in(params: Option<&Schema>) -> Vec<Box<str>> {
+    let names = params.into_iter().flat_map(Schema::properties);
+    names.map(Box::from).collect()
+}
+
+/// Whether a pack has a fact or an action of this name: what a host may have a function for.
+#[must_use]
+pub fn is_used(pack: &Pack, name: &str) -> bool {
+    let has_fact = pack.facts.iter().any(|fact| fact.name == name);
+    has_fact || pack.actions.iter().any(|action| action.name == name)
+}
+
+/// A use with an effect as `cotl effects --json` writes it, as a record. `at` is the column of
+/// the use, and `column` says that of a source.
+pub fn use_as_record(
+    listed: &ListedUse,
+    host: &Host,
+    at: u32,
+    column: &dyn Fn(&SourcePlace) -> u32,
+) -> Record {
+    let effect = &listed.effect;
+    let mut said = Record::default();
+    let mut field = |name: &str, value: Value| said.set(name.into(), value);
+    field("kind", Value::text("effect"));
+    field("file", Value::text(&*effect.file));
+    field("line", Value::Int(i64::from(effect.line)));
+    field("column", Value::Int(i64::from(at)));
+    field("in", Value::text(&*effect.within));
+    field("said", Value::text(host.use_of(effect)));
+    // How often it is made stands behind what it comes from.
+    let of = effect_as_value(effect);
+    let is_behind = |name: &str| matches!(name, "deferred" | "times");
+    for (name, value) in of.iter().filter(|(name, _)| !is_behind(name.as_str())) {
+        field(name.as_str(), value.clone());
+    }
+    if let Some(sources) = listed.sources(column) {
+        field("sources", sources);
+    }
+    if !listed.by.is_empty() {
+        field("by", sources_as_value(&listed.by, column));
+    }
+    for (name, value) in of.iter().filter(|(name, _)| is_behind(name.as_str())) {
+        field(name.as_str(), value.clone());
+    }
+    said
 }

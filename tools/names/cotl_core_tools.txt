@@ -22,6 +22,7 @@ cotl_core::tools: fn functions_near(name: &str) -> Vec<String>
 cotl_core::tools: fn has_name(pack: &Pack, name: &str) -> bool
 cotl_core::tools: fn heard(event: &Event) -> (&Schema, Option<&Schema>)
 cotl_core::tools: fn is_stream(host: &Host, name: &str) -> bool
+cotl_core::tools: fn is_used(pack: &Pack, name: &str) -> bool
 cotl_core::tools: fn keeping_nothing(mut host: Host) -> Host
 cotl_core::tools: fn kept_size(value: &Value, most: u64) -> Option<u64>
 cotl_core::tools: fn load_of_any_kinds(name: &str, source: &str, host: &Host, files: &mut dyn Files) -> Result<Loaded, Vec<Finding>>
@@ -37,6 +38,8 @@ cotl_core::tools: fn no_event_on(loaded: &Loaded, line: u32, given: &Record) -> 
 cotl_core::tools: fn of_run(host: &Host, name: &str) -> bool
 cotl_core::tools: fn of_source(host: &Host, name: &str) -> bool
 cotl_core::tools: fn own_actions(loaded: &Loaded) -> impl Iterator<Item = &str>
+cotl_core::tools: fn params_of_action(host: &Host, name: &str) -> Option<Vec<Box<str>>>
+cotl_core::tools: fn params_of_fact(host: &Host, name: &str) -> Option<Vec<Box<str>>>
 cotl_core::tools: fn public(loaded: &Loaded, source: &str, host: &Host) -> Vec<PublicName>
 cotl_core::tools: fn read_base64(text: &str) -> Option<Vec<u8>>
 cotl_core::tools: fn refusal(needs: &Needs, with: &Failure) -> Option<(u32, Reply)>
@@ -49,11 +52,14 @@ cotl_core::tools: fn shape_as_value(shape: &Shape) -> Value
 cotl_core::tools: fn shared_name<'p>(one: &'p Pack, other: &Pack) -> Option<&'p str>
 cotl_core::tools: fn shell_code<'a>(written: &[Option<&'a str>]) -> Option<ShellCode<'a>>
 cotl_core::tools: fn sources_as_value(sources: &[Source], column: &dyn Fn(&SourcePlace) -> u32) -> Value
+cotl_core::tools: fn step_of(act: &Act<'_>) -> Option<usize>
 cotl_core::tools: fn stopped_at(run: &Run) -> &[u64]
 cotl_core::tools: fn to_json_fixed(finding: &Finding, file: &str) -> String
 cotl_core::tools: fn told_json(host: &Host, entry: Entry, name: Option<&str>) -> Vec<String>
 cotl_core::tools: fn try_action(loaded: &Loaded, line: u32, given: &Record, source: &str, host: &Host, zone: &dyn Zone) -> Option<Tried>
 cotl_core::tools: fn try_named(loaded: &Loaded, name: &str, given: &Record, host: &Host, zone: &dyn Zone) -> Option<Tried>
+cotl_core::tools: fn use_as_record(listed: &ListedUse, host: &Host, at: u32, column: &dyn Fn(&SourcePlace) -> u32) -> Record
+cotl_core::tools: fn values_of<'a>(act: &Act<'a>) -> &'a [Value]
 cotl_core::tools: fn whole_number(text: &str) -> Option<i64>
 cotl_core::tools: fn with_program(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn with_source(place: Place, pack: &Pack) -> Place

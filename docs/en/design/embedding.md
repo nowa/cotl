@@ -2,7 +2,7 @@
 title: "Embed cotl in your program"
 linkTitle: "Embedding"
 weight: 40
-description: "How a host declares what a file may read, do and hear, and the two ways to give your own program scripts and rules."
+description: "How a host declares what a file may read, do and hear, and the three ways to give your own program scripts and rules."
 ---
 
 The language has no input or output of its own. The program that runs a file, its **host**, says what the file may read, do and hear, and it says so as data:
@@ -138,6 +138,10 @@ Read with one host, the two lists do not show what changed in a pack. Of your ow
 ### Versions
 
 The playground of this site is such a program, built for WebAssembly. [`cotl-core`](https://crates.io/crates/cotl-core) and `cotl-rules` are on crates.io. Their interface stays while versions begin with 0.2, so your manifest says `cotl-core = "0.2"`: [Compatibility](../releases/compatibility.md#the-rust-interface) says what that covers.
+
+## Inside a program in C, or in another language
+
+`cotl.h` and its library give a program that is not in Rust the same: a function of yours for each fact and each action, files, runs that wait in your event loop, and rules. [cotl in a C program](c.md) begins with a whole program.
 
 ## Hosts today
 

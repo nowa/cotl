@@ -39,6 +39,56 @@ action test_builds() {
   _cargo ["test", "--locked", "-p", "cotl-compat"]
 }
 
+# Builds the library of the C interface as a release has it, and a program in C with it, as C and as
+# C++: `c/tests/program.c`, with the shared and the static one. It is run as it is, with the sanitizers
+# of the compiler, and with Valgrind where there is one. The library has one defect for it, to see that
+# a defect does not go on into C. The program that the page of the site begins with is run as well.
+action c_interface() {
+  let folder = path.join([script.dir, "target", "c"])
+  _cargo ["build", "--locked", "--release", "-p", "cotl-c", "--target-dir", folder]
+    set_env={RUSTFLAGS: "--cfg cotl_fault"}
+  let built = path.join(folder, "release")
+  let strict = ["-DCOTL_TRIES_A_FAULT", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-g", "-I", "c/include"]
+  # What follows is no source, whatever `-x` said of the file before it.
+  let archive = ["-x", "none", path.join(built, "libcotl.a")] + (if script.os == "linux" then ["-lm", "-lpthread", "-ldl"] else [])
+  let shared = ["-L", built, "-lcotl", f"-Wl,-rpath,{built}"]
+  let program = path.join(folder, "program")
+  for name in ["gcc", "clang"] where proc.which(name) != none {
+    let plus = if name == "gcc" then "g++" else "clang++"
+    for words in [[name, "-std=c11"], [name, "-std=c2x"], [plus, "-x", "c++", "-std=c++11"], [plus, "-x", "c++", "-std=c++20"]] {
+      let source = words + strict + ["c/tests/program.c"]
+      _c_program source + shared + ["-o", program] run=[program]
+      _c_program source + ["-DCOTL_STATIC"] + archive + ["-o", program] run=[program]
+    }
+    let checked = [name, "-std=c11", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"] + strict
+    _c_program checked + ["-DCOTL_STATIC", "c/tests/program.c"] + archive + ["-o", program] run=[program]
+  }
+  for language in ["en", "zh"] {
+    let source = path.join(folder, f"page-{language}.c")
+    file.write source text=program_of(file.read(path.join([script.dir, "docs", language, "design", "c.md"])))
+    let compile = ["cc", "-std=c11", "-DCOTL_STATIC", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-I", "c/include", source]
+    proc.run compile + archive + ["-o", program] folder=script.dir
+    proc.read [program] as printed
+    if printed != "9" { script.fail f"the program of docs/{language}/design/c.md prints {printed}" }
+  }
+  if proc.which("valgrind") != none {
+    let source = ["gcc", "-std=c11"] + strict + ["c/tests/program.c"]
+    let watched = ["valgrind", "--quiet", "--error-exitcode=9", "--leak-check=full", "--errors-for-leak-kinds=definite,indirect,possible"]
+    _c_program source + shared + ["-o", program] run=watched + [program]
+  }
+}
+
+# The first program in C of a page.
+fn program_of(page) = split(split(page, "\n```c\n", 2)[1], "\n```\n", 2)[0] + "\n"
+
+example program_of("a\n\n```c\nint x;\n```\n\nb\n") gives "int x;\n"
+
+# Compiles a program, and runs it.
+action _c_program(compile: list, run: list) {
+  proc.run compile folder=script.dir
+  proc.run run folder=script.dir
+}
+
 # Holds what is built for other systems than this one: lints what only macOS has of the workspace, lints the tool for FreeBSD, and runs its tests on Linux without glibc. Needs the three targets, as `rustup target add` gives them.
 action others() {
   _cargo ["clippy", "--locked", "--target", "aarch64-apple-darwin", "-p", "cotl-run", "-p", "cotl", "--all-targets", "--", "-D", "warnings"]
@@ -139,7 +189,7 @@ action verify() {
 # another version where `before` names the folder of its build. The keys of the hash tables are fixed,
 # as in the build of a fuzzer: drawn anew for each start, they change the counts.
 action bench(before = "") {
-  _cargo ["build", "--release", "--locked", "-p", "cotl", "-p", "cotl-bench", "--target-dir", "target/bench"]
+  _cargo ["build", "--release", "--locked", "-p", "cotl", "-p", "cotl-bench", "-p", "cotl-c", "--target-dir", "target/bench"]
     set_env={RUSTFLAGS: "--cfg fuzzing"}
   let built = path.join([script.dir, "target", "bench", "release"])
   proc.run [path.join(built, "cotl"), "run", "bench/bench.cotl", "check", built, before] folder=script.dir

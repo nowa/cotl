@@ -223,7 +223,9 @@ action _count_builds(builds: record) {
   let counted = {}
   for build in entries(builds) {
     file.mkdir path.join(folder, build.key)
-    file.copy path.join(build.value, name) to=path.join([folder, build.key, name]) each name in ["cotl", "cotl-bench"]
+    # A version before 0.2.4 has no library.
+    let made = ["cotl", "cotl-bench"] + [name for name in ["libcotl.so"] where file.exists(path.join(build.value, name))]
+    file.copy path.join(build.value, name) to=path.join([folder, build.key, name]) each name in made
     _count_all folder build=build.key as counts
     set counted[build.key] = counts
   }

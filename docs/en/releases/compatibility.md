@@ -37,6 +37,16 @@ A new version of the three crates may need a newer Rust, which the `rust-version
 
 The repository holds this with programs ([`compat`](https://github.com/nowa/cotl/tree/main/compat)). Each line of versions has hosts of its own, which are built and run with each version of the line. On the branch `0.1` they are written for 0.1.0 and 0.1.1, and nobody changes them. On `main` they are the same hosts, with what 0.2.0 asks for changed in them and marked there, and one more that is written for 0.2.0. While versions begin with `0.2`, nobody changes these three. Each public name stands in a list, so that a pull request shows what it adds.
 
+## The C interface
+
+**From version 0.2.4 on,** a program that was compiled with `cotl.h` runs with the shared library of every later `0.2.x`.
+
+- **What is there stays.** Functions and numbers are added, and none is taken away or changed. `cotl_value`, `cotl_call` and `cotl_now` stay as they are.
+- **What a host has to answer does not grow.** No number beside those of the header comes from `cotl_run_go`. A record of `cotl_rules_next` may have a `kind` that a program does not know: it takes the next one.
+- **A saved run** is read by every later version.
+
+`cotl_version` gives the version of the library that is used, and `COTL_VERSION_MAJOR`, `COTL_VERSION_MINOR` and `COTL_VERSION_PATCH` that of the header.
+
 ## The formats
 
 A program in any language may write and read these. From version 0.2.0 on, this holds while versions begin with `0.2`:
