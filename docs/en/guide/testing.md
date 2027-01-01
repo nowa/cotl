@@ -122,6 +122,64 @@ cotl try --events night.jsonl hall.cotl
 
 With the same rules each run and each call comes as it did, with its time and why an event did not set off a rule. With rules that you have changed the play shows what they do in the same situation, and marks each call that the recording does not have. A play goes on after a difference, since the other rules still tell something. The file is a row of events like the one above: cut it down to the lines that matter, take `files` out of the first line, and keep it beside the rules as a test. [Recording](../reference/serve.md#recording) has the rules.
 
+## How near the limits are
+
+Each place limits the [units and the calls](../reference/limits.md) of a run. Short data never comes near a limit, and the data of a real day may, so test with the largest that you expect.
+
+The place in `place.json` gives a run 100,000 units. The second example of this `build.cotl` is the longest output that is expected. An expression makes it, so it need not be written out:
+
+```cotl
+place "place.json" pack "build.json"
+
+# Says how many errors a build has printed.
+on build.ended {
+  let wrong = [line for line in lines(event.output) where line starts "error"]
+  if len(wrong) > 0 { out.print f"{len(wrong)} errors, the first: {wrong[0]}" }
+}
+
+example {event: {output: "ok\nerror: no file"}} gives ["out.print"]
+# The longest output that a build is to have.
+example {event: {output: join(["ok" for _n in range(10000)], "\n")}} gives none
+```
+
+An example is worked out with the limits of this place, and does not hold where it passes one. When someone changes the rule later, or the host lowers a limit, `cotl check` says so before the file is loaded. With 30000 in the place of 10000:
+
+```text
+build.cotl:11:1: error bad_example: the example fails with `limit`: the work passed the limit of 100000 units, and was to give none
+```
+
+It is `gives none` here, and not `gives []`: a list only says which actions were used, and may hold for a run that fails on the way.
+
+For a rule with a `when` neither of the two finds a limit that the condition passes. A condition that fails sets the rule off as little as one that does not hold, and the rule gives `none` then too. Let the largest event be one for which the condition holds, and write what the rule is to do, as in this `errors.cotl`:
+
+```cotl
+place "place.json" pack "build.json"
+
+on build.ended when len([line for line in lines(event.output) where line starts "error"]) > 0 {
+  out.print "the build has errors"
+}
+example {event: {output: f"{join(["ok" for _n in range(10000)], "\n")}\nerror: no file"}} gives ["out.print"]
+```
+
+Or write the condition as a function, and give that an example of its own.
+
+`cotl try` says how much is used. Record the events of a day with `cotl serve --record` and play them, and the last lines have the most that a condition and a run of that day came to:
+
+```sh
+cotl try --events day.jsonl errors.cotl | tail -n 2
+```
+
+```text
+10m: a condition used at most 40,950 of 100,000 units
+10m: a run used at most 472 of 100,000 units, 1 of 50 calls
+```
+
+Units do not depend on how fast the machine is: the numbers from yours hold everywhere. Where they come too near the limit:
+
+- **Shorten first, and then loop.** Where the beginning is enough, cut the text with `slice(event.output, 0, 4000)` before it is split into lines.
+- **Do not search a list in a loop.** `x in list` looks from the beginning. To compare two lists of 1,000 elements in this way takes about 500,000 units.
+- **Ask what is cheap first.** Where the left of an `and` does not hold, the right is not computed.
+
 ## In continuous integration
 
 ```sh

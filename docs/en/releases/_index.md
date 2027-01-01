@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.2-alpha.4
+
+1 January 2027.
+
+### New in the tool
+
+- **`cotl try` says what the `when` of a rule counted.** A condition is computed for each event and has the same limit as a run, and nothing said how near it came. The line `used 19 of 10,000,000 units` now stands after what the condition read, also where it does not hold. `cotl try --events` ends with `a condition used at most …` for the whole play, before the line of the runs. With `--json` they are `units` of the line `value` and `condition_units` of the line `summary`.
+- The guide on testing says [how to find out how near the limits are](../guide/testing.md#how-near-the-limits-are), and the page on embedding how to [choose the limits of a place](../design/embedding.md#the-limits-of-a-place).
+
+### New in the hosts
+
+- **In Rust** `Loaded::look` gives what `Loaded::holds` gives and the units of the condition, `Rules::most_looked` the most of all conditions, and `Condition` has `spent`.
+
 ## 0.2.2-alpha.2
 
 1 January 2027.

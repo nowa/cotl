@@ -7,6 +7,19 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.2-alpha.4
+
+2027 年 1 月 1 日。
+
+### 工具新增
+
+- **`cotl try` 会写明规则的 `when` 条件用了多少步。** 条件对每个事件都要求值，并与运行受同样的上限约束，此前却看不出它离上限有多远。现在条件读取到的值之后有一行 `used 19 of 10,000,000 units`，条件不成立时也有。`cotl try --events` 在结尾先给出整个播放中条件的最大用量 `a condition used at most …`，再给出运行的那一行。使用 `--json` 时，分别是 `value` 行的 `units` 与 `summary` 行的 `condition_units`。
+- “测试”指南说明了[怎样知道离限额还有多远](../guide/testing.md#离限额还有多远)，“嵌入”页说明了怎样[为挂载点设定限额](../design/embedding.md#为挂载点设定限额)。
+
+### 宿主新增
+
+- **在 Rust 中**，`Loaded::look` 除了给出 `Loaded::holds` 的结果，还给出条件的步数；`Rules::most_looked` 给出所有条件中最多的步数；`Condition` 新增 `spent`。
+
 ## 0.2.2-alpha.2
 
 2027 年 1 月 1 日。

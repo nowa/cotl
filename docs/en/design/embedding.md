@@ -70,6 +70,13 @@ For the events of the clock, `clock.at` and `clock.tick`, mount the pack `cotl_r
 
 A state is given before the call and the answer that build on it. So a program that does things in their order loses nothing that it had promised when it is killed. The time that has passed counts the time that the machine slept: `CLOCK_BOOTTIME` on Linux, and `mach_continuous_time` on macOS.
 
+### The limits of a place
+
+- **Units measure work, and not time.** For a condition that is computed at each key, decide how long it may take, measure on the slowest machine that you support how many units that is, and set `units` by it.
+- **Take the limits of actions from real data.** Record the events of some time, play them with `cotl try --events`, and leave room for several times the most that one run used.
+- **Set `calls` by itself.** It limits what is done outside, as how many messages a rule may send. `cotl effects` says already how often most calls are made at most.
+- **Do not lower a limit later.** Rules that ran until then would fail. Where it has to be lowered, play the recorded events first.
+
 ### Values and JSON
 
 `Value::from_json` and `Record::from_json` read a text of JSON as `json.parse` does, and `to_json` writes one as `json.text` does. Both take limits: one value may hold the same list many times over, and be small in memory and very long as a text. The limits of `from_json` are those of each text, name, list and object, and not of the whole, which is read to its end first: look at the length of a text that somebody sends you before you read it.

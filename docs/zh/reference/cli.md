@@ -239,7 +239,7 @@ on motion mode restart {
 | `not_made` | 播放结束时，录制中有些调用没有发起 | `calls`，以及 `first`，含 `at` 与 `do` |
 | `recording_ends` | 录制文件为什么到此为止 | `over`：`host`、`limit` 或 `unsaid` |
 | `replay_differs` | 规则没有改动，播放却与录制不同 | `events_line`、`message` |
-| `summary` | 最后一行 | `runs`、`calls`、`failed`，以及单次运行最多的步数 `units` |
+| `summary` | 最后一行 | `runs`、`calls`、`failed`、单次运行最多的步数 `units`，以及条件单次求值最多的步数 `condition_units` |
 
 若某一行与 `EVENTS` 中的事件有关，`events_line` 是该事件在文件中的行号。
 
@@ -362,10 +362,11 @@ used 160 of 10,000,000 units, 2 of 10,000 calls
 - **步数：** 每次等待过一段时间后，步数都从头计起，因此这一行给出两次等待之间用得最多的一段，上限也是按这一段判断的。
 - **挂载点没有设上限时，** 只写数字：`used 403 units, 1 call`。
 - **运行达到上限时，** 写的就是上限。之后延迟步骤的用量另计，不包括在内。
-- **使用 `--events` 时，** 这一行是 `a run used at most 160 of 10,000,000 units, 2 of 10,000 calls`，分别取整个播放中单次运行最多的步数与最多的调用次数。没有启动任何运行时，不输出这一行。
-- **使用 `--json` 时，** 步数写在 `summary` 行的 `units` 中。该行的 `calls` 是列出的全部调用次数，包括达到上限之后的。
+- **规则的 `when` 条件** 受同一个步数上限约束，并且不使用动作。它的步数单独写一行，紧跟在读取到的值之后：`used 19 of 10,000,000 units`。条件不成立或求值失败时，也有这一行。
+- **使用 `--events` 时，** 整个播放给出两行。`a condition used at most 9 of 10,000,000 units` 是 `when` 条件对一个事件求值时最多用掉的步数，只有在没有任何事件需要对 `when` 求值时才不输出。`a run used at most 160 of 10,000,000 units, 2 of 10,000 calls` 分别取单次运行最多的步数与最多的调用次数，没有启动任何运行时不输出。带 `held` 或 `every` 的运行之后再次检查条件，用量计入该次运行。
+- **使用 `--json` 时，** 运行的步数写在 `summary` 行的 `units` 中。该行的 `calls` 是列出的全部调用次数，包括达到上限之后的。条件的步数写在 `value` 行的 `units` 中；使用 `--events` 时写在 `summary` 行的 `condition_units` 中，文本输出里没有条件那一行时，也就没有这个字段。
 
-没有触发的规则不会启动运行，因此没有这一行；使用 `--json` 时两个数都是 0。
+没有触发的规则不会启动运行，因此没有关于运行的那一行；使用 `--json` 时，`summary` 中的两个数都是 0。
 
 ### `--json` 的输出
 
@@ -386,7 +387,7 @@ used 160 of 10,000,000 units, 2 of 10,000 calls
 | `fails` | `effects`（位于一个动作或一条规则的各处调用之后） | `file`、`line`、`in`，以及 `from`（决定某个步骤是否以失败结束运行的来源，以及失败消息的来源）。没有这类来源时不输出 |
 | `file`、`effect`、`fails` | `effects --since` | 字段与上面相同，只输出有差异的对象，并附加 `since`：`gone`、`added` 或 `other`，后者用于以 `~` 列出的调用和正文有变化的文件 |
 | `rule` | `try` 推演规则时（首行） | `rule`（单行规则头部）、`set_off`（布尔值），以及当条件求值报错失败（判定为不成立）时附带的 `code`、`message`、`by` 与 `about` |
-| `value` | `try` 推演带 `when` 的规则时（紧接 `rule` 行之后） | `when`（压为单行的条件源码）、`holds`（布尔值）、`read`（记录条件求值过程中实际读取过的各项值：宿主事实以其源码调用形式为键，文件保留值以其变量名为键），以及当实际读取超过前 1,000 项上限时附带的 `more`（统计未列入 `read` 的剩余读取总次数，同一项重复读取两次计为 2） |
+| `value` | `try` 推演带 `when` 的规则时（紧接 `rule` 行之后） | `when`（压为单行的条件源码）、`holds`（布尔值）、`read`（记录条件求值过程中实际读取过的各项值：宿主事实以其源码调用形式为键，文件保留值以其变量名为键），以及当实际读取超过前 1,000 项上限时附带的 `more`（统计未列入 `read` 的剩余读取总次数，同一项重复读取两次计为 2），以及条件的步数 `units` |
 | `call` | `try` | `do`、`with`、`file`、`line`，以及由直接或间接 `defer` 清理步骤发出的调用所带的 `"deferred": true` |
 | `gives` | `try` | `value`（运行最终返回的值） |
 | `keeps` | `try` | `name` 与 `value`：运行会更新的 `keep` 持久值，以及更新后的值 |

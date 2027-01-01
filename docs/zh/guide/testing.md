@@ -122,6 +122,64 @@ cotl try --events night.jsonl hall.cotl
 
 规则没有改动时，每次运行、每次调用都照原样重现，并带有时刻，以及事件没有触发某条规则的原因。改过规则之后再播放，看到的是新规则在同样情形下的做法，录制中没有的调用会逐一标出。遇到不同之处播放不会停下，因为其余规则的表现仍然有参考价值。录制文件与上文手写的事件文件是同一种格式：只留下有关的几行，再删去首行的 `files`，就可以与规则一起保存，用作测试。完整规则见[录制](../reference/serve.md#录制)。
 
+## 离限额还有多远
+
+每个挂载点都限制一次运行的[步数与调用次数](../reference/limits.md)。短数据试不出问题，真实数据变长后才会超限，所以要用预期中最大的数据来测。
+
+`place.json` 中的挂载点把一次运行限制在 100,000 步。下面是 `build.cotl`，第二个示例是预期中最长的输出，用表达式生成，不必写出全文：
+
+```cotl
+place "place.json" pack "build.json"
+
+# Says how many errors a build has printed.
+on build.ended {
+  let wrong = [line for line in lines(event.output) where line starts "error"]
+  if len(wrong) > 0 { out.print f"{len(wrong)} errors, the first: {wrong[0]}" }
+}
+
+example {event: {output: "ok\nerror: no file"}} gives ["out.print"]
+# The longest output that a build is to have.
+example {event: {output: join(["ok" for _n in range(10000)], "\n")}} gives none
+```
+
+示例按这个挂载点的限额求值，超限就不成立。以后有人改了规则，或者宿主调低了限额，`cotl check` 会在加载之前报告。把 10000 改成 30000：
+
+```text
+build.cotl:11:1: error bad_example: the example fails with `limit`: the work passed the limit of 100000 units, and was to give none
+```
+
+这里写 `gives none`，不写 `gives []`：列表只说明依次用了哪些动作，运行中途失败时也可能成立。
+
+规则带有 `when` 时，这两种写法都发现不了条件超限。条件求值失败和条件不成立一样，都算没有触发，结果也都是 `none`。这时要让最大的事件使条件成立，并写出预期的动作，例如 `errors.cotl`：
+
+```cotl
+place "place.json" pack "build.json"
+
+on build.ended when len([line for line in lines(event.output) where line starts "error"]) > 0 {
+  out.print "the build has errors"
+}
+example {event: {output: f"{join(["ok" for _n in range(10000)], "\n")}\nerror: no file"}} gives ["out.print"]
+```
+
+也可以把条件写成函数，单独给它写示例。
+
+想知道具体用了多少，就用 `cotl try`。用 `cotl serve --record` 录下一天的真实事件，再播放一遍，最后两行就是这一天里条件单次求值和单次运行最多的用量：
+
+```sh
+cotl try --events day.jsonl errors.cotl | tail -n 2
+```
+
+```text
+10m: a condition used at most 40,950 of 100,000 units
+10m: a run used at most 472 of 100,000 units, 1 of 50 calls
+```
+
+步数与机器快慢无关，在自己的机器上得到的数字，在别处也一样。离限额太近时：
+
+- **先缩短，再遍历。** 只需要开头时，用 `slice(event.output, 0, 4000)` 截短以后再拆成行。
+- **避免在循环里查找列表。** `x in list` 会从头查起，两个各有 1,000 个元素的列表逐一比对，就要约 500,000 步。
+- **先判断便宜的条件。** `and` 左边不成立时，右边不会求值。
+
 ## 在持续集成中使用
 
 ```sh

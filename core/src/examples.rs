@@ -98,6 +98,8 @@ pub struct Condition {
     /// How often it read what is not listed. Past the [`READS`] that are, a second
     /// reading is not told from a first: each counts.
     pub more: u64,
+    /// What it counted toward the limits of its place. A condition uses no action.
+    pub spent: Spent,
 }
 
 /// The most that a trial lists of what a condition read. A condition may read as many
@@ -304,6 +306,7 @@ fn condition_of(
         said: text.map(on_one_line).unwrap_or_default(),
         read: outcome.read.values(loaded, &mut facts, zone),
         more,
+        spent: outcome.spent,
     };
     (outcome.ended.map(|value| value.holds()), Some(condition))
 }

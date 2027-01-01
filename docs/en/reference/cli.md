@@ -239,7 +239,7 @@ and a file `hall.jsonl` with these lines
 | `not_made` | At the end, the rules did not make all calls of a recording | `calls`, `first` with `at` and `do` |
 | `recording_ends` | Why a recording has no more lines | `over`: `host`, `limit` or `unsaid` |
 | `replay_differs` | A recording that is played with the same rules does not go as it went | `events_line`, `message` |
-| `summary` | The last line | `runs`, `calls`, `failed`, and `units`, the most of one run |
+| `summary` | The last line | `runs`, `calls`, `failed`, `units`, the most of one run, and `condition_units`, the most of one condition |
 
 Where a line is about an event of `EVENTS`, `events_line` is the line there.
 
@@ -362,10 +362,11 @@ used 160 of 10,000,000 units, 2 of 10,000 calls
 - **The units** are counted anew after each wait in which time passes. The line has the most that the run came to between two waits, since that is what the limit is held against.
 - **A place without a limit** has the number alone: `used 403 units, 1 call`.
 - **A run that reaches a limit** has come to that limit. What its deferred steps do from then on counts beside it, and the line leaves it out.
-- **With `--events`** the line is `a run used at most 160 of 10,000,000 units, 2 of 10,000 calls`, with the most units and the most calls that any one run of the play came to. A play in which no run began has no such line.
-- **With `--json`** the line `summary` has the units in `units`. Its `calls` is the count of all calls that are listed, also of those after a limit.
+- **The `when` of a rule** has the same limit for its units, and uses no action. What it counted is on a line of its own, after what it read: `used 19 of 10,000,000 units`. The line is there also where the condition does not hold or fails.
+- **With `--events`** there are two lines for the whole play. `a condition used at most 9 of 10,000,000 units` has the most units that the `when` of a rule came to for one event. It is left out only where no event came to a rule that has a `when`. `a run used at most 160 of 10,000,000 units, 2 of 10,000 calls` has the most units and the most calls that any one run came to, and is left out where no run began. With `held` or `every` a run looks at the condition again later: that is counted in the run.
+- **With `--json`** the line `summary` has the units of the run in `units`. Its `calls` is the count of all calls that are listed, also of those after a limit. The units of the condition are in `units` of the line `value`, and with `--events` in `condition_units` of the line `summary`, which is left out where the line of the condition is.
 
-A rule that is not set off begins no run. It has no such line, and with `--json` both numbers are 0.
+A rule that is not set off begins no run. It has no line for one, and with `--json` both numbers of its `summary` are 0.
 
 ### With `--json`
 
@@ -386,7 +387,7 @@ Each line is an object with `kind`:
 | `fails` | `effects`, behind the uses of an action or of a rule | `file`, `line`, `in`, and `from`, the sources that decide whether a step ends the run with a failure, and those of its message. Left out where there is none |
 | `file`, `effect`, `fails` | `effects --since` | the same fields, for what differs alone, and `since`: `gone`, `added`, or `other`, for a use with `~` and for a text that is another |
 | `rule` | `try` of a rule, first | `rule`, its head on one line; `set_off`; and `code`, `message`, `by` and `about` where its condition failed, which does not hold |
-| `value` | `try` of a rule that has a condition, after `rule` | `when`, the condition on one line; `holds`; `read`, an object with what the condition read, each with what it was: a fact under its use as a file writes it, and a kept value of the file under its name; and `more`, where it read more than the first 1,000 that are listed: the count of its readings of what is not listed, in which a thing that is read twice counts twice |
+| `value` | `try` of a rule that has a condition, after `rule` | `when`, the condition on one line; `holds`; `read`, an object with what the condition read, each with what it was: a fact under its use as a file writes it, and a kept value of the file under its name; and `more`, where it read more than the first 1,000 that are listed: the count of its readings of what is not listed, in which a thing that is read twice counts twice; and `units`, those that the condition counted |
 | `call` | `try` | `do`, `with`, `file`, `line`, and `deferred` where a step that was put off makes the call, itself or through the actions of the file that it uses |
 | `gives` | `try` | `value`, what the run would give |
 | `keeps` | `try` | `name` and `value`: a kept value of the file that the run would set, as it then would be |
