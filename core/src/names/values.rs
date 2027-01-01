@@ -411,6 +411,9 @@ impl<'a> Finder<'a> {
     fn name(&mut self, name: &'a Name, after_in: bool) {
         let words: Vec<&str> = name.words.iter().map(|word| &*word.text).collect();
         let found = self.lookup(&words);
+        if let Lookup::Local(slot) = found {
+            self.shadows.read(&name.words[0].text, slot);
+        }
         let what = match &found {
             Lookup::Keep => Some("a kept value"),
             Lookup::Let(_) | Lookup::Pattern(_) => Some("a `let` of the file"),

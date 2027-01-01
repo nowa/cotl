@@ -1424,6 +1424,177 @@ fn the_warnings() {
     );
 }
 
+/// What the warning `shadowed` says of steps of level 3, and what `--fix` makes of it.
+fn shadowed(steps: &str) -> Vec<(String, String, bool)> {
+    let source = format!("keep kept = 0\naction a(p, given: int) {{\n{steps}\n}}\n");
+    let place = r#"{"place": "p", "level": 3, "packs": ["desk"], "keeps": true, "units": 1000, "calls": 9}"#;
+    let packs = vec![Pack::from_json(DESK).unwrap()];
+    let host = Host::new(Place::from_json(place).unwrap(), packs).unwrap();
+    let all = check(&source, &host);
+    let told = |finding: &Finding| {
+        assert_eq!(finding.code.as_str(), "shadowed", "{steps}\n{all:#?}");
+        assert!(!finding.is_error());
+        let (from, to) = finding.bytes;
+        assert_eq!(
+            finding.fix.as_deref(),
+            (&source[from as usize..to as usize] == "let").then_some("set"),
+            "{steps}"
+        );
+        (
+            format!("{}:{}", finding.start.line, finding.start.column),
+            finding.message.clone(),
+            finding.fix.is_some(),
+        )
+    };
+    all.iter().map(told).collect()
+}
+
+/// Where the warning stands, whether it has a fix, and whether it is the one of a `while`.
+fn shadowed_at(steps: &str) -> Vec<(String, bool, bool)> {
+    let all = shadowed(steps).into_iter();
+    all.map(|(at, message, fix)| (at, fix, message.contains("`while`")))
+        .collect()
+}
+
+#[test]
+fn a_new_name_that_nothing_reads_and_that_stands_before_one_outside() {
+    let told = shadowed("let n = 0\nfor x in panes {\n  let n = n + 1\n}\nnotify text(n)");
+    assert_eq!(
+        told,
+        [(
+            "5:3".to_owned(),
+            "`let n` gives a new name that ends with its block, and nothing reads it: the `n` outside stays as it was".to_owned(),
+            true
+        )]
+    );
+    let at = |place: &str, fix| vec![(place.to_owned(), fix, false)];
+    // The name outside is of an `as` or a kept value, and the new one of an `as`.
+    let temp = "file.temp as n\nif given > 1 {\n  let n = \"x\"\n}\nnotify n.path";
+    assert_eq!(shadowed_at(temp), at("5:3", true));
+    assert_eq!(
+        shadowed_at("if given > 1 {\n  let kept = kept + 1\n}"),
+        at("4:3", true)
+    );
+    // The steps of the action are a block of their own.
+    assert_eq!(shadowed_at("let kept = 1"), at("3:1", true));
+    assert_eq!(
+        shadowed_at("let n = 0\nif given > 1 {\n  file.temp as n\n}\nnotify text(n)"),
+        at("5:16", false)
+    );
+    // A block that gives the name twice is told of the last one.
+    assert_eq!(
+        shadowed_at("let n = 0\nif given > 1 {\n  let n = 1\n  let n = 2\n}\nnotify text(n)"),
+        at("6:3", true)
+    );
+    // Something reads it, in its block or in one inside, or changes it.
+    for steps in [
+        "let n = 0\nif given > 1 {\n  let n = n + 1\n  notify text(n)\n}\nnotify text(n)",
+        "let n = 0\nif given > 1 {\n  let n = 1\n  for x in panes { notify text(n) }\n}\nnotify text(n)",
+        "let n = {a: 0}\nif given > 1 {\n  let n = {a: 1}\n  notify text(n.a)\n}\nnotify text(n.a)",
+        "let n = 0\nif given > 1 {\n  let n = 1\n  set n = 2\n}\nnotify text(n)",
+        // Two blocks side by side, and the same block twice: neither is inside the other.
+        "if given > 1 {\n  let n = 1\n} else {\n  let n = 2\n}",
+        "let n = 0\nlet n = 1",
+        // A name that is not to be read.
+        "let _ = 0\nlet _n = 0\nif given > 1 {\n  let _n = 1\n  file.temp as _\n}",
+        // `set` changes none of these names.
+        "if given > 1 {\n  let given = 1\n}",
+        "for n in panes {\n  if given > 1 {\n    let n = 1\n  }\n}",
+        "let n = 0\nlet all = [n + 1 for n in [1, 2]]\nnotify text(all[0] + n)",
+    ] {
+        assert_eq!(shadowed(steps), [], "{steps}");
+    }
+    // A `let` of the file, which `set` does not change, and a kept value in a function.
+    fine(
+        "rules",
+        "let n = 0\nkeep k = 0\naction a() {\n  let n = 1\n}\nfn f(x) {\n  if x { let k = 1 }\n  return n\n}\n",
+    );
+    assert_eq!(
+        codes(
+            "rules",
+            "fn sum(all: [int]) {\n  let sum = 0\n  for x in all { let sum = sum + x }\n  return sum\n}\n"
+        ),
+        ["3:18 shadowed"]
+    );
+}
+
+#[test]
+fn a_new_name_that_the_condition_of_a_while_never_sees() {
+    let told =
+        shadowed("file.temp as got\nwhile got.path {\n  file.temp as got\n  notify got.path\n}");
+    assert_eq!(
+        told,
+        [(
+            "5:16".to_owned(),
+            "the condition of this `while` reads the `got` outside, and `as got` gives a new name that ends with its block: the condition never sees it".to_owned(),
+            false
+        )]
+    );
+    let at = |place: &str, fix| vec![(place.to_owned(), fix, true)];
+    // Nothing reads it: it is told once, as that of the `while`.
+    assert_eq!(
+        shadowed_at("let n = 0\nwhile n < 3 {\n  notify \"x\"\n  let n = n + 1\n}"),
+        at("6:3", true)
+    );
+    // In a block of the loop, and the first of two.
+    assert_eq!(
+        shadowed_at(
+            "let n = 0\nwhile n < 3 {\n  if given > 1 {\n    let n = n + 1\n    notify text(n)\n  }\n  let n = 1\n  notify text(n)\n}"
+        ),
+        at("6:5", true)
+    );
+    // `set` changes no parameter: there is no fix.
+    assert_eq!(
+        shadowed_at("while given > 1 {\n  let given = 1\n  notify text(given)\n}"),
+        at("4:7", false)
+    );
+    // Two loops that read it are told of once, and so is the one inside alone.
+    for around in ["n < 9", "given > 1"] {
+        assert_eq!(
+            shadowed_at(&format!(
+                "let n = 0\nwhile {around} {{\n  while n < 5 {{\n    let n = n + 1\n    notify text(n)\n  }}\n}}"
+            )),
+            at("6:5", true),
+            "{around}"
+        );
+    }
+    // The condition reads a name of its own before the one outside.
+    assert_eq!(
+        shadowed_at(
+            "let n = 0\nwhile (any n in [1, 2] where n > given) and n < 3 {\n  let n = 1\n  notify text(n)\n}"
+        ),
+        at("5:3", true)
+    );
+    for steps in [
+        // The loop changes the name outside, before the new name or behind its block.
+        "let n = 0\nwhile n < 3 {\n  if given > 1 {\n    let n = text(n)\n    notify n\n  }\n  set n += 1\n}",
+        "let n = 0\nwhile n < 3 {\n  set n += 1\n  let n = text(n)\n  notify n\n}",
+        "let n = [0]\nwhile n[0] < 3 {\n  set n[0] += 1\n  let n = text(n[0])\n  notify n\n}",
+        // The condition reads a name of its own, and the loop another.
+        "let n = 0\nwhile any n in [1, 2] where n > given {\n  let n = 1\n  notify text(n)\n}",
+        // The new name stands before one that the loop gives, which the condition does not read.
+        "let n = 0\nwhile n < 3 {\n  for n in panes {\n    if given > 1 {\n      let n = 1\n      notify text(n)\n    }\n  }\n}",
+        // The steps read the name, and the condition does not.
+        "let n = 0\nlet m = 0\nwhile m < 3 {\n  notify text(n)\n  let n = 1\n  notify text(n)\n  set m += 1\n}",
+        // The new name is behind the loop.
+        "let n = 0\nwhile n < 3 {\n  set n += 1\n}\nif given > 1 {\n  let n = 1\n  notify text(n)\n}",
+    ] {
+        assert_eq!(shadowed(steps), [], "{steps}");
+    }
+    // The loop changes it, and a new name inside is read by nothing: that is the other warning.
+    assert_eq!(
+        shadowed_at(
+            "let n = 0\nwhile n < 3 {\n  if given > 1 {\n    let n = 1\n  }\n  set n += 1\n}"
+        ),
+        [("6:5".to_owned(), true, false)]
+    );
+    // A `set` of the new name is none of the one outside.
+    assert_eq!(
+        shadowed_at("let n = 0\nwhile n < 3 {\n  let n = 1\n  set n += 1\n  notify text(n)\n}"),
+        at("5:3", true)
+    );
+}
+
 #[test]
 fn an_example_is_read_for_its_names() {
     fine(

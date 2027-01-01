@@ -32,7 +32,8 @@ impl<'a> Finder<'a> {
             StepKind::Call(call) => self.call_step(call),
             StepKind::Let { name, value } => {
                 self.value(value);
-                self.declare(name, Local::Let);
+                let slot = self.declare(name, Local::Let);
+                self.shadow_begins(name, slot, Some(step.span.start));
             }
             StepKind::Set {
                 name,
@@ -101,8 +102,11 @@ impl<'a> Finder<'a> {
                     let hint = "`for NAME in LIST { }` goes through a list, `wait until VALUE up to DURATION` waits for something, and `every DURATION` on a rule does its steps again";
                     self.report(Found::error(Code::NotHere, word, message).hint(hint));
                 }
+                self.shadows.condition(self.slots);
                 self.value(test);
+                self.shadows.turns();
                 self.block(block);
+                self.shadows_of_loop();
                 let waits = has(block, &|kind| {
                     matches!(kind, StepKind::Wait(_) | StepKind::WaitUntil { .. })
                 });
@@ -179,6 +183,9 @@ impl<'a> Finder<'a> {
     /// or a kept value of the file.
     fn set(&mut self, name: &'a Word) {
         let word = &*name.text;
+        if let Some(slot) = self.slot_of(word) {
+            self.shadows.set(word, slot);
+        }
         let refuse = |what: &str| {
             let message = format!(
                 "`{word}` is {what}, and `set` changes a name that a `let` or an `as` of these steps gave, or a kept value"
@@ -348,7 +355,8 @@ impl<'a> Finder<'a> {
         }
         self.otherwise(call.otherwise.as_ref());
         if let Some(result) = &call.result {
-            self.declare(result, Local::As);
+            let slot = self.declare(result, Local::As);
+            self.shadow_begins(result, slot, None);
         }
     }
 

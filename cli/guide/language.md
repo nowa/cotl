@@ -357,7 +357,7 @@ example max([]) ?? 0 gives 0
 
 ```text
 ACTION [VALUE] [NAME=VALUE ...] [retry N [wait 2s]] [each NAME in LIST ...] [as NAME] [else { STEPS } | else pass]
-let NAME = VALUE                    # a name for a value, to the end of its block
+let NAME = VALUE                    # a new name for a value, to the end of its block
 set NAME = VALUE                    # a new value for a name that let, as or keep gave
 set NAME += VALUE                   # set NAME = NAME + VALUE: a number added, a text or a list with more at its end
 set NAME[KEY] = VALUE               # a new value at one place of a list or a record; also set NAME.FIELD = VALUE
@@ -381,6 +381,9 @@ fail "why"                          # ends the run as failed
   `retry`, `each` or `as`. An `else` may also begin a line.
 - The parts of a call stand in one order: arguments, `retry`, `each`, `as`, `else`.
 - `as NAME` names what the action gave, to the end of its block.
+- `let` and `as` always give a new name. In a block inside, `let total = total + n` leaves the
+  `total` outside as it was: `set total += n` changes it. For what an action gives, write
+  `page n as next`, and then `set got = next`. `cotl check` warns of it with the code `shadowed`.
 - `return none` ends the action that it stands in, and what used it goes on. `stop` ends the
   whole run, and so what used the action too.
 - At the start of a step, `set`, `wait`, `while`, `return`, `stop`, `break`, `continue`, `fail`
