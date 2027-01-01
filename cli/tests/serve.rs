@@ -1277,7 +1277,9 @@ fn the_tool_reads_and_describes_at_the_place_of_the_host() {
     assert_eq!(tried.status.code(), Some(0), "{}", err(&tried));
     assert_eq!(
         out(&tried),
-        format!("on journal: set off\n{loops}:6: out.print \"3\"\ngives none\n")
+        format!(
+            "on journal: set off\n{loops}:6: out.print \"3\"\ngives none\nused 21 units, 1 call\n"
+        )
     );
     // At the place `serve` the same file has an error, and the place of scripts
     // takes no source.

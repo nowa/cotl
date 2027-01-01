@@ -163,7 +163,13 @@ fn a_host_that_was_recorded_is_played_as_it_was() {
     assert_eq!(status, Some(0), "{play}");
     assert_eq!(printed(&play), said, "{play}");
     assert!(
-        play.ends_with(": the recording ends with its host\n"),
+        play.contains(": the recording ends with its host\n"),
+        "{play}"
+    );
+    // How far a run came before the next event ended it is another each time.
+    let last = play.lines().last().unwrap_or_default();
+    assert!(
+        last.contains(": a run used at most ") && last.ends_with(" calls"),
         "{play}"
     );
     assert!(!play.contains("(not in the recording)"), "{play}");
@@ -404,7 +410,7 @@ fn a_recording_that_was_changed_is_found_out() {
             let (status, play) = plays(format!("{}\n{}", cut.join("\n"), &last[..end]));
             assert_eq!(status, Some(0), "{lines} {end}: {play}");
             let word = "the recording ends here without a word: its host was killed or goes on, or the system took no more of it\n";
-            assert!(play.ends_with(word), "{lines} {end}: {play}");
+            assert!(play.contains(word), "{lines} {end}: {play}");
         }
     }
 }

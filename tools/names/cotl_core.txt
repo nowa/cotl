@@ -463,6 +463,7 @@ cotl_core::Piece: is Clone, Debug
 cotl_core::Piece: pieces: Vec<u32>
 cotl_core::Piece: struct, may grow
 cotl_core::Piece: uses: Vec<Effect>
+cotl_core::Place: fn calls(&self) -> Option<u64>
 cotl_core::Place: fn from_json(text: &str) -> Result<Self, DataError>
 cotl_core::Place: fn keeping(mut self) -> Self
 cotl_core::Place: fn keeps(&self) -> bool
@@ -471,6 +472,7 @@ cotl_core::Place: fn limits(&self) -> Limits
 cotl_core::Place: fn mounts(&self, name: &str) -> bool
 cotl_core::Place: fn name(&self) -> &str
 cotl_core::Place: fn packs(&self) -> &[String]
+cotl_core::Place: fn units(&self) -> Option<u64>
 cotl_core::Place: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::Place: struct
 cotl_core::Position: column: u32
@@ -530,6 +532,7 @@ cotl_core::Run: fn has_stopped(&self) -> bool
 cotl_core::Run: fn is_stopped(&self) -> bool
 cotl_core::Run: fn rule(&self) -> Option<usize>
 cotl_core::Run: fn side_by_side(&self) -> bool
+cotl_core::Run: fn spent(&self) -> Spent
 cotl_core::Run: fn stop_at(&mut self, word: impl Into<StopWord>)
 cotl_core::Run: fn units(&self) -> u64
 cotl_core::Run: fn waits(&self) -> Option<Waiting>
@@ -613,6 +616,10 @@ cotl_core::SourcePlace: file: Arc<str>
 cotl_core::SourcePlace: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::SourcePlace: line: u32
 cotl_core::SourcePlace: struct, may grow
+cotl_core::Spent: calls: u64
+cotl_core::Spent: is Clone, Copy, Debug, Default, Eq, PartialEq, Send, Sync
+cotl_core::Spent: struct, may grow
+cotl_core::Spent: units: u64
 cotl_core::Step: Element
 cotl_core::Step: Field(String)
 cotl_core::Step: enum, may grow
@@ -667,6 +674,7 @@ cotl_core::Tried: held: Option<Duration>
 cotl_core::Tried: is Debug
 cotl_core::Tried: kept: Vec<(String, Value)>
 cotl_core::Tried: set_off: Option<Fallible<bool>>
+cotl_core::Tried: spent: Spent
 cotl_core::Tried: struct, may grow
 cotl_core::Truth: No = 0
 cotl_core::Truth: Yes = 1

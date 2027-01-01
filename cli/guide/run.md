@@ -103,7 +103,8 @@ cotl run --dry-run --assume proc.read='"v1.2"' --assume file.exists=true FILE ..
 cotl run --record last.rec FILE ... # writes down what the run asks and what it is answered
 cotl run --replay last.rec FILE     # does that run again from the recording, and nothing outside
 cotl try FILE:main                  # works out the action of that name, and does nothing
-cotl try FILE:LINE                  # the same for the action on a line
+cotl try FILE:LINE                  # the same for the action on a line; the last line has the units and
+                                    # the calls that the run counted
 cotl effects FILE                   # lists what the file may start, write, remove and read, with
                                     # `…` for each part of an argument that is computed, and below
                                     # each use what an argument is computed `from`, and what decides

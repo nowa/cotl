@@ -15,8 +15,8 @@ use cotl_core::tools::Work;
 use cotl_core::tools::function_named;
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, Nearest,
-    Needs, Pack, Place, Record, Reply, Run, UseError, Used, Value, Waiting, action_heads, load,
-    load_with,
+    Needs, Pack, Place, Record, Reply, Run, Spent, UseError, Used, Value, Waiting, action_heads,
+    load, load_with,
 };
 
 /// A pack as a host with a desk would have it, for these tests and for the files
@@ -329,6 +329,7 @@ struct Ran {
     how: String,
     units: u64,
     calls: u64,
+    spent: Spent,
 }
 
 /// Runs an action, with a host that is asked for each element of a stream. One that has them
@@ -361,6 +362,7 @@ fn ran_by(source: &str, limits: &str, action: &str, args: &[(&str, Value)], at_h
         how,
         units: run.units(),
         calls: run.calls(),
+        spent: run.spent(),
     }
 }
 
@@ -472,6 +474,7 @@ fn overlapped(source: &str, limits: &str, action: &str, args: Given, first: Firs
         how,
         units: run.units(),
         calls: run.calls(),
+        spent: run.spent(),
     };
     (ran, most)
 }
@@ -1414,6 +1417,8 @@ action patient() {
         "failed limit: the work passed the limit of 1000 units",
     );
     assert!((1100..1110).contains(&twice.units), "{}", twice.units);
+    // What they did is beside what the run counted toward its limit, which it came to.
+    assert_eq!((spin.spent.units, twice.spent.units), (1000, 1000));
     // No `else` takes a limit.
     let taken = ran_at(source, limits, "taken", &[]);
     assert_ran(
@@ -1432,6 +1437,11 @@ action patient() {
     let patient = ran_at(source, ", \"units\": 200", "patient", &[]);
     assert_eq!(patient.how, r#"done "in time""#);
     assert!(patient.units > 500, "{}", patient.units);
+    assert!(
+        (50..150).contains(&patient.spent.units),
+        "{}",
+        patient.spent.units
+    );
 }
 
 #[test]
@@ -1460,7 +1470,7 @@ action sly() {
         many.asked[20..],
         [r#"say text="tidy 3""#, r#"say text="tidy 2""#]
     );
-    assert_eq!(many.calls, 22);
+    assert_eq!((many.calls, many.spent.calls), (22, 20));
     let sly = ran_at(source, limits, "sly", &[]);
     assert_eq!(
         sly.how,

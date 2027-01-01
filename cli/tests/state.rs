@@ -686,7 +686,8 @@ fn a_try_says_what_a_run_would_keep() {
             "keeps count = 42",
             "keeps seen = [\"z\"]",
             "keeps since = {first: \"z\", waited: 1500ms}",
-            "gives none"
+            "gives none",
+            "used 30 of 10,000,000 units, 1 of 10,000 calls"
         ]
     );
     let tried = cotl()

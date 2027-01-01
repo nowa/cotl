@@ -1773,7 +1773,8 @@ fn an_action_is_tried_with_what_is_assumed() {
                 "{file}:4: proc.read [\"git\", \"describe\"]\n\
                  {file}:6: {touch}\n\
                  {file}:3: out.print \"tidied\"\n\
-                 gives {{version: \"v1.2\", to: \"web1\"}}\n"
+                 gives {{version: \"v1.2\", to: \"web1\"}}\n\
+                 used 20 units, 3 calls\n"
             )
         );
     }
@@ -1799,14 +1800,14 @@ fn an_action_is_tried_with_what_is_assumed() {
     );
     assert_eq!(
         lines[4],
-        "{\"kind\": \"summary\", \"action\": \"main\", \"calls\": 3}"
+        "{\"kind\": \"summary\", \"action\": \"main\", \"calls\": 3, \"units\": 20}"
     );
 
-    // A run that would fail: its failure is the last line, and the status is 1.
+    // A run that would fail: its failure is said after its calls, and the status is 1.
     let ended = tried(&[head.as_str(), "--assume", "server=\"web1\""]);
     assert_eq!(ended.status.code(), Some(1));
     assert!(
-        out(&ended).ends_with(&format!(
+        out(&ended).contains(&format!(
             "{file}:5: script.fail \"no version\" status=2\n\
              {file}:3: out.print \"tidied\"\n\
              {file}:5: failed: no version\n"
@@ -1816,7 +1817,10 @@ fn an_action_is_tried_with_what_is_assumed() {
     );
     let ended = tried(&[head.as_str()]);
     assert_eq!(ended.status.code(), Some(1));
-    assert_eq!(out(&ended), "bad_arguments: `main` needs `server`\n");
+    assert_eq!(
+        out(&ended),
+        "bad_arguments: `main` needs `server`\nused 0 units, 0 calls\n"
+    );
 
     // The name of the action in the place of its line gives the same.
     let named = tried(&[&format!("{file}:main")]);
@@ -1891,11 +1895,11 @@ fn a_fact_whose_type_names_its_values_is_the_first_of_them_where_it_is_not_given
     };
     assert_eq!(
         tried(&[]),
-        format!("{file}:4: out.print \"on linux\"\ngives \"x86_64\"\n")
+        format!("{file}:4: out.print \"on linux\"\ngives \"x86_64\"\nused 9 units, 1 call\n")
     );
     assert_eq!(
         tried(&["--assume", "script.os=\"macos\""]),
-        format!("{file}:4: out.print \"on macos\"\ngives \"x86_64\"\n")
+        format!("{file}:4: out.print \"on macos\"\ngives \"x86_64\"\nused 13 units, 1 call\n")
     );
 }
 
@@ -1989,13 +1993,16 @@ fn a_value_that_is_deep_or_holds_more_than_can_be_written_ends_the_tool() {
     let ended = tried(&[&nest, "--assume", "n=200000"]);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     let written = out(&ended);
-    assert_eq!(written.len(), "gives \n".len() + 2 * 200_001);
-    assert!(written.starts_with("gives [[[[") && written.ends_with("]]]]\n"));
+    let (written, used) = written.split_once('\n').expect("two lines");
+    assert!(used.starts_with("used ") && used.ends_with(" units, 0 calls\n"));
+    assert_eq!(written.len(), "gives ".len() + 2 * 200_001);
+    assert!(written.starts_with("gives [[[[") && written.ends_with("]]]]"));
     let ended = tried(&[&rec, "--assume", "n=200000"]);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
     let written = out(&ended);
-    assert_eq!(written.len(), "gives {a: 1}\n".len() + 5 * 200_000);
-    assert!(written.starts_with("gives {a: {a: ") && written.ends_with("}}}}\n"));
+    let (written, _) = written.split_once('\n').expect("two lines");
+    assert_eq!(written.len(), "gives {a: 1}".len() + 5 * 200_000);
+    assert!(written.starts_with("gives {a: {a: ") && written.ends_with("}}}}"));
     // As JSON it is longer than a text of a file may be, and is written.
     let ended = tried(&["--json", &rec, "--assume", "n=200000"]);
     assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));

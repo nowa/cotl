@@ -21,7 +21,7 @@ use crate::host::{Host, Mounted};
 use crate::names::{NEAR_WORK, listed};
 use crate::pack::{Kinds, Limits, Schema};
 use crate::reference::Facts;
-use crate::run::{Needs, Reply};
+use crate::run::{Needs, Reply, Spent};
 use crate::span::{Lines, Origin, Position, Span};
 use crate::time::Zone;
 use crate::value::{Duration, List, Num, Record, Text, Time, Value};
@@ -80,6 +80,8 @@ pub struct Tried {
     pub kept: Vec<(String, Value)>,
     /// What the run would give, or the failure that it would end with.
     pub ended: Fallible<Value>,
+    /// The most that the run would count toward the limits of its place.
+    pub spent: Spent,
 }
 
 /// The condition of a rule that was tried: what decided whether it is set off.
@@ -117,6 +119,7 @@ struct Outcome {
     /// The kept values of the file that the run set, each as it then is.
     kept: Vec<(String, Value)>,
     ended: Result<Value, Box<Failure>>,
+    spent: Spent,
 }
 
 /// Works a run of an action out: no action is used. Each call gives what is given
@@ -240,6 +243,7 @@ fn work_out_noting(
         every,
         kept,
         ended,
+        spent: run.spent(),
     }
 }
 
@@ -364,6 +368,7 @@ fn held_back() -> Outcome {
         every: None,
         kept: Vec::new(),
         ended: Ok(Value::None),
+        spent: Spent::default(),
     }
 }
 
@@ -414,6 +419,12 @@ pub(crate) fn try_action(
     let form = loaded.main();
     let stands = |span: Span| stands_on(form, span, line);
     if let Some(rule) = form.rules.iter().find(|rule| stands(rule.span)) {
+        // The name of the event counts as what a host hands the run.
+        let mut given = given.clone();
+        if let (None, Some(first)) = (given.get_str("event_name"), rule.triggers.first()) {
+            given.set("event_name".into(), Value::text(&*first.event));
+        }
+        let given = &given;
         let (set_off, condition) = condition_of(loaded, rule, given, source, host, zone);
         let outcome = match set_off {
             Ok(true) => work_out(loaded, rule.then, given, host, zone),
@@ -428,6 +439,7 @@ pub(crate) fn try_action(
             calls: outcome.used,
             kept: outcome.kept,
             ended: outcome.ended,
+            spent: outcome.spent,
         });
     }
     let at = form
@@ -462,6 +474,7 @@ fn tried(loaded: &Loaded, at: usize, given: &Record, host: &Host, zone: &dyn Zon
         calls: outcome.used,
         kept: outcome.kept,
         ended: outcome.ended,
+        spent: outcome.spent,
     }
 }
 

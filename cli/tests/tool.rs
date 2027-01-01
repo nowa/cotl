@@ -1423,3 +1423,70 @@ fn a_range_of_the_packs_of_run_is_held_when_a_script_is_read_and_when_it_runs() 
     assert!(fails("computed.cotl"));
     assert!(!fails("fits.cotl"));
 }
+
+/// Runs that wait, that reach a limit, and that do neither.
+const COUNTED: &str = r#"action plain() { out.print "a" }
+action waits() {
+  for i in range(100) { let x = i }
+  wait 1s
+  for i in range(10) { let x = i }
+}
+action spins() {
+  defer { out.print "late" }
+  while true { let x = 1 }
+}
+action calls() {
+  defer { out.print "late" }
+  for i in range(200) { out.print "x" }
+}
+action main() { let x = 1 }
+"#;
+
+/// The last line of a trial has what the run counted toward the limits of its place, each
+/// beside its limit where the place has one.
+#[test]
+fn a_trial_ends_with_what_the_run_counted() {
+    let file = Scratch::new("counted.cotl", COUNTED);
+    let small = r#"{"place": "small", "level": 3, "packs": ["out"], "units": 1000, "calls": 20}"#;
+    let small = Scratch::new("small.json", small);
+    let last = |action: &str, more: &[&str]| {
+        let target = format!("{}:{action}", file.path());
+        let tried = cotl(&[&["try"], more, &[&target]].concat());
+        assert_eq!(err(&tried), "");
+        let said = out(&tried);
+        said.lines().last().expect("a last line").to_owned()
+    };
+    // The place `run` has no limit of either: nothing is said of one.
+    assert_eq!(last("plain", &[]), "used 1 unit, 1 call");
+    assert_eq!(last("main", &[]), "used 1 unit, 0 calls");
+    // The more of the two parts of a run that a wait divides.
+    assert_eq!(last("waits", &[]), "used 303 units, 0 calls");
+    let at_small = ["--place", small.path()];
+    assert_eq!(
+        last("waits", &at_small),
+        "used 303 of 1,000 units, 0 of 20 calls"
+    );
+    // A limit that a run reaches is what it used. What its deferred steps do from then on
+    // is beside that, and only the count of the calls that are listed has it.
+    assert_eq!(
+        last("spins", &at_small),
+        "used 1,000 of 1,000 units, 0 of 20 calls"
+    );
+    assert_eq!(
+        last("calls", &at_small),
+        "used 245 of 1,000 units, 20 of 20 calls"
+    );
+    let json = ["--json", at_small[0], at_small[1]];
+    assert_eq!(
+        last("spins", &json),
+        r#"{"kind": "summary", "action": "spins", "calls": 1, "units": 1000}"#
+    );
+    assert_eq!(
+        last("calls", &json),
+        r#"{"kind": "summary", "action": "calls", "calls": 21, "units": 245}"#
+    );
+    assert_eq!(
+        last("waits", &["--json"]),
+        r#"{"kind": "summary", "action": "waits", "calls": 0, "units": 303}"#
+    );
+}

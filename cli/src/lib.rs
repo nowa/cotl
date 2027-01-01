@@ -35,7 +35,8 @@ use texts::{CODE, INPUT, OfHost, Role, Texts, known_as, named};
 use cotl_core::tools::{self, FUNCTIONS, Function, PublicKind, PublicName, nearest_line};
 use cotl_core::{
     Ahead, Code, Entry, FILE_LIMIT, Failure, Finding, Host, LANGUAGE, LayoutError, Limits, Listed,
-    ListedUse, Loaded, Nearest, Pack, Place, Record, SaidPlace, SourcePlace, UnreadField, Value,
+    ListedUse, Loaded, Nearest, Pack, Place, Record, SaidPlace, SourcePlace, Spent, UnreadField,
+    Value,
 };
 use cotl_run::{
     Disk, GivenText, Named, NotRead, Options, Parallel, RunMode, Serve, Told, shown, shown_fixed,
@@ -2196,11 +2197,13 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
     let own =
         host_said(&file, &source, &told, &OfHost::default()).map_err(|finding| vec![*finding]);
     let loaded = own.and_then(|own| {
-        let host = own.unwrap_or(of_told).worked_out();
+        let host = own.unwrap_or(of_told);
+        let limits = (host.place().units(), host.place().calls());
+        let host = host.worked_out();
         let loaded = cotl_core::load(&known, &source, &host, &mut Disk)?;
-        Ok((loaded, host))
+        Ok((loaded, host, limits))
     });
-    let (loaded, host) = match loaded {
+    let (loaded, host, limits) = match loaded {
         Ok(loaded) => loaded,
         Err(findings) => {
             for finding in findings.iter().filter(|finding| finding.is_error()) {
@@ -2293,7 +2296,7 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             // A rule that is not set off makes no call.
             if json {
                 out.line(&format!(
-                    "{{\"kind\": \"summary\", \"rule\": {}, \"calls\": 0}}",
+                    "{{\"kind\": \"summary\", \"rule\": {}, \"calls\": 0, \"units\": 0}}",
                     text(&tried.action)
                 ));
             }
@@ -2386,14 +2389,45 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             }
         }
         out.line(&format!(
-            "{{\"kind\": \"summary\", \"{what}\": {}, \"calls\": {}{waits}}}",
+            "{{\"kind\": \"summary\", \"{what}\": {}, \"calls\": {}, \"units\": {}{waits}}}",
             text(&tried.action),
-            tried.calls.len()
+            tried.calls.len(),
+            tried.spent.units
         ));
+    } else {
+        out.line(&format!("used {}", spent_of(tried.spent, limits)));
     }
     // The status of a rule says whether it would be set off, however its run ends.
     let status = if tried.set_off.is_some() { 0 } else { status };
     Ok(ExitCode::from(out.status(status)))
+}
+
+/// What a run counted, each number beside the limit that its place has for it: a place may
+/// have none, and then a trial has one of its own, which says nothing of the place.
+fn spent_of(spent: Spent, (units, calls): (Option<u64>, Option<u64>)) -> String {
+    let one = |count: u64, most: Option<u64>, name: &str| {
+        let count_said = grouped(count);
+        match most {
+            Some(most) => format!("{count_said} of {} {name}s", grouped(most)),
+            None if count == 1 => format!("{count_said} {name}"),
+            None => format!("{count_said} {name}s"),
+        }
+    };
+    let units = one(spent.units, units, "unit");
+    format!("{units}, {}", one(spent.calls, calls, "call"))
+}
+
+/// A number with a comma before each three of its digits.
+fn grouped(number: u64) -> String {
+    let digits = number.to_string();
+    let mut said = String::new();
+    for (at, digit) in digits.char_indices() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            said.push(',');
+        }
+        said.push(digit);
+    }
+    said
 }
 
 /// The lines of a rule's condition in a trial: the condition as its file writes it,

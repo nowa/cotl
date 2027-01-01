@@ -7,6 +7,22 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.2-alpha.1
+
+2027 年 1 月 1 日。
+
+### 工具新增
+
+- **`cotl try` 在最后写明运行用掉了多少限额，** 如 `used 160 of 10,000,000 units, 2 of 10,000 calls`。使用 `--events` 时，给出整个播放中单次运行最多的用量。使用 `--json` 时，步数写在 `summary` 行的 `units` 中（见[这次运行的用量](../reference/cli.md#这次运行的用量)）。
+
+### 宿主新增
+
+- **Rust 接口新增 `Run::spent`、`Rules::most_spent` 与 `Tried::spent`，** 给出同样的用量；`Place::units` 与 `Place::calls` 给出限额。
+
+### 修复
+
+- **`cotl try FILE:LINE` 推演规则时计入事件的名称。** 此前没有用 `--assume event_name=…` 指定名称时，比真实运行少计 1 步。
+
 ## 0.2.1
 
 2027 年 1 月 1 日。

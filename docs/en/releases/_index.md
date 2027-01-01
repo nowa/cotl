@@ -7,6 +7,22 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.2-alpha.1
+
+1 January 2027.
+
+### New in the tool
+
+- **`cotl try` ends with what the run counted toward the limits of its place,** as `used 160 of 10,000,000 units, 2 of 10,000 calls`. With `--events` it is the most that one run of the play came to. With `--json` the line `summary` has the units in `units` ([What a run counted](../reference/cli.md#what-a-run-counted)).
+
+### New in the hosts
+
+- **In Rust, `Run::spent`, `Rules::most_spent` and `Tried::spent`** say the same, and `Place::units` and `Place::calls` the limits.
+
+### Mended
+
+- **`cotl try FILE:LINE` of a rule counts the name of the event.** It counted one unit less than a real run does, where no `--assume event_name=…` gave the name.
+
 ## 0.2.1
 
 1 January 2027.

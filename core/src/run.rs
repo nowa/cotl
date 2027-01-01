@@ -175,6 +175,9 @@ pub(crate) struct Counts {
     pub(crate) calls: u64,
     /// The calls that the run may still make.
     pub(crate) calls_left: u64,
+    /// The most that it had counted toward its two limits whenever one of them was begun
+    /// anew.
+    most_spent: Spent,
     /// Whether the run has reached one of its two limits: its deferred steps then have
     /// a tenth of each beside them, and no more.
     pub(crate) over: bool,
@@ -214,6 +217,7 @@ impl Counts {
             units: 0,
             calls: 0,
             calls_left: calls.unwrap_or(u64::MAX),
+            most_spent: Spent::default(),
             over: false,
             refused: false,
             next_id: 0,
@@ -262,6 +266,7 @@ impl Counts {
     pub(crate) fn rested(&mut self, work: &mut Work) {
         // What is left of the tenth of the deferred steps stays what it is.
         if !self.over {
+            self.most_spent = self.spent(work);
             self.units += work.units();
             let fresh = Work::new(self.most_units, self.limits).watching(self.stop.clone());
             *work = self.ending(fresh).in_place_of(work);
@@ -273,7 +278,24 @@ impl Counts {
     pub(crate) fn anew(&mut self) {
         // What is left of the tenth of the deferred steps stays what it is.
         if !self.over {
-            self.calls_left = self.most_calls.unwrap_or(u64::MAX);
+            let calls = self.most_calls.unwrap_or(u64::MAX);
+            self.most_spent.calls = self.most_spent.calls.max(calls - self.calls_left);
+            self.calls_left = calls;
+        }
+    }
+
+    /// The most that the run has counted toward its two limits. The deferred steps of a
+    /// run that has reached one have a tenth beside them, which is none of it.
+    fn spent(&self, work: &Work) -> Spent {
+        let most = self.most_spent;
+        if self.over {
+            return most;
+        }
+        let units = work.units().min(self.most_units.unwrap_or(u64::MAX));
+        let calls = self.most_calls.unwrap_or(u64::MAX) - self.calls_left;
+        Spent {
+            units: most.units.max(units),
+            calls: most.calls.max(calls),
         }
     }
 
@@ -306,6 +328,7 @@ impl Counts {
             self.dropped = true;
             return false;
         }
+        self.most_spent = self.spent(work);
         self.over = true;
         self.units += work.units();
         // A tenth, and a whole one where the tenth is a part of one: a place that
@@ -316,6 +339,19 @@ impl Counts {
         self.calls_left = self.most_calls.map_or(u64::MAX, |calls| calls.div_ceil(10));
         true
     }
+}
+
+/// The most that a run has counted toward the two limits of work of its place. Its units
+/// are counted anew after each wait in which time passes, and its calls each time that the
+/// `every` of a rule has its steps done again: this is the most that either came to. What
+/// the deferred steps do once the run has reached a limit is none of it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Spent {
+    /// The units, which the `units` of the place limits.
+    pub units: u64,
+    /// The uses of actions of packs, which the `calls` of the place limits.
+    pub calls: u64,
 }
 
 /// What a run has counted toward the limits of its place, and whether it has reached
@@ -1000,5 +1036,10 @@ impl Run {
     /// The uses of actions of packs that the run has made.
     pub fn calls(&self) -> u64 {
         self.going.counts.calls
+    }
+
+    /// The most that the run has counted toward the two limits of work of its place.
+    pub fn spent(&self) -> Spent {
+        self.going.counts.spent(&self.going.work)
     }
 }

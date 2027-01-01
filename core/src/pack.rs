@@ -966,6 +966,18 @@ impl Schema {
 }
 
 impl Place {
+    /// The units that a run may count, where the place limits them.
+    #[must_use]
+    pub fn units(&self) -> Option<u64> {
+        self.units
+    }
+
+    /// The uses of actions of packs that a run may make, where the place limits them.
+    #[must_use]
+    pub fn calls(&self) -> Option<u64> {
+        self.calls
+    }
+
     /// Reads a place from its JSON.
     pub fn from_json(text: &str) -> Result<Self, DataError> {
         let json = Json::read(text).map_err(|error| DataError {
