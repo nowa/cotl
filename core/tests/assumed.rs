@@ -573,3 +573,69 @@ fn a_command_gives_a_failure_by_the_same_words() {
         "`shop.bye` cannot fail: the place `counter` has no action and no fact of that name"
     );
 }
+
+/// A time that an example reads and does not give is the first one there is, and every other one is
+/// later. That is a warning of the check, and no host refuses a file for it.
+#[test]
+fn a_time_that_is_read_and_not_given_is_told() {
+    let clock = r#"{"pack": "clock", "facts": [
+      {"name": "clock.now", "type": {"type": "string", "format": "date-time"}},
+      {"name": "clock.last", "type": {"type": ["string", "null"], "format": "date-time"}},
+      {"name": "clock.zone", "type": {"type": "string"}},
+      {"name": "clock.of", "type": {"type": "string", "format": "date-time"}, "params": {"type": "object",
+        "required": ["what"], "properties": {"what": {"type": "string"}}}}],
+      "actions": [{"name": "clock.ring", "params": {"type": "object", "properties": {}}}],
+      "events": [{"name": "tick", "fields": {"type": "object", "properties": {}}}]}"#;
+    let place = r#"{"place": "tower", "level": 3, "packs": ["clock"]}"#;
+    let host = Host::new(
+        Place::from_json(place).expect("the place"),
+        vec![Pack::from_json(clock).expect("the pack")],
+    )
+    .expect("the host");
+    let at = "time.parse(\"2026-05-01T08:00:00Z\")";
+    let source = format!(
+        "fn soon(at) = at > clock.now
+example soon({at}) gives true
+example soon({at}) given {{\"clock.zone\": \"UTC\"}} gives true
+example soon({at}) given {{\"clock.now\": {at}}} gives false
+example soon({at}) given {{clock: {{now: {at}}}}} gives false
+example soon({at}) given {{\"clock.now\": fails \"x\"}} fails \"x\"
+example [clock.last, clock.zone] gives [none, \"\"]
+example [clock.of(\"a\"), clock.of(\"b\"), clock.now] == [] gives false
+on tick when soon({at}) {{ clock.ring }}
+example {{}} gives [\"clock.ring\"]
+example {{\"clock.now\": {at}}} gives []
+action late() {{ if clock.now > {at} {{ clock.ring }} }}
+example {{}} gives []
+"
+    );
+    let told = cotl_core::check_file("tower.cotl", &source, &host, &mut NoFiles);
+    let told: Vec<String> = told
+        .iter()
+        .map(|found| {
+            let fact = found.message.split('`').nth(1).unwrap_or_default();
+            assert!(!found.is_error() && found.code.as_str() == "fact_not_given");
+            format!(
+                "{} {fact}: {}",
+                found.start.line,
+                found.hint.as_deref().unwrap_or("")
+            )
+        })
+        .collect();
+    let field = |fact: &str| format!("\"{fact}\": {at}");
+    let alone = |fact: &str| format!("`example VALUE given {{{}}} gives VALUE`", field(fact));
+    let beside = |fact: &str| format!("`{}` in the record of what it is given", field(fact));
+    assert_eq!(
+        told,
+        [
+            format!("2 clock.now: {}", alone("clock.now")),
+            format!("3 clock.now: {}", beside("clock.now")),
+            format!("8 clock.of: {}", alone("clock.of")),
+            format!("8 clock.now: {}", alone("clock.now")),
+            format!("10 clock.now: {}", beside("clock.now")),
+            format!("13 clock.now: {}", beside("clock.now")),
+        ]
+    );
+    let loaded = load("tower.cotl", &source, &host, &mut NoFiles).expect("a file");
+    assert!(loaded.examples(&source, &host, &Ahead(0)).is_empty());
+}

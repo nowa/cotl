@@ -155,7 +155,9 @@ action wasm(target = "wasm32-unknown-unknown") {
   let home = env("HOME") ?? "/root"
   # The linker leaves five bytes for the number of each function and place, whatever the number takes,
   # unless it is told to close them up.
-  let flags = f"--remap-path-prefix={home}=~ -C link-arg=--compress-relocations"
+  # What is fetched is packed, and a function that stands in the file once packs better than the
+  # copies of it do. So none is copied to where it is called unless that makes the code shorter.
+  let flags = f"--remap-path-prefix={home}=~ -C link-arg=--compress-relocations -C llvm-args=-inline-threshold=0"
   proc.run ["rustup", "run", rust, "cargo", "build", "--locked", "--profile", "wasm", "-p", "cotl-wasm", "--target", target]
     folder=script.dir env={RUSTC: rustc, RUSTFLAGS: flags}
   let out_dir = path.join([script.dir, "site", "static", "wasm"])

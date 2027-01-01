@@ -105,6 +105,9 @@ pub enum Code {
     /// The record of an example gives a kept value or a parameter what an action that
     /// begins with its name gives.
     HidesAction,
+    /// An example reads a fact that is a time and that it does not give: the time is the first
+    /// one there is.
+    FactNotGiven,
     /// A field of `event` that no event of the rule has.
     EventField,
     /// An action that the host could not begin by its head.
@@ -147,6 +150,7 @@ impl Code {
             Self::StepWord => "step_word",
             Self::HidesFunction => "hides_function",
             Self::HidesAction => "hides_action",
+            Self::FactNotGiven => "fact_not_given",
             Self::EventField => "event_field",
             Self::UnfitHead => "unfit_head",
             Self::ShellPlaceholder => "shell_placeholder",
