@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.5-alpha.4
+
+2 January 2027.
+
+### New in the hosts
+
+- **In Rust, a run that waits is put away as a text** ([Inside a Rust program](../design/embedding.md#inside-a-rust-program)): `Run::save` gives it, and `Loaded::resume_saved` makes the run again. The text says by itself whether the files are still the same, and a later version reads it. With `Run::written` a host had to see to both.
+- `Waiting::Time` has the whole `time` of the wait, and `ResumeError::code` tells a text that is no run from a run that the files no longer go on with.
+
+### Changed
+
+- **In C,** `cotl_run_save` writes the same text. `cotl_run_resume` still reads those of 0.2.4. To load a file computes no SHA-256 of it any more.
+
 ## 0.2.5-alpha.3
 
 2 January 2027.

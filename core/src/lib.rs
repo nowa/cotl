@@ -46,6 +46,8 @@ mod reference;
 mod rules;
 mod run;
 mod said;
+mod same;
+mod saved;
 mod schemas;
 mod sha256;
 mod shape;
@@ -87,7 +89,7 @@ pub use pack::{DataError, Event, Kinds, Limits, NotHeld, Pack, Place, Schema, Un
 pub use reference::steps::Waiting;
 pub use reference::{Act, Facts};
 pub use rules::{Mode, RuleHead, Watched, answer_of};
-pub use run::{Counted, Needs, Reply, Run, Spent};
+pub use run::{Counted, Needs, Reply, Run, SaveError, Spent};
 pub use said::{Part, Said, SaidPlace, said};
 pub use shape::Shape;
 pub use sources::{ArgumentSources, Listed, ListedUse, Source, SourceKind, SourcePlace};
@@ -397,6 +399,7 @@ fn loaded(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResumeError {
     message: String,
+    code: FailureCode,
 }
 
 impl ResumeError {
@@ -404,6 +407,14 @@ impl ResumeError {
     #[must_use]
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    /// [`FailureCode::BadInput`] where the text is none that [`Run::save`] gives, and
+    /// [`FailureCode::Refused`] where the run is one that these files do not go on with, as
+    /// where one of them is another by now.
+    #[must_use]
+    pub fn code(&self) -> FailureCode {
+        self.code.clone()
     }
 }
 
@@ -1144,8 +1155,44 @@ impl Loaded {
     ///
     /// Where the run is not made again, for one of these reasons.
     pub fn resume(&self, written: &Record) -> Result<Run, ResumeError> {
-        self.resumed(written)
-            .map_err(|message| ResumeError { message })
+        self.resumed(written).map_err(|message| ResumeError {
+            message,
+            code: FailureCode::Refused,
+        })
+    }
+
+    /// The run that a host put away with [`Run::save`], made again. It waits as it waited:
+    /// [`Run::waits`] says for what, with the number that the answer goes with, and nothing
+    /// is asked a second time. A wait is counted from when the run began it, so the host
+    /// answers at the moment that it kept with the text. Of a call it finds out what became,
+    /// and where nobody can tell, it answers with a failure that has the code `lost` and is
+    /// final.
+    ///
+    /// The file and those that it uses have to be the same, with the names under which they
+    /// were loaded.
+    ///
+    /// # Errors
+    ///
+    /// Where the files are others by now, where the place no longer takes the run, or where
+    /// the text is no run that was put away.
+    pub fn resume_saved(&self, saved: &str) -> Result<Run, ResumeError> {
+        let (written, time) =
+            saved::read(saved, same::Hash::of_all(self.files())).map_err(|why| match why {
+                saved::NoRun::NotOne => ResumeError {
+                    message: "this is no run that was put away".to_owned(),
+                    code: FailureCode::BadInput,
+                },
+                saved::NoRun::OfOthers => ResumeError {
+                    message: "the file, or one that it uses, is another one than when the run was put away"
+                        .to_owned(),
+                    code: FailureCode::Refused,
+                },
+            })?;
+        let mut run = self.resume(&written)?;
+        if let Some(time) = time {
+            run.is_to_wait(time);
+        }
+        Ok(run)
     }
 
     /// The run of [`Self::resume`], or what is wrong in a few words.

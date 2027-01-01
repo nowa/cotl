@@ -35,8 +35,24 @@ pub(crate) struct Held {
     /// The texts of the file and of those that it uses, by their names.
     texts: BTreeMap<String, String>,
     name: String,
-    /// The hash of all of them, which says later whether they are the same.
-    pub(crate) hash: String,
+}
+
+impl Held {
+    /// The hash by which the library of 0.2.4 said whether the files are the same: that of
+    /// their names and their texts, each with its length before it.
+    pub(crate) fn first_hash(&self) -> String {
+        let mut all = Vec::new();
+        let mut add = |text: &str| {
+            all.extend_from_slice(&(text.len() as u64).to_le_bytes());
+            all.extend_from_slice(text.as_bytes());
+        };
+        add(&self.name);
+        for (name, text) in &self.texts {
+            add(name);
+            add(text);
+        }
+        sha256(&all)
+    }
 }
 
 /// `cotl_file`.
@@ -173,22 +189,6 @@ pub(crate) fn from_line(json: &str) -> Value {
     Value::from_json(json, all).expect("what the language wrote is JSON")
 }
 
-/// A hash of the texts and of their names. The length of each stands before it, so no two
-/// groups of files give the same to hash.
-fn hash_of(name: &str, texts: &BTreeMap<String, String>) -> String {
-    let mut all = Vec::new();
-    let mut add = |text: &str| {
-        all.extend_from_slice(&(text.len() as u64).to_le_bytes());
-        all.extend_from_slice(text.as_bytes());
-    };
-    add(name);
-    for (name, text) in texts {
-        add(name);
-        add(text);
-    }
-    sha256(&all)
-}
-
 /// # Safety
 ///
 /// As `cotl.h` says.
@@ -224,7 +224,6 @@ pub unsafe extern "C" fn cotl_file_load(
             let held = Held {
                 sites: Sites::default(),
                 keeps: keeps.map(|(of, name)| (of.into(), name.into())).collect(),
-                hash: hash_of(name, &texts),
                 name: name.to_owned(),
                 loaded,
                 host,

@@ -5,8 +5,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use cotl_core::tools::{self, write_sent};
-use cotl_core::{Duration, Failure, FailureCode, Needs, Record, Reply, Run, Sent, Value, Waiting};
+use cotl_core::tools;
+use cotl_core::{Failure, FailureCode, Needs, Record, Reply, Run, Sent, Value, Waiting};
 
 use crate::entry::{
     Gives, Misuse, Owned, at, entry, fails, hand, is, lent, looked_up, nested, nothing_lent, place,
@@ -212,20 +212,6 @@ impl Running {
         };
         self.asked.swap_remove(place);
         Ok(Some((id, given)))
-    }
-
-    /// Why the run cannot be put away now.
-    fn stays(&self) -> &'static str {
-        match self.need.is {
-            _ if self.has_ended => "the run has ended",
-            _ if !self.has_begun => "the run has not begun",
-            is::NEEDS_NEXT | is::NEEDS_CLOSE => "the run reads a stream",
-            _ if self.run.side_by_side() => "the run has several calls that go on side by side",
-            is::NEEDS_CALL => {
-                "the call that the run waits for is one of a deferred step, or the run reads a stream"
-            }
-            _ => "the run reads a stream, or is being ended",
-        }
     }
 }
 
@@ -470,10 +456,6 @@ pub unsafe extern "C" fn cotl_run_calls(run: *const cotl_run) -> u64 {
     unsafe { needed(run, 0, |running| running.run.calls()) }
 }
 
-/// What a run that was put away begins with. A later version that writes another form has
-/// another number here, and reads this one still.
-const MARK: &str = "cotl run 1 ";
-
 /// # Safety
 ///
 /// As `cotl.h` says.
@@ -482,38 +464,24 @@ pub unsafe extern "C" fn cotl_run_save(run: *const cotl_run, out: *mut cotl_valu
     // SAFETY: C gives a run and a place.
     unsafe {
         entry(out, || {
-            let saved = at(run, "the run")?.0.look(|running| {
-                let Some(written) = running.run.written() else {
-                    return Err(running.stays());
-                };
-                let mut said = Record::default();
-                said.set("run".into(), Value::Record(written));
-                // What is left of a time is for the host to know. How long the whole was is
-                // said again after the run was made anew.
-                said.set("time".into(), Value::Duration(Duration(running.need.time)));
-                let mut bytes = Vec::new();
-                write_sent(&Value::Record(said), &mut bytes);
-                let mut saved = format!("{MARK}{} ", running.held.hash);
-                tools::write_base64(&bytes, &mut saved);
-                Ok(saved)
-            })?;
+            let saved = at(run, "the run")?.0.look(|running| running.run.save())?;
             Ok(match saved {
                 Ok(saved) => (is::DONE, Value::text(saved)),
-                Err(why) => {
-                    let message = format!("the run cannot be put away: {why}");
-                    fails(&Failure::new(FailureCode::Refused, message))
-                }
+                Err(why) => fails(&Failure::new(FailureCode::Refused, why.to_string())),
             })
         })
     }
 }
 
-/// The run from a text that [`cotl_run_save`] gave.
-fn resumed(held: &Rc<Held>, saved: &str) -> Result<Running, Box<Failure>> {
+/// What the library of 0.2.4 began a run with that it put away: the hash behind it is the
+/// SHA-256 of the names and the texts.
+const FIRST: &str = "cotl run 1 ";
+
+/// The run from a text of that library.
+fn resumed_first(held: &Held, rest: &str) -> Result<Run, Box<Failure>> {
     let no_run = || Failure::new(FailureCode::BadInput, "this is no run that was put away");
-    let rest = saved.strip_prefix(MARK).ok_or_else(no_run)?;
     let (hash, rest) = rest.split_once(' ').ok_or_else(no_run)?;
-    if hash != held.hash {
+    if hash != held.first_hash() {
         let message =
             "the file, or one that it uses, is another one than when the run was put away";
         return Err(Failure::new(FailureCode::Refused, message));
@@ -530,7 +498,21 @@ fn resumed(held: &Rc<Held>, saved: &str) -> Result<Running, Box<Failure>> {
         return Err(no_run());
     };
     let run = held.loaded.resume(written);
-    let run = run.map_err(|why| Failure::new(FailureCode::Refused, why.message()))?;
+    let mut run = run.map_err(|why| Failure::new(why.code(), why.message()))?;
+    tools::is_to_wait(&mut run, *time);
+    Ok(run)
+}
+
+/// The run from a text that [`cotl_run_save`] gave.
+fn resumed(held: &Rc<Held>, saved: &str) -> Result<Running, Box<Failure>> {
+    let no_run = || Failure::new(FailureCode::BadInput, "this is no run that was put away");
+    let run = match saved.strip_prefix(FIRST) {
+        Some(rest) => resumed_first(held, rest)?,
+        None => {
+            let run = held.loaded.resume_saved(saved);
+            run.map_err(|why| Failure::new(why.code(), why.message()))?
+        }
+    };
     let need = match run.waits() {
         Some(Waiting::Call {
             id, action, args, ..
@@ -539,8 +521,8 @@ fn resumed(held: &Rc<Held>, saved: &str) -> Result<Running, Box<Failure>> {
             ..Need::of(is::NEEDS_CALL, id)
         }
         .with(action.clone(), in_order(&held.host, &action, &args)),
-        Some(Waiting::Time { id, .. }) => Need {
-            time: time.0,
+        Some(Waiting::Time { id, time, .. }) => Need {
+            time: time.ok_or_else(no_run)?.0,
             ..Need::of(is::NEEDS_WAIT, id)
         },
         Some(Waiting::Until { id, limit, .. }) => Need {

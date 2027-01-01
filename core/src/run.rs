@@ -18,6 +18,8 @@ use crate::pack::Limits;
 use crate::reference::steps::{self, Waiting};
 use crate::reference::{Facts, Reference, Rows, steps::Machine};
 use crate::rules;
+use crate::same::Hash;
+use crate::saved;
 use crate::span::Origin;
 use crate::time::Zone;
 use crate::value::{self, Duration, Record, Value};
@@ -212,6 +214,8 @@ pub(crate) struct Counts {
     pub(crate) stopped_at: Vec<u64>,
     /// The units at which the host has the run end, as at that word.
     pub(crate) ends_at: Vec<u64>,
+    /// How long the last wait for a time was to be, where it is known.
+    pub(crate) waited: Option<Duration>,
 }
 
 impl Counts {
@@ -244,6 +248,7 @@ impl Counts {
             stopped: false,
             stopped_at: Vec::new(),
             ends_at: Vec::new(),
+            waited: None,
         }
     }
 
@@ -260,6 +265,12 @@ impl Counts {
     pub(crate) fn ask(&mut self) -> u32 {
         self.next_id += 1;
         self.next_id - 1
+    }
+
+    /// The number of a wait for a time.
+    pub(crate) fn ask_for(&mut self, time: Duration) -> u32 {
+        self.waited = Some(time);
+        self.ask()
     }
 
     /// Counts one use of an action of a pack.
@@ -615,6 +626,28 @@ impl Held {
     }
 }
 
+/// Why [`Run::save`] gave no text, in a few words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveError {
+    message: &'static str,
+}
+
+impl SaveError {
+    /// What keeps the run where it is, in a few words.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        self.message
+    }
+}
+
+impl std::fmt::Display for SaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the run cannot be put away: {}", self.message)
+    }
+}
+
+impl std::error::Error for SaveError {}
+
 /// A run of an action of a file. It holds the files that it is a run of, and
 /// borrows nothing: it outlives the [`crate::Loaded`] that started it.
 #[derive(Debug)]
@@ -688,6 +721,9 @@ impl Run {
     /// other call nothing would be known when the run goes on, so its host keeps
     /// nothing of the run there.
     ///
+    /// [`Run::save`] gives the same as a text, which also says later whether the files are
+    /// still the same.
+    ///
     /// `None` where nothing is written of the run: it has not begun, has ended or is
     /// being ended, it has reached a limit, or it waits for something else than a time
     /// and one answer: for a stream, for the uses of a call with `concurrent` or
@@ -735,6 +771,58 @@ impl Run {
         Some(written)
     }
 
+    /// The run as a text, to put it away while it waits and to have it again with
+    /// [`crate::Loaded::resume_saved`], in another process or with a later version of this
+    /// crate. The text has the steps, the values and the counts of the run, as
+    /// [`Run::written`] does, and what tells whether its files are the same then. A host
+    /// keeps with it the moment at which a wait is over, or the name of the call that the run
+    /// waits for, since neither is known here.
+    ///
+    /// # Errors
+    ///
+    /// Where the run cannot be put away, with the reason: what [`Run::written`] has nothing
+    /// for.
+    pub fn save(&self) -> Result<String, SaveError> {
+        let written = self.written().ok_or_else(|| SaveError {
+            message: self.stays(),
+        })?;
+        let mut said = Record::default();
+        said.set("run".into(), Value::Record(written));
+        if let Some(Waiting::Time {
+            time: Some(time), ..
+        }) = self.waits()
+        {
+            said.set("time".into(), Value::Duration(time));
+        }
+        Ok(saved::write(
+            Hash::of_all(self.held.forms()),
+            &Value::Record(said),
+        ))
+    }
+
+    /// Why nothing is written of the run.
+    fn stays(&self) -> &'static str {
+        let (going, counts) = (&self.going, &self.going.counts);
+        if going.ended {
+            "the run has ended"
+        } else if going.begins.is_some() {
+            "the run has not begun"
+        } else if counts.ended || counts.stopped {
+            "the run is being ended"
+        } else if counts.over {
+            "the run has reached a limit"
+        } else if counts.going > 0 || counts.apart > 0 {
+            "the run has several calls that go on side by side"
+        } else {
+            "the run reads a stream, or waits for a call of a deferred step"
+        }
+    }
+
+    /// How long the run is to wait in all, for one that was made again.
+    pub(crate) fn is_to_wait(&mut self, time: Duration) {
+        self.going.counts.waited = Some(time);
+    }
+
     /// The rule of the run, by its number among the rules of the file, where the run
     /// is that of a rule: a host that made the run again from what was written down
     /// reads here whose run it is.
@@ -750,7 +838,10 @@ impl Run {
         if self.going.ended {
             return None;
         }
-        self.going.machine.waiting(self.held.forms(), self.places())
+        let time = self.going.counts.waited;
+        self.going
+            .machine
+            .waiting(self.held.forms(), self.places(), time)
     }
 
     /// The program and the places of the run, where it is done with the rows of the engine.

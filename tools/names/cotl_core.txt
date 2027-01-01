@@ -381,6 +381,7 @@ cotl_core::Loaded: fn open_elements(&self, source: &str, named: &dyn Fn(&str) ->
 cotl_core::Loaded: fn open_elements_of_used(&self, number: usize, source: &str, named: &dyn Fn(&str) -> bool) -> Vec<OpenElement>
 cotl_core::Loaded: fn pieces(&self, host: &Host) -> Vec<Piece>
 cotl_core::Loaded: fn resume(&self, written: &Record) -> Result<Run, ResumeError>
+cotl_core::Loaded: fn resume_saved(&self, saved: &str) -> Result<Run, ResumeError>
 cotl_core::Loaded: fn rules(&self) -> Vec<RuleHead>
 cotl_core::Loaded: fn set_off(&self, rule: usize, by: Option<&str>, event: Record) -> Option<Run>
 cotl_core::Loaded: fn start(&self, action: &str, args: Record) -> Option<Run>
@@ -530,6 +531,7 @@ cotl_core::Reply: Go
 cotl_core::Reply: Stopped
 cotl_core::Reply: enum
 cotl_core::Reply: is Clone, Debug
+cotl_core::ResumeError: fn code(&self) -> FailureCode
 cotl_core::ResumeError: fn message(&self) -> &str
 cotl_core::ResumeError: impl fmt::Display for ResumeError
 cotl_core::ResumeError: impl std::error::Error for ResumeError
@@ -555,6 +557,7 @@ cotl_core::Run: fn go(&mut self, answer: Option<(u32, Reply)>, facts: &mut dyn F
 cotl_core::Run: fn has_stopped(&self) -> bool
 cotl_core::Run: fn is_stopped(&self) -> bool
 cotl_core::Run: fn rule(&self) -> Option<usize>
+cotl_core::Run: fn save(&self) -> Result<String, SaveError>
 cotl_core::Run: fn side_by_side(&self) -> bool
 cotl_core::Run: fn spent(&self) -> Spent
 cotl_core::Run: fn stop_at(&mut self, word: impl Into<StopWord>)
@@ -574,6 +577,11 @@ cotl_core::SaidPlace: Name(Part)
 cotl_core::SaidPlace: enum
 cotl_core::SaidPlace: fn part(&self) -> &Part
 cotl_core::SaidPlace: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::SaveError: fn message(&self) -> &str
+cotl_core::SaveError: impl std::error::Error for SaveError
+cotl_core::SaveError: impl std::fmt::Display for SaveError
+cotl_core::SaveError: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::SaveError: struct
 cotl_core::Schema: const fn is_closed(&self) -> bool
 cotl_core::Schema: const fn kinds(&self) -> Kinds
 cotl_core::Schema: fn empty(&self) -> Value
@@ -772,7 +780,7 @@ cotl_core::ValueError: impl fmt::Display for ValueError
 cotl_core::ValueError: impl std::error::Error for ValueError
 cotl_core::ValueError: is Clone, Debug
 cotl_core::Waiting: Call { id: u32, action: std::sync::Arc<str>, args: Record, at: Origin }
-cotl_core::Waiting: Time { id: u32, again: bool }
+cotl_core::Waiting: Time { id: u32, again: bool, time: Option<Duration> }
 cotl_core::Waiting: Until { id: u32, limit: Duration }
 cotl_core::Waiting: enum
 cotl_core::Waiting: is Clone, Debug

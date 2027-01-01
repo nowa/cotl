@@ -841,6 +841,8 @@ pub(crate) struct UseOf {
 pub(crate) struct Form {
     /// The name under which the file was loaded.
     pub(crate) name: std::sync::Arc<str>,
+    /// What tells whether the file is the same later on.
+    pub(crate) hash: crate::same::Hash,
     /// The files that the file uses, in the order of the text.
     pub(crate) uses: Vec<UseOf>,
     /// The offset at which each line of the text begins: a run says the line of a
