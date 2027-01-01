@@ -1,11 +1,13 @@
-# Builds the programs of a release from the tag of its version, for four systems, and keeps them in
-# a draft of the release. The draft is published by hand, once the archives were looked at.
+# Builds the programs of a release from the tag of its version, for four systems, and the library for
+# programs in C, for these and for Windows, and keeps them in a draft of the release. The draft is
+# published by hand, once the archives were looked at.
 #
 # Each program is built on a machine of its own system and processor, and tried there: it says its
 # version, checks a file and runs one, and asks for no more than every such machine has
 # (tools/dist.cotl). For Linux the machine is the oldest image of Ubuntu that GitHub has, so that
-# the program asks for no newer glibc than that. Only GitHub's own actions are used, each pinned to
-# a commit, and the toolchain is that of the other workflow.
+# the program asks for no newer glibc than that. The library is built beside the program, and taken
+# out of its archive again on each system, where a compiler builds programs with it. Only GitHub's
+# own actions are used, each pinned to a commit, and the toolchain is that of the other workflow.
 #
 # What a tag can have wrong is looked at first, before anything is built: that it is the one of the
 # version, that the page of the releases tells of it, and that the checks have passed on its commit,
@@ -24,6 +26,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - tools/dist.cotl
+      - c/tests/msvc.cmd
   workflow_dispatch:
 
 permissions:
@@ -109,9 +112,50 @@ jobs:
           path: target/${{ matrix.target }}/release/cotl
           if-no-files-found: error
 
+      - name: Build the library for programs in C
+        run: |
+          "target/$TARGET/release/cotl" run tools/dist.cotl library "$TARGET" --to target/library
+
+      - name: Keep the library with the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: c-${{ matrix.target }}
+          path: target/library/
+          if-no-files-found: error
+
+  # There is no `cotl` for Windows, so nothing runs tools/dist.cotl there.
+  windows:
+    name: Build the library for x86_64-pc-windows-msvc
+    needs: begin
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUST" --profile minimal
+
+      - name: Build the library for programs in C
+        shell: bash
+        run: |
+          rustup run "$RUST" cargo build --release --locked -p cotl-c --target x86_64-pc-windows-msvc
+          mkdir -p target/library
+          cd target/x86_64-pc-windows-msvc/release
+          cp cotl.dll cotl.dll.lib cotl.lib ../../library/
+
+      - name: Keep the library with the run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: c-x86_64-pc-windows-msvc
+          path: target/library/
+          if-no-files-found: error
+
   archives:
     name: Pack the archives
-    needs: program
+    needs: [program, windows]
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -122,17 +166,22 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUST" --profile minimal
 
-      - name: Take the programs that the run built
+      - name: Take the programs and the libraries that the run built
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: target/programs
+          path: target/built
 
       # What an upload keeps of a file is its bytes, and not its right to run.
       - name: Pack each with its licenses
         run: |
+          mkdir target/programs target/libraries
+          for folder in target/built/c-*; do
+            mv "$folder" "target/libraries/${folder#target/built/c-}"
+          done
+          mv target/built/* target/programs/
           cotl=$PWD/target/programs/x86_64-unknown-linux-gnu/cotl
           chmod +x "$cotl"
-          "$cotl" run tools/dist.cotl pack target/programs --to target/dist
+          "$cotl" run tools/dist.cotl pack target/programs --libraries target/libraries --to target/dist
           # The page of the releases names no version that changes nothing for its readers,
           # and such a one gets no tag.
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -147,10 +196,64 @@ jobs:
           path: target/dist/
           if-no-files-found: error
 
+  unpacked:
+    name: Build programs in C with the archive for ${{ matrix.target }}
+    needs: archives
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archives
+          path: archives
+
+      - name: Install pkg-config
+        if: runner.os == 'macOS'
+        run: command -v pkg-config || brew install pkgconf
+
+      - name: Compile programs as a person does, and run them
+        if: runner.os != 'Windows'
+        run: |
+          mkdir program
+          tar -xzf archives/cotl-[0-9]*-"$TARGET".tar.gz -C program --strip-components 1
+          program/cotl run tools/dist.cotl unpacked archives --target "$TARGET"
+
+      - name: Compile the program with that of Visual Studio, and run it
+        if: runner.os == 'Windows'
+        run: |
+          mkdir library
+          (cd library && 7z x ../archives/cotl-c-*-"$TARGET".zip > /dev/null)
+          mv library/* unpacked
+          cmd //c "c\\tests\\msvc.cmd unpacked archive"
+
   draft:
     name: Draft the release
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: archives
+    needs: [archives, unpacked]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:
@@ -176,7 +279,7 @@ jobs:
               exit 1
             fi
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-              archives/*.tar.gz archives/SHA256SUMS
+              archives/*.tar.gz archives/*.zip archives/SHA256SUMS
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft --prerelease="$early" \
               --title "cotl ${TAG#v}" --notes-file archives/notes.md
           elif ! grep -qx "release not found" why; then
@@ -186,5 +289,5 @@ jobs:
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --draft --verify-tag --prerelease="$early" --title "cotl ${TAG#v}" \
-              --notes-file archives/notes.md archives/*.tar.gz archives/SHA256SUMS
+              --notes-file archives/notes.md archives/*.tar.gz archives/*.zip archives/SHA256SUMS
           fi

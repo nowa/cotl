@@ -1,10 +1,13 @@
 #!/usr/bin/env -S cotl run
 # The archives of a release: one for each system and processor, with the program `cotl`, its two
-# licenses, and the licenses of the work of others that is in it.
+# licenses, and the licenses of the work of others that is in it. Beside each, and for Windows,
+# stands one with the library for programs in C.
 #
 #   cotl run tools/dist.cotl begins TAG --at OWNER/REPOSITORY
 #   cotl run tools/dist.cotl check PROGRAM --target TARGET
-#   cotl run tools/dist.cotl pack PROGRAMS --to FOLDER
+#   cotl run tools/dist.cotl library TARGET --to FOLDER
+#   cotl run tools/dist.cotl pack PROGRAMS --libraries FOLDER --to FOLDER
+#   cotl run tools/dist.cotl unpacked ARCHIVES --target TARGET
 #   cotl run tools/dist.cotl notes
 #   cotl run tools/dist.cotl links
 #
@@ -17,10 +20,18 @@
 # workspace, does not check a file or run one, or asks the machine for more than every machine of
 # that target has.
 #
+# `library` builds the library for programs in C on a machine of TARGET, under the names that a
+# system looks for, and puts it into FOLDER. It fails where the library asks the machine for more
+# than every machine of that target has. For Windows `cargo` builds it, and nothing here runs there.
+#
 # `pack` runs on Linux. PROGRAMS is a folder with a folder for each target that a release has,
-# named as the target and with the program in it. It writes `cotl-VERSION-TARGET.tar.gz` for each
-# and the file SHA256SUMS into FOLDER. An archive is the same for the same programs: its files are
-# in one order, belong to nobody and have the time of the commit.
+# named as the target and with the program in it, and `--libraries` names the one of the libraries.
+# It writes `cotl-VERSION-TARGET.tar.gz` for each, `cotl-c-VERSION-TARGET.tar.gz` for each library,
+# which is a `.zip` for Windows, and the file SHA256SUMS into FOLDER. An archive is the same for the
+# same programs: its files are in one order, belong to nobody and have the time of the commit.
+#
+# `unpacked` takes the library for this machine out of its archive, as a person does, and compiles
+# programs with it: by the words of `pkg-config`, and with the one that is linked in.
 #
 # `notes` prints what the page of the releases says of the version. `links` fails where the page has
 # a link that the notes could not have.
@@ -33,6 +44,16 @@ let TARGETS = [
   "x86_64-apple-darwin",
   "x86_64-unknown-linux-gnu"
 ]
+
+# The targets for which a release has the library for programs in C.
+let OF_C = sort(TARGETS + ["x86_64-pc-windows-msvc"])
+
+# What the library that is linked in asks of the system, as rustc tells it with
+# `--print native-static-libs`.
+let SYSTEM = {
+  linux: "-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc",
+  macos: "-liconv -lSystem -lc -lm"
+}
 
 # The newest version of glibc that a program for Linux may ask for: that of the oldest image of
 # Ubuntu that GitHub has. The page of the installation names it.
@@ -59,6 +80,54 @@ example version("[workspace.package]\nversion = \"0.1.0\"\n") gives "0.1.0"
 
 fn archive(version, target) = f"cotl-{version}-{target}"
 
+fn archive_of_c(version, target) = f"cotl-c-{version}-{target}"
+
+# The line of a version: what a program in C that was built with one version of it may be run with.
+fn line(version) = join(slice(split(version, "."), 0, 2), ".")
+
+example line("0.2.4") gives "0.2"
+example line("1.0.0-alpha.1") gives "1.0"
+
+fn system_of(target) = if "-apple-" in target then "macos" else if "-windows-" in target then "windows" else "linux"
+
+example system_of("aarch64-apple-darwin") gives "macos"
+example system_of("x86_64-pc-windows-msvc") gives "windows"
+example system_of("aarch64-unknown-linux-gnu") gives "linux"
+
+# The name of the library that is loaded, which has the line of its version: a program asks for that
+# one as it starts.
+fn loaded(version, system) = match system {
+  "linux" => f"libcotl.so.{line(version)}"
+  "macos" => f"libcotl.{line(version)}.dylib"
+  else => "cotl.dll"
+}
+
+example loaded("0.2.4", "linux") gives "libcotl.so.0.2"
+example loaded("0.2.4", "macos") gives "libcotl.0.2.dylib"
+example loaded("0.2.4", "windows") gives "cotl.dll"
+
+# The files of the library and where each stands in the archive: what was built, and its place.
+fn places(version, system) = match system {
+  "windows" => {"cotl.dll": "bin/cotl.dll", "cotl.dll.lib": "lib/cotl.dll.lib", "cotl.lib": "lib/cotl_static.lib"}
+  else => {"libcotl.a": "lib/libcotl.a", (loaded(version, system)): f"lib/{loaded(version, system)}"}
+}
+
+# The file by which `pkg-config` tells a compiler of the library. It may stand anywhere, with the
+# folders around it.
+fn pc(version, system) = f"""
+  prefix=${{pcfiledir}}/../..
+  libdir=${{prefix}}/lib
+  includedir=${{prefix}}/include
+
+  Name: cotl
+  Description: The language cotl for programs in C
+  URL: https://cotl.dev/design/c/
+  Version: {version}
+  Libs: -L${{libdir}} -lcotl
+  Libs.private: {SYSTEM[system]}
+  Cflags: -I${{includedir}}
+  """
+
 # A version of two numbers as one number that orders it.
 fn order(version) {
   let parts = split(version, ".")
@@ -82,6 +151,11 @@ example needed(" 0x01 (NEEDED)   Shared library: [libc.so.6]\n 0x02 (RPATH)  Lib
 # The libraries that a program asks for on macOS, from what `otool -L` prints of it: the first
 # line names the program.
 fn linked(printed) = [split(trim(line), " ")[0] for line in slice(lines(printed), 1) where trim(line) != ""]
+
+# The same of a library, which names itself first.
+fn linked_by(printed, own) = [name for name in linked(printed) where not name ends own]
+
+example linked_by("x:\n\t@rpath/libcotl.0.2.dylib (compatibility version 0.0.0)\n\t/usr/lib/libSystem.B.dylib (x)\n", "/libcotl.0.2.dylib") gives ["/usr/lib/libSystem.B.dylib"]
 
 example linked("cotl:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)\n") gives ["/usr/lib/libSystem.B.dylib"]
 
@@ -145,48 +219,130 @@ action check(program: text, target: text) {
   file.write tried text=TRIED
   proc.read [at, "run", tried] as ran
   if ran != "IT RUNS" { script.fail f"{program} does not run a script as it should: it printed `{ran}`" }
-  if script.os == "macos" {
-    proc.read ["otool", "-L", at] as printed
-    let more = [name for name in linked(printed) where name not in OF_MACOS]
-    if more != [] { script.fail f"{program} asks for {join(more, ", ")}, which not every Mac has" }
-  } else {
-    proc.read ["readelf", "-dW", at] as printed
-    let more = [name for name in needed(printed) where name not in OF_LINUX]
-    if more != [] { script.fail f"{program} asks for {join(more, ", ")}, which not every Linux has" }
-    proc.read ["readelf", "--version-info", "-W", at] as versions
-    let late = newer(versions, GLIBC)
-    if late != [] { script.fail f"{program} asks for glibc {late[-1]}, and a release for {GLIBC} at most" }
-  }
+  _asks_for_little at name=program own=""
   out.print f"ok: {program} is cotl {own} for {target}"
 }
 
-# Packs the program of each target into an archive, with the licenses.
-action pack(programs: text, to: text) {
+# Fails where a program or a library asks for more than every machine of its target has. `own` is the
+# name that a library for macOS gives itself.
+action _asks_for_little(at, name, own) {
+  if script.os == "macos" {
+    proc.read ["otool", "-L", at] as printed
+    let more = [name for name in linked_by(printed, f"/{own}") where name not in OF_MACOS]
+    if more != [] { script.fail f"{name} asks for {join(more, ", ")}, which not every Mac has" }
+    return none
+  }
+  proc.read ["readelf", "-dW", at] as printed
+  let more = [name for name in needed(printed) where name not in OF_LINUX]
+  if more != [] { script.fail f"{name} asks for {join(more, ", ")}, which not every Linux has" }
+  proc.read ["readelf", "--version-info", "-W", at] as versions
+  let late = newer(versions, GLIBC)
+  if late != [] { script.fail f"{name} asks for glibc {late[-1]}, and a release for {GLIBC} at most" }
+}
+
+# Builds the library for programs in C on a machine of its target.
+action library(target: text, to: text) {
+  if target not in TARGETS { script.fail f"no library is built here for {target}: one is for {join(TARGETS, ", ")}" status=2 }
+  let repo = root()
+  let own = version(file.read(path.join([repo, "Cargo.toml"])))
+  let system = system_of(target)
+  let named = loaded(own, system)
+  let says = if system == "macos" then f"-Wl,-install_name,@rpath/{named}" else f"-Wl,-soname,{named}"
+  let cargo = if env("RUST") == none then ["cargo"] else ["rustup", "run", env("RUST"), "cargo"]
+  proc.run cargo + ["rustc", "--release", "--locked", "-p", "cotl-c", "--lib", "--target", target, "--", "-C", f"link-arg={says}"] folder=repo
+  let built = path.join([repo, "target", target, "release"])
+  let folder = path.join([script.cwd, to])
+  file.mkdir folder
+  file.copy path.join([built, if system == "macos" then "libcotl.dylib" else "libcotl.so"]) to=path.join([folder, named])
+  file.copy path.join([built, "libcotl.a"]) to=path.join([folder, "libcotl.a"])
+  let at = path.join([folder, named])
+  _asks_for_little at name=named own=named
+  if system == "linux" {
+    proc.read ["readelf", "-dW", at] as printed
+    if f"Library soname: [{named}]" not in printed { script.fail f"{named} does not say its name:\n{printed}" }
+  }
+  out.print f"ok: the library of cotl {own} for {target}"
+}
+
+# Packs the program of each target into an archive, with the licenses, and the library of each.
+action pack(programs: text, libraries: text, to: text) {
   if script.os != "linux" { script.fail "this runs on Linux" status=2 }
   let repo = root()
   let own = version(file.read(path.join([repo, "Cargo.toml"])))
   let from = path.join(script.cwd, programs)
   let found = file.list(from)
   if found != TARGETS { script.fail f"{programs} holds {join(found, ", ")}: a release has {join(TARGETS, ", ")}" }
+  let of_c = path.join(script.cwd, libraries)
+  let built = file.list(of_c)
+  if built != OF_C { script.fail f"{libraries} holds {join(built, ", ")}: a release has {join(OF_C, ", ")}" }
+  let out_folder = path.join(script.cwd, to)
+  file.mkdir out_folder
+  file.temp dir=true prefix="cotl-dist-" as beside
+  for target in TARGETS {
+    let folder = path.join([beside, archive(own, target)])
+    file.mkdir folder
+    file.copy path.join([from, target, "cotl"]) to=path.join([folder, "cotl"])
+    proc.run ["chmod", "755", path.join([folder, "cotl"])]
+    file.copy path.join([repo, "cli", "README.md"]) to=path.join([folder, "README.md"])
+  }
+  for target in OF_C {
+    let folder = path.join([beside, archive_of_c(own, target)])
+    let system = system_of(target)
+    for name in ["bin", "include", "lib"] where name != "bin" or system == "windows" { file.mkdir path.join([folder, name]) }
+    file.copy path.join([repo, "c", "README.md"]) to=path.join([folder, "README.md"])
+    file.copy path.join([repo, "c", "include", "cotl.h"]) to=path.join([folder, "include", "cotl.h"])
+    for of in entries(places(own, system)) { file.copy path.join([of_c, target, of.key]) to=path.join([folder, of.value]) }
+    if system != "windows" {
+      # A compiler looks for the name without the line, and a program for the one with it.
+      let plain = if system == "macos" then "libcotl.dylib" else "libcotl.so"
+      proc.run ["ln", "-s", loaded(own, system), path.join([folder, "lib", plain])]
+      file.mkdir path.join([folder, "lib", "pkgconfig"])
+      file.write path.join([folder, "lib", "pkgconfig", "cotl.pc"]) text=pc(own, system) + "\n"
+    }
+  }
+  _licenses [path.join([beside, name]) for name in file.list(beside)]
+  proc.read ["git", "log", "-1", "--format=%ct"] folder=repo as committed
+  for name in file.list(beside) {
+    if system_of(name) == "windows" {
+      # What `zip` writes of a file is its time as the clock of this zone has it.
+      let made = path.join([out_folder, f"{name}.zip"])
+      if file.exists(made) { file.remove made }
+      proc.run ["find", name, "-exec", "touch", "-h", "-d", f"@{committed}", "{}", "+"] folder=beside
+      proc.read ["find", name, "-type", "f"] folder=beside as files
+      proc.run ["zip", "-X", "-q", "-9", made, "-@"] folder=beside env={TZ: "UTC"} input=join(sort(lines(files)), "\n") + "\n"
+    } else {
+      proc.run ["tar", "--sort=name", "--owner=0", "--group=0", "--numeric-owner", f"--mtime=@{committed}", "--mode=u=rwX,go=rX", "-cf", "-", name]
+        folder=beside
+        pipe=[["gzip", "-n", "-9"]]
+        to=path.join([out_folder, f"{name}.tar.gz"])
+    }
+  }
+  let sums = [f"{file.sha256(path.join([out_folder, name]))}  {name}\n" for name in packed(own)]
+  file.write path.join([out_folder, "SHA256SUMS"]) text=join(sums, "")
+  out.print f"ok: {len(sums)} archives of cotl {own} in {to}"
+}
+
+# The archives of a version.
+fn packed(version) {
+  let of_c = [if system_of(target) == "windows" then f"{archive_of_c(version, target)}.zip" else f"{archive_of_c(version, target)}.tar.gz" for target in OF_C]
+  return [f"{archive(version, target)}.tar.gz" for target in TARGETS] + of_c
+}
+
+example len(packed("0.2.4")) gives 9
+example packed("0.2.4")[-2] gives "cotl-c-0.2.4-x86_64-pc-windows-msvc.zip"
+
+# Puts the licenses into each folder: the two of cotl, those of the packages of others, and that of
+# the standard library of Rust.
+action _licenses(folders: list) {
+  let repo = root()
   let cargo = if env("RUST") == none then ["cargo"] else ["rustup", "run", env("RUST"), "cargo"]
   let rustc = slice(cargo, 0, len(cargo) - 1) + ["rustc"]
   proc.read rustc + ["--print", "sysroot"] folder=repo as toolchain
   proc.read cargo + ["metadata", "--format-version", "1", "--locked"] folder=repo as told
   let others = [p for p in json.parse(told).packages where p.source != none]
-  proc.read ["git", "log", "-1", "--format=%ct"] folder=repo as committed
-  let out_folder = path.join(script.cwd, to)
-  file.mkdir out_folder
-  file.temp dir=true prefix="cotl-dist-" as beside
-  let sums = ""
-  for target in TARGETS {
-    let name = archive(own, target)
-    let folder = path.join([beside, name])
+  for folder in folders {
     file.mkdir path.join([folder, "licenses"])
-    file.copy path.join([from, target, "cotl"]) to=path.join([folder, "cotl"])
-    proc.run ["chmod", "755", path.join([folder, "cotl"])]
     for text in ["LICENSE-MIT", "LICENSE-APACHE"] { file.copy path.join([repo, text]) to=path.join([folder, text]) }
-    file.copy path.join([repo, "cli", "README.md"]) to=path.join([folder, "README.md"])
-    # The one package of others, with every text of its license, and the standard library of Rust.
     for package in others {
       let there = path.parent(package.manifest_path)
       let texts = [text for text in file.list(there) where text starts "LICENSE"]
@@ -194,15 +350,36 @@ action pack(programs: text, to: text) {
       for text in texts { file.copy path.join([there, text]) to=path.join([folder, "licenses", f"{package.name}-{text}"]) }
     }
     file.copy path.join([toolchain, "share", "doc", "rust", "COPYRIGHT-library.html"]) to=path.join([folder, "licenses", "rust-standard-library.html"])
-    let made = path.join([out_folder, f"{name}.tar.gz"])
-    proc.run ["tar", "--sort=name", "--owner=0", "--group=0", "--numeric-owner", f"--mtime=@{committed}", "--mode=u=rwX,go=rX", "-cf", "-", name]
-      folder=beside
-      pipe=[["gzip", "-n", "-9"]]
-      to=made
-    set sums += f"{file.sha256(made)}  {name}.tar.gz\n"
   }
-  file.write path.join([out_folder, "SHA256SUMS"]) text=sums
-  out.print f"ok: {len(TARGETS)} archives of cotl {own} in {to}"
+}
+
+# Takes the library for this machine out of its archive, and compiles the program of its tests with
+# it: as `pkg-config` says, and with the library that is linked in.
+action unpacked(archives: text, target: text) {
+  let repo = root()
+  let own = version(file.read(path.join([repo, "Cargo.toml"])))
+  let system = system_of(target)
+  file.temp dir=true as there
+  proc.run ["tar", "-xzf", path.join([script.cwd, archives, f"{archive_of_c(own, target)}.tar.gz"]), "-C", there]
+  let folder = path.join([there, archive_of_c(own, target)])
+  let libs = path.join([folder, "lib"])
+  let program = path.join([there, "program"])
+  let source = ["cc", "-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Werror", path.join([repo, "c", "tests", "program.c"]), "-o", program]
+  let asked = {PKG_CONFIG_PATH: path.join([libs, "pkgconfig"])}
+  proc.read ["pkg-config", "--modversion", "cotl"] env=asked as says
+  if says != own { script.fail f"cotl.pc says {says}, and the workspace is of the version {own}" }
+  proc.read ["pkg-config", "--cflags", "--libs", "cotl"] env=asked as words
+  proc.run source + shell.words(words) + [f"-Wl,-rpath,{libs}"]
+  proc.run [program]
+  # It asks for the library by the name with the line of its version.
+  file.remove path.join([libs, if system == "macos" then "libcotl.dylib" else "libcotl.so"])
+  proc.run [program]
+  # No library that is loaded is left for this one.
+  file.remove path.join([libs, loaded(own, system)])
+  proc.read ["pkg-config", "--static", "--cflags", "--libs", "cotl"] env=asked as all
+  proc.run source + ["-DCOTL_STATIC"] + shell.words(all)
+  proc.run [program]
+  out.print f"ok: a program in C has cotl {own} for {target} out of its archive"
 }
 
 # Prints what is told of the version of the workspace on the page of the releases.

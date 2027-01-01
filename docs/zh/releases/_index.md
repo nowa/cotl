@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.4-alpha.5
+
+2027 年 1 月 1 日。
+
+### 宿主新增
+
+- **每个版本都提供给 C 程序使用的库**（见[在 C 程序中使用 cotl](../design/c.md#获取库)）：压缩包 `cotl-c-VERSION-TARGET`，用于 Linux 与 macOS 的两种处理器，以及 x86_64 的 Windows，内含 `cotl.h`、动态库、静态库，以及供 `pkg-config` 使用的 `cotl.pc`。
+
 ## 0.2.4-alpha.4
 
 2027 年 1 月 1 日。

@@ -13,7 +13,20 @@ static int hp_add(const cotl_call *call, const cotl_value *args, size_t count, c
 }
 ```
 
-Each release has the library for Linux, macOS and Windows. For another system, build it here:
+Each [release](https://github.com/nowa/cotl/releases) has an archive with the library for
+Linux, macOS and Windows, `cotl-c-VERSION-TARGET`. Unpack it anywhere. A compiler finds it there
+by `pkg-config`, and the program by the `rpath`:
+
+```sh
+export PKG_CONFIG_PATH=FOLDER/lib/pkgconfig
+cc program.c $(pkg-config --cflags --libs cotl) -Wl,-rpath,FOLDER/lib
+```
+
+With Visual Studio, name `FOLDER\include`, link `FOLDER\lib\cotl.dll.lib`, and put
+`FOLDER\bin\cotl.dll` beside the program. A program that links the static library, `libcotl.a` or
+`cotl_static.lib`, defines `COTL_STATIC`.
+
+For another system, build it here:
 
 ```sh
 cargo build --release -p cotl-c

@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.4-alpha.5
+
+1 January 2027.
+
+### New in the hosts
+
+- **Each release has the library for programs in C** ([cotl in a C program](../design/c.md#the-library)): an archive `cotl-c-VERSION-TARGET` for Linux and macOS, each on both processors, and for Windows on x86_64, with `cotl.h`, the shared and the static library, and a `cotl.pc` for `pkg-config`.
+
 ## 0.2.4-alpha.4
 
 1 January 2027.
