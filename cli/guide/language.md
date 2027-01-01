@@ -79,6 +79,8 @@ flat([[[x, y] for y in b] for x in a])  # the pairs of two lists: there is one `
 - A text in braces of an `f"…"`, `text(x)` and `join` write a value in one way: a whole `num`
   with its point, `3.0`, a duration as `90m`, a time as RFC 3339. A list, a record and `none`
   are not written so: `json.text(x)` writes them.
+- What stands in those braces is written as anywhere else, the quotes of a text included:
+  `f"{join(xs, ", ")}"`, with no backslash.
 - Only `f` and `re` touch a quote: after any other word stands a space, as in `return "a"`.
   There is no `r"…"` and no `b"…"`: a text in single quotes is taken as it is.
 - A pattern is RE2's, with the flags `(?i)`, `(?m)` and `(?s)`, and with `\pL`, a letter,

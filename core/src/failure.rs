@@ -579,6 +579,11 @@ impl Work {
         self.count((bytes as u64).div_ceil(64))
     }
 
+    /// The most bytes that a text may have.
+    pub(crate) fn most_text(&self) -> usize {
+        usize::try_from(self.limits.text).unwrap_or(usize::MAX)
+    }
+
     /// Fails with `limit` where a text of so many bytes is longer than a text may be.
     #[inline]
     pub(crate) fn text_fits(&self, bytes: usize) -> Fallible<()> {

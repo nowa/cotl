@@ -141,6 +141,10 @@ pub(crate) const UNITS: [(&str, i64); 5] = [
 /// How bytes are written, as a hint says it.
 const OF_BYTES: &str = "x\"89 50 4e 47\" has two hexadecimal digits for each byte; utf8.encode(\"…\") gives the bytes of a text";
 
+/// How a text is written inside the braces of another, as a hint says it.
+const OF_SLASHES: &str =
+    "what stands in the braces is written as anywhere else: f\"{join(names, \", \")}\"";
+
 /// How deep a text with values may stand inside the value of another.
 const DEPTH: u32 = 64;
 
@@ -156,6 +160,7 @@ impl<'a> Lexer<'a> {
             depth: 0,
             begun: 1,
             open_left: 8,
+            slashes: Vec::new(),
             out: Lexed {
                 tokens: Vec::new(),
                 texts: Vec::new(),
@@ -267,9 +272,17 @@ struct Lexer<'a> {
     begun: u32,
     /// How many more texts without an end the reader goes on after.
     open_left: u8,
+    /// The backslashes before quotes in the braces of the text with values that is being
+    /// read, whose first tells of them all.
+    slashes: Vec<usize>,
     out: Lexed,
     /// The findings, which go into `out` when the text is read.
     found: Kept,
+}
+
+/// A text whose end is not there, told of at its first quote with what stands before it.
+fn unclosed(start: usize, quote: usize, message: &str) -> Found {
+    Found::syntax(Span::new(start, start + quote), message)
 }
 
 /// Whether a text is one word, as a name is written: with the letters a to z, small or
@@ -346,6 +359,7 @@ impl Lexer<'_> {
                 b'\'' => self.single(start),
                 b'0'..=b'9' => self.number(start),
                 b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.word(start),
+                b'\\' if inside && matches!(self.peek(1), b'"' | b'\'') => self.slashed(start),
                 b'{' if inside => {
                     curly += 1;
                     self.at += 1;
@@ -579,7 +593,10 @@ impl Lexer<'_> {
         self.at += 1;
         let from = self.at;
         let Some(length) = self.source[from..].find('\'') else {
-            return self.open_text(start, 1, "a text in single quotes is not closed");
+            return self.open_text(
+                start,
+                unclosed(start, 1, "a text in single quotes is not closed"),
+            );
         };
         let text = &self.source[from..from + length];
         self.line += text.bytes().filter(|&b| b == b'\n').count() as u32;
@@ -604,7 +621,10 @@ impl Lexer<'_> {
     fn double(&mut self, start: usize) {
         self.at += 1;
         if !self.closes() {
-            return self.open_text(start, 1, "a text in double quotes is not closed");
+            return self.open_text(
+                start,
+                unclosed(start, 1, "a text in double quotes is not closed"),
+            );
         }
         let mut text = String::new();
         loop {
@@ -635,8 +655,8 @@ impl Lexer<'_> {
     /// A text that has no end: the finding stands at its quote, and the reader goes on
     /// after the line on which it began. A file with several such texts is read no
     /// further, since each of them was looked for to the end of the file.
-    fn open_text(&mut self, start: usize, quote: usize, message: &str) {
-        self.found(Found::syntax(Span::new(start, start + quote), message));
+    fn open_text(&mut self, start: usize, found: Found) {
+        self.found(found);
         self.at = start
             + self.source[start..]
                 .find('\n')
@@ -811,7 +831,10 @@ impl Lexer<'_> {
                 }
                 _ if self.at >= self.bytes.len() => {
                     self.line = self.begun;
-                    return self.open_text(start, 2, "the quotes of bytes are not closed");
+                    return self.open_text(
+                        start,
+                        unclosed(start, 2, "the quotes of bytes are not closed"),
+                    );
                 }
                 (one, _) => {
                     self.no_byte(is_digit(one));
@@ -858,8 +881,13 @@ impl Lexer<'_> {
             out.comments.len(),
         );
         let (line, first) = (self.line, self.first);
+        let slashes = self.slashes.len();
         self.at += 1;
         if self.pieces(start) {
+            // A text in the braces of another leaves it to that one.
+            if self.depth == 0 && !self.slashes.is_empty() {
+                self.slashes_told();
+            }
             return;
         }
         // What was read to the end of the file was no part of this text: it is read again
@@ -870,7 +898,81 @@ impl Lexer<'_> {
         self.found.truncate(findings);
         self.out.comments.truncate(comments);
         (self.line, self.first) = (line, first);
-        self.open_text(start, 2, "a text with values is not closed");
+        let of_slashes = self.slashes.len() > slashes;
+        self.slashes.truncate(slashes);
+        let mut found = unclosed(start, 2, "a text with values is not closed");
+        if of_slashes {
+            found = found.hint(OF_SLASHES);
+        }
+        self.open_text(start, found);
+    }
+
+    /// A text inside the braces of a text with values whose quotes have a backslash before
+    /// them, as other languages want it there. It is read as the text that it is without
+    /// them, so that nothing behind it is told of.
+    fn slashed(&mut self, start: usize) {
+        let quote = self.peek(1);
+        self.slashes.push(start);
+        self.at += 2;
+        let from = self.at;
+        let mut at = from;
+        // Its end is the next of these quotes, with a backslash or without one.
+        let end = loop {
+            match self.bytes.get(at) {
+                Some(b'\\') if self.bytes.get(at + 1) == Some(&quote) => break Some((at, at + 2)),
+                Some(b'\\') => at += 2,
+                Some(b'\n') | None => break None,
+                Some(byte) if *byte == quote => break Some((at, at + 1)),
+                Some(_) => at += 1,
+            }
+        };
+        let Some((end, behind)) = end else {
+            // Without the backslash it is a quote as any other.
+            self.at = start + 1;
+            return;
+        };
+        if behind - end == 2 {
+            self.slashes.push(end);
+        }
+        // What stands directly before it is a part of the text, as the `f` of `f\"{a}\"`.
+        let word = (self.out.tokens.last()).filter(|last| last.span.end as usize == start);
+        let is_taken = word.is_some_and(|word| matches!(word.kind, Kind::Word));
+        if is_taken {
+            self.out.tokens.pop();
+        }
+        let mut text = String::new();
+        if quote == b'"' && !is_taken {
+            while self.at < end {
+                match self.peek(0) {
+                    b'\\' => self.escape(&mut text),
+                    _ => self.characters(&mut text, |byte| matches!(byte, b'"' | b'\\')),
+                }
+            }
+        } else {
+            text.push_str(&self.source[from..end]);
+        }
+        self.at = behind;
+        let text = self.text(text);
+        self.push(Kind::Text(text), start);
+    }
+
+    /// Tells of the backslashes before quotes in the braces of a text, at the first of them.
+    /// The fix takes them all away.
+    fn slashes_told(&mut self) {
+        let slashes = std::mem::take(&mut self.slashes);
+        let (Some(first), Some(last)) = (slashes.first(), slashes.last()) else {
+            return;
+        };
+        let mut without = String::with_capacity(last - first);
+        for two in slashes.windows(2) {
+            without.push_str(&self.source[two[0] + 1..two[1]]);
+        }
+        let message = "a quote in the braces of a text has no backslash before it";
+        self.found(
+            Found::syntax(Span::new(*first, last + 1), message)
+                .hint(OF_SLASHES)
+                .fix(without),
+        );
     }
 
     /// The pieces of a text with values, to its closing quote. It says whether the text
@@ -1628,6 +1730,81 @@ mod tests {
         assert_eq!(lexed.findings[0].code, Code::RawEscape);
         assert_eq!(lexed.findings[0].span.of(r"join(job, '\n')"), r"'\n'");
         assert_eq!(lex(r"'\r\n'").findings[0].code, Code::RawEscape);
+    }
+
+    /// A text in the braces of another is written as anywhere else. What other languages
+    /// want there is told of once, where it begins, and read as its fix has it.
+    #[test]
+    fn a_quote_in_the_braces_of_a_text_has_no_backslash() {
+        let message = "a quote in the braces of a text has no backslash before it";
+        for (written, meant) in [
+            (r#"f"{join(a, \", \")}"; b"#, r#"f"{join(a, ", ")}"; b"#),
+            (r#"f"{join(a, \', \')}"; b"#, r#"f"{join(a, ', ')}"; b"#),
+            // Only the first of the two has one.
+            (r#"f"{join(a, \", ")}"; b"#, r#"f"{join(a, ", ")}"; b"#),
+            // Its end is that quote, and not the next one that has a backslash.
+            (
+                r#"f"{join(a, \", ")} {g(\"\")}"; b"#,
+                r#"f"{join(a, ", ")} {g("")}"; b"#,
+            ),
+            // What stands outside the braces, and inside a text in them, is as it was.
+            (
+                r#"f"\"{f(\"a\n\", "\"", \"}\")}\" {g(\"b\\\")} \""; b"#,
+                r#"f"\"{f("a\n", "\"", "}")}\" {g("b\\")} \""; b"#,
+            ),
+            // In the braces of a text that stands in braces.
+            (
+                r#"f"{f"{join(a, \", \")}"}{g(\"\")}"; b"#,
+                r#"f"{f"{join(a, ", ")}"}{g("")}"; b"#,
+            ),
+        ] {
+            let (found, without) = (lex(written), lex(meant));
+            assert!(without.findings.is_empty(), "{meant}");
+            assert_eq!(found.findings.len(), 1, "{written}: {:?}", found.findings);
+            let finding = &found.findings[0];
+            assert_eq!(finding.message, message);
+            // At the first that is taken away.
+            let first = written.bytes().zip(meant.bytes()).position(|(a, b)| a != b);
+            assert_eq!(Some(finding.span.start as usize), first, "{written}");
+            assert_eq!(fixed(written, finding), meant);
+            // Nothing else is read in another way.
+            let kinds = |lexed: &Lexed| -> Vec<Kind> {
+                lexed.tokens.iter().map(|token| token.kind).collect()
+            };
+            assert_eq!(kinds(&found), kinds(&without), "{written}");
+            assert_eq!(found.texts, without.texts, "{written}");
+            assert!(found.whole);
+        }
+        // Another text with values, whose letter goes with it.
+        let nested = r#"f"{f\"{a}\"}""#;
+        let found = lex(nested);
+        assert_eq!(found.findings.len(), 1, "{:?}", found.findings);
+        assert_eq!(fixed(nested, &found.findings[0]), r#"f"{f"{a}"}""#);
+        assert!(!found.tokens.iter().any(|token| token.kind == Kind::Word));
+        // A quote that no other ends leaves the text open, and the hint says how it is written.
+        let open = lex("f\"{a \\\"}\"\nlet b = 2");
+        assert_eq!(open.findings.len(), 1, "{:?}", open.findings);
+        assert_eq!(open.findings[0].message, "a text with values is not closed");
+        assert_eq!(open.findings[0].hint.as_deref(), Some(OF_SLASHES));
+        // Another text behind it has none, and is not told of.
+        let behind = lex("f\"{a \\\"}\"\nlet b = f\"{c}\"");
+        assert_eq!(behind.findings.len(), 1, "{:?}", behind.findings);
+        // What stands behind it is read as it is, and not as a part of the text.
+        let two = "action a() {\n  out.print f\"{join(x, \\\", \\\")}\"\n}\naction b() {\n  out.print \"passed\"\n}\n";
+        assert_eq!(messages(two), [message]);
+        // Outside a text with values a backslash is no mark, as before.
+        let lone = messages(r#"join(a, \", \")"#);
+        assert_eq!(
+            lone[0],
+            "a backslash stands only inside a text or a pattern"
+        );
+    }
+
+    /// The text as the fix of a finding makes it.
+    fn fixed(source: &str, finding: &Found) -> String {
+        let (start, end) = (finding.span.start as usize, finding.span.end as usize);
+        let fix = finding.fix.as_deref().expect("a fix");
+        format!("{}{fix}{}", &source[..start], &source[end..])
     }
 
     #[test]

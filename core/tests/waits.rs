@@ -1574,6 +1574,29 @@ fn a_limit_that_was_reached_is_not_taken_back() {
     assert_eq!(ended, "limit: the run passed the limit of 20 calls");
 }
 
+/// A run may be told of the counts of one whose place gives more calls: it then has more
+/// left than its own place gives, and has used none.
+#[test]
+fn a_run_that_was_handed_more_calls_than_its_place_gives_has_used_none() {
+    let source = "on tick every 1s when ticks < 9 {\n  note \"n\"\n}\n";
+    let (few, many) = (loaded_at(source, 3), loaded_at(source, 20));
+    let begun = |loaded: &Loaded| (loaded.set_off(0, None, Record::default())).expect("the rule");
+    let mut run = begun(&few);
+    run.counts_on(begun(&many).counted());
+    assert_eq!(run.spent().calls, 0);
+    let mut desk = desk();
+    let mut answer = None;
+    // Its steps are done twice, and it has the calls of its own place for the second time.
+    for _ in 0..3 {
+        match run.go(answer.take(), &mut desk, &Ahead(0)) {
+            Needs::Call { id, .. } => answer = Some((id, Reply::Gave(Value::None))),
+            Needs::Wait { id, .. } => answer = Some((id, Reply::Go)),
+            other => panic!("the run asked for {other:?}"),
+        }
+    }
+    assert_eq!(run.spent().calls, 1);
+}
+
 /// A run that is told of a limit, and answered with the failure of the run that
 /// reached it, fails with that failure: it says where the limit was reached.
 #[test]

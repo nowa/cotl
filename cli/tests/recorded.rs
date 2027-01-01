@@ -308,7 +308,8 @@ on go mode queue {
     // The source ends a while after the four prints are in the recording, however long the
     // programs took: the changed rules wait longer, and do so before the recording ends.
     let source = "echo 4; sleep 0.2; echo 5; \
-                  until [ \"$(grep -c out.print made.jsonl)\" -ge 4 ]; do sleep 0.02; done; sleep 0.4";
+                  for n in $(seq 1500); do \
+                  [ \"$(grep -c out.print made.jsonl)\" -ge 4 ] && break; sleep 0.02; done; sleep 0.4";
     let ended = folder.serves(&["rules.cotl", "--", "sh", "-c", source]);
     assert_eq!(text(&ended.stdout), "8 true\nexit\n10 true\nexit\n");
 

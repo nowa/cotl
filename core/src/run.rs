@@ -295,20 +295,24 @@ impl Counts {
         // What is left of the tenth of the deferred steps stays what it is.
         if !self.over {
             let calls = self.most_calls.unwrap_or(u64::MAX);
-            self.most_spent.calls = self.most_spent.calls.max(calls - self.calls_left);
+            let used = calls.saturating_sub(self.calls_left);
+            self.most_spent.calls = self.most_spent.calls.max(used);
             self.calls_left = calls;
         }
     }
 
     /// The most that the run has counted toward its two limits. The deferred steps of a
-    /// run that has reached one have a tenth beside them, which is none of it.
+    /// run that has reached one have a tenth beside them, which is none of it. A run that
+    /// counts on from one of a place with more calls has more of them left than its own
+    /// place gives, and has used none.
     fn spent(&self, work: &Work) -> Spent {
         let most = self.most_spent;
         if self.over {
             return most;
         }
         let units = work.units().min(self.most_units.unwrap_or(u64::MAX));
-        let calls = self.most_calls.unwrap_or(u64::MAX) - self.calls_left;
+        let calls = self.most_calls.unwrap_or(u64::MAX);
+        let calls = calls.saturating_sub(self.calls_left);
         Spent {
             units: most.units.max(units),
             calls: most.calls.max(calls),

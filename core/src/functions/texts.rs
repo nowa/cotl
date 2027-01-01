@@ -208,7 +208,13 @@ pub(super) fn join(given: &Given<'_>, zone: &dyn Zone, work: &mut Work) -> Falli
         return bytes::join(given, list, sep, work);
     }
     let sep = given.may_text(1)?.map_or("", |sep| sep.as_str());
-    let mut joined = String::new();
+    // The room for the elements that are texts, no more than a text may hold here.
+    let texts = list.iter().map(|element| match element {
+        Value::Text(text) => text.len(),
+        _ => 0,
+    });
+    let room = texts.sum::<usize>() + sep.len() * list.len().saturating_sub(1);
+    let mut joined = String::with_capacity(room.min(work.most_text()));
     for (at, element) in list.iter().enumerate() {
         work.count(1)?;
         if at > 0 {
