@@ -367,6 +367,46 @@ fn a_block_that_is_written_wrong_is_told_of_once() {
     }
 }
 
+/// A fix takes its finding away: put in, none with the same message begins where it began. This
+/// goes through each row of four parts out of which blocks and their mistakes are made.
+#[test]
+fn a_fix_that_is_put_in_its_place_is_not_asked_for_again() {
+    const PARTS: [&str; 12] = [
+        "\"\"\"", "\"", "'''", "'", "f", "re", "x", "\\", "{", "}", "\n", "\n  ",
+    ];
+    let host = place("");
+    let check = |source: &str| check_file("a.cotl", source, &host, &mut NoFiles);
+    let (mut fixes, mut left) = (0, Vec::new());
+    for row in 0..PARTS.len().pow(4) {
+        let mut source = "let a = ".to_owned();
+        let mut of = row;
+        for _ in 0..4 {
+            source.push_str(PARTS[of % PARTS.len()]);
+            of /= PARTS.len();
+        }
+        for finding in check(&source) {
+            let Some(fix) = &finding.fix else { continue };
+            fixes += 1;
+            let (start, end) = (finding.bytes.0 as usize, finding.bytes.1 as usize);
+            let made = format!("{}{fix}{}", &source[..start], &source[end..]);
+            let same = |other: &Finding| {
+                other.bytes.0 == finding.bytes.0 && other.message == finding.message
+            };
+            if check(&made).iter().any(same) {
+                left.push(format!("{source:?} -> {made:?}: {}", finding.message));
+            }
+        }
+    }
+    assert!(fixes > 500, "{fixes}");
+    left.sort_by_key(String::len);
+    assert!(
+        left.is_empty(),
+        "{}:\n{}",
+        left.len(),
+        left[..left.len().min(20)].join("\n")
+    );
+}
+
 /// How many lines lack the margin, and what it is.
 #[test]
 fn a_line_without_the_margin_is_told_what_the_margin_is() {

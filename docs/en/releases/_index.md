@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.4-alpha.7
+
+2 January 2027.
+
+### Mended
+
+- **The `fix` of a text block on one line takes its mistake away.** For three quotes with nothing between them and the last three, `cotl check` gives `""`. Where another quote stood right behind, that made three again, and the same mistake was told once more. Such a place has no `fix` now ([Texts of several lines](../guide/language.md#texts-of-several-lines)).
+
 ## 0.2.4-alpha.6
 
 1 January 2027.
