@@ -4,29 +4,20 @@ on:
     branches: [mac-try]
 permissions:
   contents: read
-env:
-  RUST: 1.100.1
-  BASE: b6c3d1d6286da9f2a39372e9fb6d4086b74af847
 jobs:
-  whole:
-    strategy:
-      fail-fast: false
-      matrix:
-        piece: [angles, own-actions]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - run: |
-          cp "try/${{ matrix.piece }}.patch" "$RUNNER_TEMP/piece.patch"
-          git checkout -q --detach "$BASE"
-          git apply "$RUNNER_TEMP/piece.patch"
-          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
-          cp -r . "$RUNNER_TEMP/before"
-          rustup run "$RUST" cargo fmt --all
-          diff -rq --exclude=.git "$RUNNER_TEMP/before" . | sed 's/^/UNFORMATTED /' || true
-          rustup run "$RUST" cargo clippy --locked --workspace --all-targets -- -D warnings || echo "CLIPPY FAILED"
-          rustup run "$RUST" cargo test --locked --workspace --no-fail-fast
+          sw_vers; cd try; cc -o probe probe.c && ./probe
+          mkdir dl && cd dl && gh release download v0.2.1 --repo nowa/cotl --pattern '*aarch64-apple-darwin*' && ls && tar xf *.tar.gz && C=$PWD/$(ls -d */cotl) && "$C" version
+          cd .. && mkfifo pipe
+          ( exec 3> pipe; echo one >&3; sleep 1; exec 3>&-; echo "the writer has closed" ) &
+          "$C" run lines.cotl & P=$!
+          sleep 6; if kill -0 $P 2>/dev/null; then echo "0.2.1 still waits 5 s after the writer closed"; kill -9 $P; else echo "0.2.1 has ended"; fi
