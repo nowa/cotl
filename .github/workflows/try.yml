@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        piece: [retry-in-place, resume-depth, example-failed, guide-lists]
+        piece: [act-at-once, c-interface]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

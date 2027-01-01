@@ -1,5 +1,5 @@
 diff --git c/Cargo.lock w/Cargo.lock
-index dae1d7af..9b55d5d1 100644
+index dae1d7af..24af64af 100644
 --- c/Cargo.lock
 +++ w/Cargo.lock
 @@ -4,7 +4,7 @@ version = 4
@@ -7,7 +7,7 @@ index dae1d7af..9b55d5d1 100644
  [[package]]
  name = "cotl"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  dependencies = [
   "cotl-core",
   "cotl-lsp",
@@ -16,7 +16,7 @@ index dae1d7af..9b55d5d1 100644
  [[package]]
  name = "cotl-bench"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  dependencies = [
   "cotl-core",
   "cotl-lsp",
@@ -25,7 +25,7 @@ index dae1d7af..9b55d5d1 100644
  [[package]]
  name = "cotl-compat"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  dependencies = [
   "cotl-core",
   "cotl-rules",
@@ -34,7 +34,7 @@ index dae1d7af..9b55d5d1 100644
  [[package]]
  name = "cotl-core"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  dependencies = [
   "cotl-core",
   "cotl-made",
@@ -43,7 +43,7 @@ index dae1d7af..9b55d5d1 100644
  [[package]]
  name = "cotl-lsp"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  dependencies = [
   "cotl-core",
  ]
@@ -51,12 +51,12 @@ index dae1d7af..9b55d5d1 100644
  [[package]]
  name = "cotl-made"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  
  [[package]]
  name = "cotl-rules"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  dependencies = [
   "cotl-core",
   "cotl-std",
@@ -65,7 +65,7 @@ index dae1d7af..9b55d5d1 100644
  [[package]]
  name = "cotl-run"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  dependencies = [
   "cotl-core",
   "cotl-rules",
@@ -74,7 +74,7 @@ index dae1d7af..9b55d5d1 100644
  [[package]]
  name = "cotl-std"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  dependencies = [
   "cotl-core",
  ]
@@ -82,12 +82,12 @@ index dae1d7af..9b55d5d1 100644
  [[package]]
  name = "cotl-wasm"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  dependencies = [
   "cotl-core",
   "cotl-lsp",
 diff --git c/Cargo.toml w/Cargo.toml
-index 32c64e86..d042988e 100644
+index 32c64e86..3fe78e51 100644
 --- c/Cargo.toml
 +++ w/Cargo.toml
 @@ -6,7 +6,7 @@ members = ["core", "std", "rules", "run", "lsp", "cli", "made", "wasm", "bench",
@@ -95,7 +95,7 @@ index 32c64e86..d042988e 100644
  
  [workspace.package]
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.10"
++version = "0.2.4-alpha.1"
  edition = "2024"
  # The version with which GitHub builds and tests every commit.
  rust-version = "1.100"
@@ -108,14 +108,76 @@ index 32c64e86..d042988e 100644
 -cotl-rules = { path = "rules", version = "=0.2.3-alpha.5" }
 -cotl-run = { path = "run", version = "=0.2.3-alpha.5" }
 -cotl-std = { path = "std", version = "=0.2.3-alpha.5" }
-+cotl-core = { path = "core", version = "=0.2.3-alpha.10" }
-+cotl-lsp = { path = "lsp", version = "=0.2.3-alpha.10" }
-+cotl-rules = { path = "rules", version = "=0.2.3-alpha.10" }
-+cotl-run = { path = "run", version = "=0.2.3-alpha.10" }
-+cotl-std = { path = "std", version = "=0.2.3-alpha.10" }
++cotl-core = { path = "core", version = "=0.2.4-alpha.1" }
++cotl-lsp = { path = "lsp", version = "=0.2.4-alpha.1" }
++cotl-rules = { path = "rules", version = "=0.2.4-alpha.1" }
++cotl-run = { path = "run", version = "=0.2.4-alpha.1" }
++cotl-std = { path = "std", version = "=0.2.4-alpha.1" }
  
  [workspace.lints.rust]
  unsafe_op_in_unsafe_fn = "deny"
+diff --git c/bench/src/measures.rs w/bench/src/measures.rs
+index b127b6a5..7af2c812 100644
+--- c/bench/src/measures.rs
++++ w/bench/src/measures.rs
+@@ -5,8 +5,8 @@ use std::path::Path;
+ use std::rc::Rc;
+ 
+ use cotl_core::{
+-    Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded, Needs,
+-    Pack, Place, Record, Reply, Time, UseError, Used, Value, laid_out, load,
++    Act, Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded,
++    Needs, Pack, Place, Record, Reply, Time, UseError, Used, Value, laid_out, load,
+ };
+ use cotl_lsp::{Server, Tool};
+ use cotl_rules::{Now, Occurrence, Output, Rules, Setup, Source};
+@@ -84,6 +84,7 @@ pub(crate) fn measures(only: Option<&str>) -> Vec<Measure> {
+         add(name, rounds, things, Box::new(move || of_bytes(name)));
+     }
+     add("action", 20, 1_000, Box::new(|| an_action(1_000)));
++    add("action_at_once", 20, 1_000, Box::new(|| at_once(1_000)));
+     // An action of actions.cotl.
+     add("own_action", 20, 1_000, Box::new(|| own_actions(1_000)));
+     add(
+@@ -273,6 +274,38 @@ fn an_action(turns: i64) -> Round {
+     })
+ }
+ 
++/// A host that does each action at once.
++struct AtOnce(i64);
++
++impl Facts for AtOnce {
++    fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
++        panic!("no fact `{name}`")
++    }
++
++    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
++        if act.action() == "tick"
++            && let Some(Value::Int(n)) = act.get("n")
++        {
++            self.0 += n;
++        }
++        Some(Ok(Value::None))
++    }
++}
++
++/// The same run with a host that does the action at once: the run never stops for it.
++fn at_once(turns: i64) -> Round {
++    let programs = programs();
++    Box::new(move || {
++        let mut args = Record::default();
++        args.set("n".into(), Value::Int(turns));
++        let mut run = programs.start("each", args).expect("the action");
++        let mut host = AtOnce(0);
++        let needs = run.go(None, &mut host, &Ahead(0));
++        assert!(matches!(needs, Needs::Done(_)), "the run needs {needs:?}");
++        assert_eq!(host.0, turns * (turns - 1) / 2, "the sum");
++    })
++}
++
+ /// A run of an action that uses another action of its file in each of so many turns. It asks
+ /// nothing of the host.
+ fn own_actions(turns: i64) -> Round {
 diff --git c/cli/guide/language.md w/cli/guide/language.md
 index 8de761a3..f1352078 100644
 --- c/cli/guide/language.md
@@ -151,6 +213,340 @@ index 8de761a3..f1352078 100644
  
  ## Words of other languages
  
+diff --git c/core/src/check.rs w/core/src/check.rs
+index 1de2a035..8e015e9c 100644
+--- c/core/src/check.rs
++++ w/core/src/check.rs
+@@ -10,9 +10,10 @@ use crate::tables::HashSet;
+ 
+ use crate::Computed;
+ use crate::failure::{Failure, FailureCode, Fallible};
+-use crate::reference::Facts;
++use crate::reference::{Act, Facts};
+ use crate::run::{Needs, Reply};
+-use crate::value::Value;
++use crate::span::Origin;
++use crate::value::{Record, Value};
+ 
+ /// What was asked of the host, with what it gave: a fact, a kept value that was
+ /// read, or one that was set.
+@@ -44,6 +45,43 @@ enum Asked {
+         stream: u32,
+         gave: Option<Reply>,
+     },
++    Act {
++        act: Used,
++        gave: Option<Fallible<Value>>,
++    },
++}
++
++/// A use of an action that the host was asked to do at once.
++struct Used {
++    action: String,
++    args: Record,
++    at: Origin,
++    deferred: bool,
++}
++
++impl Used {
++    fn of(act: &Act<'_>) -> Self {
++        Self {
++            action: act.action().to_owned(),
++            args: act.args(),
++            at: act.at(),
++            deferred: act.is_deferred(),
++        }
++    }
++
++    fn said(&self) -> String {
++        let put_off = if self.deferred { ", put off" } else { "" };
++        let (action, args, at) = (&self.action, &self.args, &self.at);
++        format!("the action `{action}` with {args:?} at {at:?}{put_off}")
++    }
++
++    fn is(&self, other: &Self) -> bool {
++        let held = |used: &Self| Value::Record(used.args.clone());
++        self.action == other.action
++            && self.at == other.at
++            && self.deferred == other.deferred
++            && same(&held(self), &held(other))
++    }
+ }
+ 
+ impl Asked {
+@@ -56,6 +94,7 @@ impl Asked {
+             Self::Past { name, .. } => format!("what the kept value `{name}` counts as"),
+             Self::Keep { name, value, .. } => format!("to keep {value:?} as `{name}`"),
+             Self::NextElement { stream, .. } => format!("the next element of the stream {stream}"),
++            Self::Act { act, .. } => act.said(),
+         }
+     }
+ }
+@@ -74,6 +113,11 @@ impl<'a> Told<'a> {
+         }
+     }
+ 
++    /// The facts themselves, for a build that does not check itself.
++    pub(crate) fn facts(&mut self) -> &mut dyn Facts {
++        self.facts
++    }
++
+     /// What was asked, to be asked again in the same order.
+     pub(crate) fn again(self) -> Again {
+         Again {
+@@ -140,6 +184,15 @@ impl Facts for Told<'_> {
+         });
+         gave
+     }
++
++    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
++        let gave = self.facts.act(act);
++        self.asked.push(Asked::Act {
++            act: Used::of(act),
++            gave: gave.clone(),
++        });
++        gave
++    }
+ }
+ 
+ /// The facts that were asked for the first time, each given again as the host gave it.
+@@ -251,6 +304,15 @@ impl Facts for Again {
+             asked => differ(asked, what()),
+         }
+     }
++
++    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
++        let used = Used::of(act);
++        let what = || used.said();
++        match self.asked(&what) {
++            Asked::Act { act: asked, gave } if asked.is(&used) => gave.clone(),
++            asked => differ(asked, what()),
++        }
++    }
+ }
+ 
+ /// Whether two values are the same: of one kind, and equal. An `int` and a `num` of
+diff --git c/core/src/engine.rs w/core/src/engine.rs
+index 22f947a5..84268d9b 100644
+--- c/core/src/engine.rs
++++ w/core/src/engine.rs
+@@ -49,7 +49,7 @@ impl Engine<'_> {
+             Gave::Plain(plain) if gives == Known::Bool => Ok(Value::bool(plain != 0)),
+             Gave::Plain(plain) => Ok(Value::Int(plain)),
+             // A unit that takes nothing has no steps.
+-            Gave::Ask(_) => Ok(Value::None),
++            Gave::Asks(_) | Gave::Fell(_) => Ok(Value::None),
+         }
+     }
+ 
+@@ -110,12 +110,6 @@ impl Files {
+         self.names_in(&program.units[unit as usize], slots);
+     }
+ 
+-    /// So many values out of the places from one on: what a use that a row stopped at is given.
+-    pub(crate) fn taken(&mut self, from: u32, count: usize) -> Vec<Value> {
+-        let places = &mut self.vals[from as usize..from as usize + count];
+-        places.iter_mut().map(std::mem::take).collect()
+-    }
+-
+     /// The answer to the use that a row stopped at: the name after `as` has it.
+     #[inline(always)]
+     pub(crate) fn answered(&mut self, ask: &Ask, value: Value) {
+diff --git c/core/src/engine/code.rs w/core/src/engine/code.rs
+index 51bc2aaa..d8576b3f 100644
+--- c/core/src/engine/code.rs
++++ w/core/src/engine/code.rs
+@@ -498,6 +498,8 @@ pub(crate) const ASKS: u32 = 5;
+ /// names and all that it is in the middle of in their places.
+ #[derive(Clone, Copy, Debug)]
+ pub(crate) struct Ask {
++    /// The file of the step, by its number among those that were loaded together.
++    pub(crate) form: u32,
+     /// The step.
+     pub(crate) block: BlockAt,
+     pub(crate) step: u32,
+diff --git c/core/src/engine/make/steps.rs w/core/src/engine/make/steps.rs
+index 6be0c33f..0ca801c2 100644
+--- c/core/src/engine/make/steps.rs
++++ w/core/src/engine/make/steps.rs
+@@ -542,7 +542,9 @@ impl Maker<'_> {
+         (ins.a, ins.d) = (self.halts().asks.len() as u32, ASKS);
+         let next = self.emit(ins) as u32 + 1;
+         let ((block, step), within) = (self.at, self.within);
++        let form = self.form_at;
+         self.halts().asks.push(Ask {
++            form,
+             block,
+             step,
+             args: first,
+diff --git c/core/src/engine/run.rs w/core/src/engine/run.rs
+index 1c57c722..cda5b6af 100644
+--- c/core/src/engine/run.rs
++++ w/core/src/engine/run.rs
+@@ -27,10 +27,12 @@ use super::code::{
+ use super::make::WHATS;
+ use crate::failure::{Failure, FailureCode, Fallible, Work};
+ use crate::fits;
+-use crate::form::Form;
++use crate::form::{Callee, Fits, Form, Step};
+ use crate::functions::{FUNCTIONS, patterns};
+ use crate::ops::{self, Stars};
+-use crate::reference::Facts;
++use crate::reference::steps::handed_at_once;
++use crate::reference::{Act, Facts, looked_at};
++use crate::run::{Counts, Needs};
+ use crate::time::Zone;
+ use crate::value::{self, Record, Text, Truth, Value, same};
+ 
+@@ -99,8 +101,13 @@ pub(crate) enum Gave {
+     /// How the steps of an action go on after a step, with the value of a `return`.
+     Step(Flow, Value),
+     /// The row has stopped at a use of an action of a pack, by its number in
+-    /// [`Stops::asks`](super::code::Stops::asks): it goes on where that says, among the places as they are.
+-    Ask(u32),
++    /// [`Stops::asks`](super::code::Stops::asks), which the host does later:
++    /// [`Counts::asked`] has what it is asked. The row goes on where the use says, among the
++    /// places as they are.
++    Asks(u32),
++    /// A use at which a row may stop has failed at once, by its number in
++    /// [`Stops::asks`](super::code::Stops::asks).
++    Fell(Box<(u32, Box<Failure>)>),
+ }
+ 
+ /// What does the rows of the files that were loaded together.
+@@ -110,6 +117,9 @@ pub(crate) struct Engine<'a> {
+     pub(crate) facts: &'a mut dyn Facts,
+     pub(crate) zone: &'a dyn Zone,
+     pub(crate) work: &'a mut Work,
++    /// The counts of the run whose row it is, for the uses of actions of packs in it. A value
++    /// has none, and uses none.
++    pub(crate) counts: Option<&'a mut Counts>,
+ }
+ 
+ /// The file of values as the instructions of one use of a unit see it: the constants of
+@@ -234,6 +244,7 @@ struct Doing<'a> {
+     deepest: u32,
+     /// The places of the file of values before this one are kept when the row ends.
+     keep: usize,
++    counts: Option<&'a mut Counts>,
+ }
+ 
+ /// The failure of an instruction that met what the maker of the rows lets nothing be.
+@@ -447,6 +458,7 @@ impl Engine<'_> {
+             depth,
+             deepest,
+             keep: if names { of.named as usize } else { 0 },
++            counts: self.counts.as_deref_mut(),
+         };
+         // The plain places of the use that is under way. They are taken again where
+         // another use begins or ends, and where the file grows.
+@@ -607,6 +619,13 @@ impl Engine<'_> {
+                         count!();
+                         return Ok(Gave::Val(doing.v.own(ins.b, ins.ends & ENDS_B != 0)));
+                     }
++                    Op::EndStep if ins.d == ASKS => {
++                        count!();
++                        match doing.use_of_pack(ins.a) {
++                            Ok(next) => pc = next,
++                            Err(gave) => return Ok(gave),
++                        }
++                    }
+                     Op::EndStep => {
+                         count!();
+                         return Ok(doing.end_step(ins, pc - 1));
+@@ -743,23 +762,80 @@ impl Doing<'_> {
+         }
+     }
+ 
++    /// A use of an action of a pack by a step inside the row: where the row goes on, if the
++    /// host does the action at once. Else the row stops there, or the use has failed.
++    #[inline(never)]
++    fn use_of_pack(&mut self, number: u32) -> Result<usize, Gave> {
++        // Nothing is open in the engine there: the use is a step of the action whose row
++        // this is, and no function and no `??` stands around a step.
++        assert!(
++            !crate::CHECKS
++                || self.frames.is_empty() && self.catches.is_empty() && self.held.is_empty(),
++            "a row stops in the middle of an instruction"
++        );
++        let fell = |failure| Gave::Fell(Box::new((number, failure)));
++        let (Some(counts), Some(ask)) = (&mut self.counts, self.program.ask(number)) else {
++            return Err(fell(broken("a use of an action where none can be")));
++        };
++        let form = &self.forms[ask.form as usize];
++        let Step::Call(call) = &form.blocks[ask.block as usize].steps[ask.step as usize] else {
++            return Err(fell(broken("a use of an action that is none")));
++        };
++        let Callee::OfPack {
++            action,
++            args,
++            names,
++            fits,
++        } = &call.action
++        else {
++            return Err(fell(broken("a use of an action of the file in a row")));
++        };
++        let (action, at) = (&form.pack_actions[*action as usize], (ask.block, ask.step));
++        // The arguments stay in their places until the host has said that it does the action
++        // later: no record is made of them where it does it at once.
++        let places = self.v.some_mut(ask.args, args.len());
++        if !matches!(fits.get(), Fits::Always) {
++            looked_at(form, action, (args, fits), (names, places)).map_err(fell)?;
++        }
++        counts.call().map_err(fell)?;
++        let id = counts.ask();
++        value::hand_out(places.iter(), self.work).map_err(fell)?;
++        let deferred = counts.deferred;
++        let gave = self.facts.act(&Act {
++            action,
++            names,
++            values: places,
++            form,
++            call,
++            at,
++            deferred,
++        });
++        let Some(gave) = gave else {
++            counts.asked = Some(Needs::Call {
++                id,
++                action: action.name.clone(),
++                args: Record::of_names(names.clone(), places.iter_mut().map(take).collect()),
++                at: form.origin_of(call, at),
++                apart: false,
++                deferred,
++            });
++            return Err(Gave::Asks(number));
++        };
++        let value = handed_at_once(gave, self.work).map_err(fell)?;
++        for place in places {
++            value::put(place, Value::None);
++        }
++        if ask.gives != NOTHING {
++            self.v.put(ask.gives, value);
++        }
++        Ok(ask.next as usize)
++    }
++
+     /// A step of an action ends: how the steps go on, with the value of a `return`.
+     #[inline(never)]
+     fn end_step(&mut self, ins: &Ins, at: usize) -> Gave {
+         let flow = match ins.d {
+             0 => Flow::Next,
+-            ASKS => {
+-                // Nothing is open in the engine there: the use is a step of the action whose
+-                // row this is, and no function and no `??` stands around a step.
+-                assert!(
+-                    !crate::CHECKS
+-                        || self.frames.is_empty()
+-                            && self.catches.is_empty()
+-                            && self.held.is_empty(),
+-                    "a row stops in the middle of an instruction"
+-                );
+-                return Gave::Ask(ins.a);
+-            }
+             1 => Flow::Break,
+             2 => Flow::Return,
+             4 => Flow::Continue,
 diff --git c/core/src/examples.rs w/core/src/examples.rs
 index 7261a39c..cc2192ee 100644
 --- c/core/src/examples.rs
@@ -723,8 +1119,48 @@ index b7ccd120..4a7e4dc6 100644
          if fixed {
              out.push_str(", \"fixed\": true");
          }
+diff --git c/core/src/fits.rs w/core/src/fits.rs
+index 5359c293..cb27f5a1 100644
+--- c/core/src/fits.rs
++++ w/core/src/fits.rs
+@@ -11,7 +11,7 @@ use crate::names::{kinds_taken, taken};
+ use crate::ops;
+ use crate::pack::{Kinds, Schema};
+ use crate::reads::plain_from_host;
+-use crate::value::{Record, Value};
++use crate::value::{Names, Record, Value};
+ 
+ /// What takes a value, as the sentence of a [`Misfit`] names it.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -150,7 +150,16 @@ pub(crate) fn from_host(param: &Param, value: &Value) -> Value {
+ /// Why the fields of a record do not fit the schema of an object: the arguments of an
+ /// action are such fields.
+ pub(crate) fn refuses_fields(schema: &Schema, fields: &Record, at: &Spot<'_>) -> Option<Misfit> {
+-    for (name, value) in fields.iter() {
++    refuses_named(schema, (fields.names_held(), fields.values_held()), at)
++}
++
++/// The same of values that stand in no record, each at the place of its name.
++pub(crate) fn refuses_named(
++    schema: &Schema,
++    (names, values): (&Names, &[Value]),
++    at: &Spot<'_>,
++) -> Option<Misfit> {
++    for (name, value) in names.iter().zip(values) {
+         let name = name.as_str();
+         match schema.property(name) {
+             Some(property) => {
+@@ -170,7 +179,7 @@ pub(crate) fn refuses_fields(schema: &Schema, fields: &Record, at: &Spot<'_>) ->
+     let missing = schema
+         .required
+         .iter()
+-        .find(|name| fields.get_str(name).is_none());
++        .find(|name| names.place_of(name).is_none());
+     missing.map(|name| Misfit {
+         about: Spot::Of(name, at).is(Why::Missing),
+         message: format!("{at} needs the field `{name}`"),
 diff --git c/core/src/lib.rs w/core/src/lib.rs
-index f926ccfd..c2ace4d9 100644
+index f926ccfd..d5846bbf 100644
 --- c/core/src/lib.rs
 +++ w/core/src/lib.rs
 @@ -75,7 +75,7 @@ pub use describe::Entry;
@@ -736,7 +1172,118 @@ index f926ccfd..c2ace4d9 100644
  pub use fits::{Misfit, Taker};
  pub use functions::KindSet;
  pub use head::{ActionHead, HeadParam, ParamType};
-@@ -1092,7 +1092,8 @@ impl Loaded {
+@@ -84,8 +84,8 @@ pub use layout::{LayoutError, laid_out};
+ pub use near::Nearest;
+ pub use opens::{OpenElement, Outside};
+ pub use pack::{DataError, Event, Kinds, Limits, NotHeld, Pack, Place, Schema, UnreadField};
+-pub use reference::Facts;
+ pub use reference::steps::Waiting;
++pub use reference::{Act, Facts};
+ pub use rules::{Mode, RuleHead, Watched, answer_of};
+ pub use run::{Counted, Needs, Reply, Run, Spent};
+ pub use said::{Part, Said, SaidPlace, said};
+@@ -658,10 +658,12 @@ impl Loaded {
+         zone: &dyn Zone,
+     ) -> Computed {
+         if !CHECKS {
+-            return self.by_engine(number, units, facts, zone);
++            let work = &mut Work::new(units, self.limits);
++            return self.by_engine(number, work, facts, zone);
+         }
+         let mut told = check::Told::new(facts);
+-        let computed = self.by_engine(number, units, &mut told, zone);
++        let work = &mut Work::new(units, self.limits);
++        let computed = self.by_engine(number, work, &mut told, zone);
+         let mut again = told.again();
+         let by_reference = self.by_reference(number, units, &mut again, zone);
+         again.ended();
+@@ -681,7 +683,8 @@ impl Loaded {
+             return self.compute_checked(name, facts, zone);
+         }
+         let number = self.number(name)?;
+-        Some(self.by_engine(number, self.units, facts, zone))
++        let work = &mut Work::new(self.units, self.limits);
++        Some(self.by_engine(number, work, facts, zone))
+     }
+ 
+     /// Computes a `let` of the file as [`Loaded::compute`] does, held to `most` units
+@@ -700,6 +703,34 @@ impl Loaded {
+         Some(self.compute_number(number, Some(units), facts, zone))
+     }
+ 
++    /// Computes a `let` of the file as [`Loaded::compute`] does, and looks at a word of the
++    /// host while it computes, as a run does with [`Run::stop_at`]: once the word is set, the
++    /// value fails with `limit`, which nothing in the file takes, and the word is put back.
++    pub fn compute_until(
++        &self,
++        name: &str,
++        word: impl Into<StopWord>,
++        facts: &mut dyn Facts,
++        zone: &dyn Zone,
++    ) -> Option<Computed> {
++        let number = self.number(name)?;
++        let mut work = Work::new(self.units, self.limits).watching(Some(word.into()));
++        let mut told = check::Told::new(facts);
++        let facts: &mut dyn Facts = if CHECKS { &mut told } else { told.facts() };
++        let computed = self.by_engine(number, &mut work, facts, zone);
++        // The word may come at any moment, and the reference would find it at another.
++        let failure = computed.value.as_ref().err();
++        let is_limit = failure.is_some_and(|failure| failure.code == FailureCode::Limit);
++        let is_stopped = is_limit && work.take_stopped();
++        if CHECKS && !is_stopped {
++            let mut again = told.again();
++            let by_reference = self.by_reference(number, self.units, &mut again, zone);
++            again.ended();
++            check::same_computed(name, &computed, &by_reference);
++        }
++        Some(computed)
++    }
++
+     /// Computes a `let` of the file and checks itself in any build: by the engine, and
+     /// by the reference with what the host answered the first time. A difference
+     /// between the two ends the program. A module for the web has no reference, and so
+@@ -713,7 +744,8 @@ impl Loaded {
+     ) -> Option<Computed> {
+         let number = self.number(name)?;
+         let mut told = check::Told::new(facts);
+-        let computed = self.by_engine(number, self.units, &mut told, zone);
++        let work = &mut Work::new(self.units, self.limits);
++        let computed = self.by_engine(number, work, &mut told, zone);
+         let mut again = told.again();
+         let by_reference = self.by_reference(number, self.units, &mut again, zone);
+         again.ended();
+@@ -725,18 +757,18 @@ impl Loaded {
+     fn by_engine(
+         &self,
+         number: usize,
+-        units: Option<u64>,
++        work: &mut Work,
+         facts: &mut dyn Facts,
+         zone: &dyn Zone,
+     ) -> Computed {
+-        let mut work = Work::new(units, self.limits);
+         let unit = self.program.of[self.main].lets[number];
+         let mut engine = engine::Engine {
++            counts: None,
+             program: &self.program,
+             forms: self.files(),
+             facts,
+             zone,
+-            work: &mut work,
++            work: &mut *work,
+         };
+         // A value that is computed while another is, by the host that a fact asks,
+         // finds the places lent and takes its own.
+@@ -744,7 +776,7 @@ impl Loaded {
+             Ok(mut places) => engine.unit(&mut places, unit, 0),
+             Err(_) => engine.unit(&mut engine::Files::default(), unit, 0),
+         };
+-        let value = value::out_of_a_run(value, &mut work);
++        let value = value::out_of_a_run(value, work);
+         Computed {
+             value,
+             units: work.units(),
+@@ -1092,7 +1124,8 @@ impl Loaded {
      /// the run began to wait, or once it knows what became of the call. The run does
      /// not ask for that call again. What is wrong is told in a few words: the text has
      /// no such rule, step or name any more, a call has arguments that its action does
@@ -746,7 +1293,7 @@ index f926ccfd..c2ace4d9 100644
      /// then lets the run go, as RFC 0017 says of a run whose file is no longer the
      /// same. That the text of the file is the same is for the host to see, by a hash
      /// that it keeps with the run.
-@@ -1146,7 +1147,8 @@ impl Loaded {
+@@ -1146,7 +1179,8 @@ impl Loaded {
              }
          };
          let uses = written.get_str("uses").ok_or("the run has no uses")?;
@@ -756,10 +1303,469 @@ index f926ccfd..c2ace4d9 100644
          let twin = CHECKS.then(again).transpose()?;
          let before = run::Before {
              units: count("units")?,
+diff --git c/core/src/reference.rs w/core/src/reference.rs
+index ab1e250f..929f8161 100644
+--- c/core/src/reference.rs
++++ w/core/src/reference.rs
+@@ -13,6 +13,7 @@
+ pub(crate) mod steps;
+ 
+ use std::cell::Cell;
++use std::fmt;
+ use std::rc::Rc;
+ 
+ use crate::CHECKS;
+@@ -21,12 +22,14 @@ use crate::engine::{Engine, Files, Flow, Gave, Program, RowAt};
+ use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
+ use crate::fits;
+ use crate::form::{
+-    At, BlockAt, Body, FieldKey, Fits, Form, Node, Order, PackAction, Param, Part, PatternUse, Row,
++    At, BlockAt, Body, Call, FieldKey, Fits, Form, Node, Order, PackAction, Param, Part,
++    PatternUse, Row,
+ };
+ use crate::functions::{FUNCTIONS, patterns};
+ use crate::kinds;
+ use crate::ops::{self, Stars};
+-use crate::run::Reply;
++use crate::run::{Counts, Reply};
++use crate::span::Origin;
+ use crate::time::Zone;
+ use crate::tree::{Operator, Quantity};
+ use crate::value::{self, List, Names, Record, Text, Value};
+@@ -104,6 +107,89 @@ pub trait Facts {
+         let _ = stream;
+         None
+     }
++
++    /// A use of an action of a pack, which the host may do at once: `Some` with what the
++    /// action gave, or with its failure, and the run goes on with that. With `None` the run
++    /// stops, and asks by [`Needs::Call`](crate::Needs::Call).
++    ///
++    /// Each use is asked for, and what a file means does not depend on the answer: the
++    /// arguments were held to the pack, the use has counted toward the calls of the run, and
++    /// what the host gives counts as what it answers to [`Run::go`](crate::Run::go) does. A
++    /// host that wants to see each need, as one that writes them down or has a person allow
++    /// them, gives `None`.
++    ///
++    /// A run may use many actions so before it gives anything back. A host that has other
++    /// work gives `None` once in so many uses, or sets a limit of units. One that ends its
++    /// runs by [`Run::stop_at`](crate::Run::stop_at) looks at its word here as well: the run
++    /// looks at it once in so many units, and does not know how long an action takes. With
++    /// the word set it gives a failure with the code `limit`.
++    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
++        let _ = act;
++        None
++    }
++}
++
++/// A use of an action of a pack, where the host is asked whether it does the action at once:
++/// [`Facts::act`].
++pub struct Act<'a> {
++    pub(crate) action: &'a PackAction,
++    pub(crate) names: &'a Rc<Names>,
++    pub(crate) values: &'a [Value],
++    pub(crate) form: &'a Form,
++    pub(crate) call: &'a Call,
++    pub(crate) at: (BlockAt, u32),
++    pub(crate) deferred: bool,
++}
++
++impl fmt::Debug for Act<'_> {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        let (action, at) = (self.action(), self.at());
++        let mut told = f.debug_struct("Act");
++        told.field("action", &action).field("args", &self.args());
++        told.field("at", &at).field("deferred", &self.deferred);
++        told.finish()
++    }
++}
++
++impl Act<'_> {
++    /// The name of the action. It is the same place in memory for each use that a file
++    /// makes of the action, for as long as the file is loaded.
++    #[must_use]
++    pub fn action(&self) -> &str {
++        &self.action.name
++    }
++
++    /// What the use gives for a parameter. `None` where it gives nothing: what the pack
++    /// says as the `default` of the parameter is for a person, and is not put in.
++    #[must_use]
++    pub fn get(&self, param: &str) -> Option<&Value> {
++        self.values.get(self.names.place_of(param)?)
++    }
++
++    /// The names of what the use gives, each with its value.
++    pub fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
++        let names = self.names.iter().map(Text::as_str);
++        names.zip(self.values)
++    }
++
++    /// The arguments as [`Needs::Call`](crate::Needs::Call) has them.
++    #[must_use]
++    pub fn args(&self) -> Record {
++        Record::of_names(self.names.clone(), self.values.to_vec())
++    }
++
++    /// The step that uses the action.
++    #[must_use]
++    pub fn at(&self) -> Origin {
++        self.form.origin_of(self.call, self.at)
++    }
++
++    /// Whether a step that was put off makes the use, as `deferred` of
++    /// [`Needs::Call`](crate::Needs::Call) says.
++    #[must_use]
++    pub fn is_deferred(&self) -> bool {
++        self.deferred
++    }
+ }
+ 
+ /// The rows of the engine, for a run that is done with them: the steps of the run
+@@ -152,6 +238,34 @@ fn not_built(at: At) -> Box<Failure> {
+     )
+ }
+ 
++/// Holds the arguments of a use to what its action takes, where the engine does the use and
++/// they have to be looked at, or may have to.
++#[inline(never)]
++pub(crate) fn looked_at(
++    form: &Form,
++    action: &PackAction,
++    (args, fits): (&[(Text, At)], &Cell<Fits>),
++    (names, values): (&Rc<Names>, &[Value]),
++) -> Fallible<()> {
++    match fits.get() {
++        Fits::Always => return Ok(()),
++        Fits::Looked => {}
++        Fits::Unused => fits.set(Fits::Used),
++        Fits::Used => {
++            let always = kinds::are_fit(&action.params, (args, names), &form.nodes, &form.kinds);
++            fits.set(if always { Fits::Always } else { Fits::Looked });
++        }
++    }
++    refuses_given(action, names, values)
++}
++
++fn refuses_given(action: &PackAction, names: &Names, values: &[Value]) -> Fallible<()> {
++    match fits::refuses_named(&action.params, (names, values), &Spot::Named(&action.name)) {
++        Some(misfit) => Err(misfit.failure()),
++        None => Ok(()),
++    }
++}
++
+ /// The name of a field, where a key in round brackets gives one: a text.
+ fn key_of(key: Value) -> Fallible<Text> {
+     match key {
+@@ -176,6 +290,7 @@ impl Reference<'_> {
+             facts: &mut *self.facts,
+             zone: self.zone,
+             work: &mut *self.work,
++            counts: None,
+         };
+         Some((engine, &mut *rows.files))
+     }
+@@ -252,7 +367,7 @@ impl Reference<'_> {
+             Gave::Val(value) | Gave::Step(_, value) => Ok(value),
+             Gave::Plain(plain) => Ok(Value::Int(plain)),
+             // The row of a value stops for nothing.
+-            Gave::Ask(_) => Err(not_built(at)),
++            Gave::Asks(_) | Gave::Fell(_) => Err(not_built(at)),
+         }
+     }
+ 
+@@ -272,7 +387,7 @@ impl Reference<'_> {
+             Ok(Gave::Step(flow, value)) => Ok((flow, value)),
+             Ok(Gave::Val(value)) => Ok((Flow::Next, value)),
+             // A step that is done as a whole stops for nothing.
+-            Ok(Gave::Plain(_) | Gave::Ask(_)) => Ok((Flow::Next, Value::None)),
++            Ok(Gave::Plain(_) | Gave::Asks(_) | Gave::Fell(_)) => Ok((Flow::Next, Value::None)),
+             Err(failure) => Err(failure),
+         })
+     }
+@@ -284,10 +399,17 @@ impl Reference<'_> {
+     }
+ 
+     /// Goes on with a row that stops for its host, from one of its instructions.
+-    pub(crate) fn goes_on(&mut self, entry: u32, unit: u32) -> Fallible<Gave> {
++    pub(crate) fn goes_on(
++        &mut self,
++        (entry, unit): (u32, u32),
++        counts: &mut Counts,
++    ) -> Fallible<Gave> {
+         let depth = self.depth;
+         match self.engine() {
+-            Some((mut engine, files)) => engine.run(files, entry, unit, depth, true),
++            Some((mut engine, files)) => {
++                engine.counts = Some(counts);
++                engine.run(files, entry, unit, depth, true)
++            }
+             None => Err(not_built(entry)),
+         }
+     }
+@@ -411,38 +533,12 @@ impl Reference<'_> {
+         (args, fits): (&[(Text, At)], &Cell<Fits>),
+         values: Vec<Value>,
+     ) -> Fallible<Record> {
+-        let given = Record::of_names(names.clone(), values);
+-        if self.rows.is_some() && matches!(fits.get(), Fits::Always) {
+-            return Ok(given);
+-        }
+-        self.looked_at(action, (args, fits), names, given)
+-    }
+-
+-    /// The same where the arguments have to be looked at, or may have to.
+-    #[inline(never)]
+-    fn looked_at(
+-        &self,
+-        action: &PackAction,
+-        (args, fits): (&[(Text, At)], &Cell<Fits>),
+-        names: &Rc<Names>,
+-        given: Record,
+-    ) -> Fallible<Record> {
+-        if self.rows.is_some() {
+-            match fits.get() {
+-                Fits::Always => return Ok(given),
+-                Fits::Looked => {}
+-                Fits::Unused => fits.set(Fits::Used),
+-                Fits::Used => {
+-                    let (nodes, kinds) = (&self.form.nodes, &self.form.kinds);
+-                    let always = kinds::are_fit(&action.params, (args, names), nodes, kinds);
+-                    fits.set(if always { Fits::Always } else { Fits::Looked });
+-                }
+-            }
+-        }
+-        match fits::refuses_fields(&action.params, &given, &Spot::Named(&action.name)) {
+-            Some(misfit) => Err(misfit.failure()),
+-            None => Ok(given),
++        if self.rows.is_none() {
++            refuses_given(action, names, &values)?;
++        } else if !matches!(fits.get(), Fits::Always) {
++            looked_at(self.form, action, (args, fits), (names, &values))?;
+         }
++        Ok(Record::of_names(names.clone(), values))
+     }
+ 
+     /// Computes a value.
+diff --git c/core/src/reference/steps.rs w/core/src/reference/steps.rs
+index 38c1835e..b25068b8 100644
+--- c/core/src/reference/steps.rs
++++ w/core/src/reference/steps.rs
+@@ -16,7 +16,7 @@ mod written;
+ pub use written::Waiting;
+ pub(crate) use written::stands;
+ 
+-use super::{Reference, Rows, wrong_kind};
++use super::{Act, Reference, Rows, wrong_kind};
+ use crate::about::Spot;
+ use crate::engine::{Flow, Gave, NOTHING, Places, RowAt, actions_too_deep};
+ use crate::failure::{Failure, FailureCode, Fallible, Work};
+@@ -405,6 +405,22 @@ fn handed(failure: Box<Failure>, work: &mut Work) -> Box<Failure> {
+     }
+ }
+ 
++/// What a host gave that did an action at once: held to the sizes of values, and counted as
++/// what made it, as what it answers.
++#[inline]
++pub(crate) fn handed_at_once(gave: Fallible<Value>, work: &mut Work) -> Fallible<Value> {
++    match gave {
++        // Most actions give nothing, and nothing is counted for it.
++        Ok(Value::None) => Ok(Value::None),
++        Ok(value) => {
++            value.count_made(work)?;
++            value.hand_over();
++            Ok(value)
++        }
++        Err(failure) => Err(handed(failure, work)),
++    }
++}
++
+ /// The same for the failure of a use that the host did apart: what it carries is
+ /// what a run of the same file made, and may hold a list in more than one place,
+ /// which is counted once.
+@@ -1578,19 +1594,34 @@ impl Machine {
+     }
+ 
+     /// Goes on with the row of a loop until it ends, or stops at a use of an action of a
+-    /// pack: the host is asked for that.
++    /// pack: the host is asked for that. Where it does the action at once, the row goes on.
+     fn row_goes(
+         &mut self,
+         cx: &mut Reference<'_>,
+         counts: &mut Counts,
+         entry: u32,
+     ) -> Option<Needs> {
+-        let form = cx.form;
+         let Some(Doing::Row(row)) = self.frames.last_mut()?.doing.last_mut() else {
+             return None;
+         };
+-        let ask = match cx.goes_on(entry, row.unit) {
+-            Ok(Gave::Ask(ask)) => ask,
++        counts.deferred = row.deferred;
++        match cx.goes_on((entry, row.unit), counts) {
++            // The host does the action later.
++            Ok(Gave::Asks(ask)) => {
++                row.ask = ask;
++                if let Some(Needs::Call { id, args, .. }) = &counts.asked {
++                    row.id = *id;
++                    row.args = Some(args.clone());
++                }
++                counts.asked.take()
++            }
++            // A use failed at once, as one try of a use whose step is done alone does.
++            Ok(Gave::Fell(fell)) => {
++                let (ask, mut failure) = *fell;
++                row.ask = ask;
++                self.out_of_failed_row(cx, &mut failure);
++                self.failed(cx, counts, failure)
++            }
+             // The loop has ended, or an instruction of it failed.
+             gave => {
+                 self.out_of_row(cx.rows.as_mut());
+@@ -1599,57 +1630,13 @@ impl Machine {
+                         if let Some(exit) = Exit::of(flow, value) {
+                             self.leave(exit);
+                         }
+-                        return None;
++                        None
+                     }
+-                    Ok(_) => return None,
+-                    Err(failure) => return self.failed(cx, counts, failure),
++                    Ok(_) => None,
++                    Err(failure) => self.failed(cx, counts, failure),
+                 }
+             }
+-        };
+-        row.ask = ask;
+-        let rows = cx.rows.as_mut()?;
+-        let ask = rows.program.ask(ask)?;
+-        let at = (ask.block, ask.step);
+-        let Step::Call(call) = step_of(form, at) else {
+-            return None;
+-        };
+-        let Callee::OfPack {
+-            action,
+-            args,
+-            names,
+-            fits,
+-        } = &call.action
+-        else {
+-            return None;
+-        };
+-        let action = &form.pack_actions[*action as usize];
+-        let values = rows.files.taken(ask.args, args.len());
+-        // As one try of a use whose step is done alone.
+-        macro_rules! tried {
+-            ($fallible:expr) => {
+-                match $fallible {
+-                    Ok(given) => given,
+-                    Err(mut failure) => {
+-                        self.out_of_failed_row(cx, &mut failure);
+-                        return self.failed(cx, counts, failure);
+-                    }
+-                }
+-            };
+         }
+-        let args = tried!(cx.held_to_pack(action, names, (args, fits), values));
+-        tried!(counts.call());
+-        tried!(args.hand_out(cx.work));
+-        let id = counts.ask();
+-        row.id = id;
+-        row.args = Some(args.clone());
+-        Some(Needs::Call {
+-            id,
+-            action: action.name.clone(),
+-            args,
+-            at: form.origin_of(call, at),
+-            apart: false,
+-            deferred: row.deferred,
+-        })
+     }
+ 
+     /// Gives up the row that is open, if one is, where it stopped: the loop is over, and the
+@@ -1954,6 +1941,14 @@ impl Machine {
+                 }
+                 calling.waits = Waits::Nothing;
+             }
++            // The host cannot let the run wait: the use has failed with that, and no try of
++            // it follows.
++            (Waits::Pause { id: asked, .. }, Some((id, Reply::Failed(failure))))
++                if *asked == id =>
++            {
++                let failure = handed(failure, cx.work);
++                return self.use_failed(cx, counts, failure);
++            }
+             _ => {
+                 self.pop();
+                 return self.failed(cx, counts, not_asked());
+@@ -2021,7 +2016,7 @@ impl Machine {
+         }
+         // One try of the use.
+         match (&call.action, &calling.given) {
+-            (Callee::OfPack { action, .. }, Some(Given::OfPack(args))) => {
++            (Callee::OfPack { action, names, .. }, Some(Given::OfPack(args))) => {
+                 if let Err(failure) = counts.call() {
+                     return self.use_failed(cx, counts, failure);
+                 }
+@@ -2029,16 +2024,31 @@ impl Machine {
+                     return self.use_failed(cx, counts, failure);
+                 }
+                 let id = counts.ask();
+-                calling.waits = Waits::Answer(id);
+-                let action = form.pack_actions[*action as usize].name.clone();
+-                let (args, at) = (args.clone(), form.origin_of(call, calling.at));
++                let action = &form.pack_actions[*action as usize];
++                let (args, at) = (args.clone(), calling.at);
++                let deferred = self.is_put_off();
++                if let Some(gave) = cx.facts.act(&Act {
++                    action,
++                    names,
++                    values: args.values_held(),
++                    form,
++                    call,
++                    at,
++                    deferred,
++                }) {
++                    let gave = handed_at_once(gave, cx.work);
++                    return self.gave(cx, counts, gave);
++                }
++                if let Some(Doing::Call(calling)) = self.last() {
++                    calling.waits = Waits::Answer(id);
++                }
+                 Some(Needs::Call {
+                     id,
+-                    action,
++                    action: action.name.clone(),
+                     args,
+-                    at,
++                    at: form.origin_of(call, at),
+                     apart: false,
+-                    deferred: self.is_put_off(),
++                    deferred,
+                 })
+             }
+             (
 diff --git c/core/src/reference/steps/beside.rs w/core/src/reference/steps/beside.rs
-index de35c779..fddddf0a 100644
+index de35c779..be7ee364 100644
 --- c/core/src/reference/steps/beside.rs
 +++ w/core/src/reference/steps/beside.rs
+@@ -13,13 +13,13 @@
+ //! begins, while the call and the place have room for one.
+ 
+ use super::{
+-    Doing, Exit, Given, Look, Looping, Machine, StepAt, handed, handed_back, not_asked, reached,
+-    step_of,
++    Doing, Exit, Given, Look, Looping, Machine, StepAt, handed, handed_at_once, handed_back,
++    not_asked, reached, step_of,
+ };
+ use crate::apart::{Sent, UseApart};
+ use crate::failure::{Failure, FailureCode, Fallible};
+ use crate::form::{Call, Callee, Each, Form, Step};
+-use crate::reference::{Reference, wrong_kind};
++use crate::reference::{Act, Reference, wrong_kind};
+ use crate::run::{Counts, Needs, Reply};
+ use crate::value::{self, Value};
+ 
 @@ -164,6 +164,9 @@ enum Turned {
      Asks(Needs),
      /// The use goes on, and waits.
@@ -830,7 +1836,7 @@ index de35c779..fddddf0a 100644
      /// The next element for which the action is used, and its use.
      fn begin(
          &mut self,
-@@ -463,13 +486,29 @@ impl Beside {
+@@ -463,19 +486,35 @@ impl Beside {
          self.tries(around, cx, counts, self.uses.len() - 1)
      }
  
@@ -861,7 +1867,56 @@ index de35c779..fddddf0a 100644
      ) -> Turned {
          if self.is_spent(counts) {
              return self.ended(around, cx, counts, at, Err(Fell::Reached));
-@@ -695,7 +734,7 @@ impl Beside {
+         }
+         match (&around.call.action, &self.uses[at].given) {
+-            (Callee::OfPack { action, .. }, Given::OfPack(args)) => {
++            (Callee::OfPack { action, names, .. }, Given::OfPack(args)) => {
+                 if let Err(failure) = counts.call() {
+                     return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
+                 }
+@@ -483,9 +522,22 @@ impl Beside {
+                     return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
+                 }
+                 let id = counts.ask();
++                let action = &around.form.pack_actions[*action as usize];
++                if let Some(gave) = cx.facts.act(&Act {
++                    action,
++                    names,
++                    values: args.values_held(),
++                    form: around.form,
++                    call: around.call,
++                    at: around.at,
++                    deferred: around.deferred,
++                }) {
++                    let gave = handed_at_once(gave, cx.work).map_err(Fell::Failed);
++                    return self.ended(around, cx, counts, at, gave);
++                }
+                 let needs = Needs::Call {
+                     id,
+-                    action: around.form.pack_actions[*action as usize].name.clone(),
++                    action: action.name.clone(),
+                     args: args.clone(),
+                     at: around.form.origin_of(around.call, around.at),
+                     apart: around.each.apart,
+@@ -585,8 +637,15 @@ impl Beside {
+                 self.ended(around, cx, counts, at, outcome)
+             }
+             Going::Pausing { rests, .. } => {
+-                if !matches!(reply, Reply::Go) {
+-                    return self.ended(around, cx, counts, at, Err(Fell::Misled));
++                match reply {
++                    Reply::Go => {}
++                    // The host cannot let the run wait: no try of the use follows.
++                    Reply::Failed(failure) => {
++                        let failure = handed(failure, cx.work);
++                        self.uses[at].tries = 0;
++                        return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
++                    }
++                    _ => return self.ended(around, cx, counts, at, Err(Fell::Misled)),
+                 }
+                 if *rests {
+                     counts.rested(cx.work);
+@@ -695,7 +754,7 @@ impl Beside {
              {
                  one.tries -= 1;
                  let Some(wait) = around.call.retry.as_ref().and_then(|retry| retry.wait) else {
@@ -907,6 +1962,64 @@ index 3833f350..6e50099c 100644
          }
          let mut at = (forms.len().saturating_sub(1) as u32, action);
          let mut frames = Vec::with_capacity(uses.len());
+diff --git c/core/src/run.rs w/core/src/run.rs
+index 85ece76a..7c70eec8 100644
+--- c/core/src/run.rs
++++ w/core/src/run.rs
+@@ -202,6 +202,10 @@ pub(crate) struct Counts {
+     refused: bool,
+     /// The number of the next thing that is asked of the host.
+     pub(crate) next_id: u32,
++    /// Whether the row that is done now is of steps that were put off.
++    pub(crate) deferred: bool,
++    /// The use at which a row stopped, until the steps of the run say it to the host.
++    pub(crate) asked: Option<Needs>,
+     /// The word by which the host ends the run while it computes, where it gave one.
+     stop: Option<StopWord>,
+     /// Whether the host has ended the run by that word.
+@@ -237,6 +241,8 @@ impl Counts {
+             over: false,
+             refused: false,
+             next_id: 0,
++            deferred: false,
++            asked: None,
+             stop: None,
+             stopped: false,
+             stopped_at: Vec::new(),
+diff --git c/core/src/value.rs w/core/src/value.rs
+index 20256955..6204c55d 100644
+--- c/core/src/value.rs
++++ w/core/src/value.rs
+@@ -1648,6 +1648,11 @@ impl Names {
+         }
+     }
+ 
++    /// The names, in their order.
++    pub(crate) fn iter(&self) -> std::slice::Iter<'_, Text> {
++        self.all.iter()
++    }
++
+     /// Puts a name at the end that is not among them.
+     pub(crate) fn add(&mut self, name: Text) {
+         let at = self.all.len();
+@@ -1801,6 +1806,17 @@ impl Record {
+         }
+     }
+ 
++    /// The same, to look at.
++    #[inline]
++    pub(crate) fn names_held(&self) -> &Names {
++        &self.0.names
++    }
++
++    /// The values of its fields, in the order of its names.
++    pub(crate) fn values_held(&self) -> &[Value] {
++        &self.0.values
++    }
++
+     /// Says of each field that it was handed over between the run and its host: see
+     /// [`Handed`].
+     pub(crate) fn hand_over(&self) {
 diff --git c/core/tests/answers.rs w/core/tests/answers.rs
 index aa7bfc2c..29d8eb9a 100644
 --- c/core/tests/answers.rs
@@ -961,6 +2074,405 @@ index aa7bfc2c..29d8eb9a 100644
 +    let (line, _) = waiting(&high, 100);
 +    assert!(line.contains("more than 100 deep"), "{line}");
 +}
+diff --git c/core/tests/at_once.rs w/core/tests/at_once.rs
+new file mode 100644
+index 00000000..5017a798
+--- /dev/null
++++ w/core/tests/at_once.rs
+@@ -0,0 +1,393 @@
++//! An action that the host does at once ([`Facts::act`]): a run goes on as one that stops for
++//! each use, and comes to the same.
++
++use cotl_core::{
++    Act, Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Needs, Pack, Place,
++    Record, Reply, UseError, Used, Value, load,
++};
++
++const DESK: &str = r#"{"pack": "desk", "version": 1,
++  "actions": [
++    {"name": "say", "main": "text", "params": {"type": "object", "additionalProperties": false,
++      "properties": {"text": {"type": "string"}, "loud": {"type": "boolean", "default": true}},
++      "required": ["text"]}},
++    {"name": "echo", "main": "value", "params": {"type": "object", "properties": {"value": {}}}},
++    {"name": "boom", "main": "code", "params": {"type": "object",
++      "properties": {"code": {"type": "string"}, "left": {}}}}
++  ]}"#;
++
++struct NoFiles;
++
++impl Files for NoFiles {
++    fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
++        Err(format!("no file `{path}`").into())
++    }
++}
++
++fn loaded(source: &str, limits: &str) -> Loaded {
++    let place =
++        format!(r#"{{"place": "run", "level": 3, "packs": ["desk"], "parallel": 4{limits}}}"#);
++    let packs = vec![Pack::from_json(DESK).expect("the pack")];
++    let host = Host::new(Place::from_json(&place).expect("the place"), packs).expect("the host");
++    load("at_once.cotl", source, &host, &mut NoFiles)
++        .unwrap_or_else(|findings| panic!("{source}\n{findings:#?}"))
++}
++
++/// A value as these tests write it.
++fn shown(value: &Value) -> String {
++    match value {
++        Value::Text(text) => format!("{:?}", text.as_str()),
++        Value::Int(int) => int.to_string(),
++        Value::List(list) => {
++            let all: Vec<String> = list.iter().map(shown).collect();
++            format!("[{}]", all.join(", "))
++        }
++        Value::Record(record) => fields(record),
++        Value::Bytes(bytes) => format!("b{:?}", String::from_utf8_lossy(bytes.as_slice())),
++        other => format!("{other:?}"),
++    }
++}
++
++fn fields(record: &Record) -> String {
++    let all = record
++        .iter()
++        .map(|(name, value)| format!("{}: {}", name.as_str(), shown(value)));
++    format!("{{{}}}", all.collect::<Vec<_>>().join(", "))
++}
++
++/// Which uses the host does at once.
++#[derive(Clone, Copy, Debug, PartialEq)]
++enum Now {
++    None,
++    Every,
++    Second,
++    Named(&'static str),
++}
++
++/// A host that writes down each use and holds what it was given to the end.
++struct Desk {
++    now: Now,
++    asked: Vec<String>,
++    /// Each use that it was asked to do at once, whether it did or not.
++    offered: usize,
++    /// How often an action was used that it did not do at once.
++    stopped: usize,
++    held: Vec<(Record, String)>,
++}
++
++impl Facts for Desk {
++    fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
++        panic!("no fact `{name}`")
++    }
++
++    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
++        self.offered += 1;
++        let does = match self.now {
++            Now::None => false,
++            Now::Every => true,
++            Now::Second => self.offered.is_multiple_of(2),
++            Now::Named(name) => act.action() == name,
++        };
++        does.then(|| self.does(act.action(), &act.args(), act.at().line, act.is_deferred()))
++    }
++}
++
++impl Desk {
++    fn new(now: Now) -> Self {
++        Self {
++            now,
++            asked: Vec::new(),
++            offered: 0,
++            stopped: 0,
++            held: Vec::new(),
++        }
++    }
++
++    fn does(&mut self, action: &str, args: &Record, line: u32, deferred: bool) -> Fallible<Value> {
++        let shown = fields(args);
++        let put_off = if deferred { " put off" } else { "" };
++        self.asked.push(format!("{line} {action}{put_off} {shown}"));
++        self.held.push((args.clone(), shown));
++        match action {
++            "say" => Ok(Value::None),
++            "echo" => Ok(args.get_str("value").cloned().unwrap_or(Value::None)),
++            _ => {
++                let Some(Value::Text(code)) = args.get_str("code") else {
++                    panic!("{args:?}")
++                };
++                let left = args.get_str("left").cloned().unwrap_or(Value::None);
++                let mut failure = Failure::new(FailureCode::named(code.as_str()), "boom");
++                failure.result = left;
++                Err(failure)
++            }
++        }
++    }
++}
++
++/// What a run asked, how it ended, what it counted, and how often it stopped.
++fn ran(loaded: &Loaded, now: Now) -> (Vec<String>, String, u64, u64, usize) {
++    let mut desk = Desk::new(now);
++    let mut run = loaded.start("main", Record::default()).expect("`main`");
++    let mut needs = run.go(None, &mut desk, &Ahead(0));
++    let how = loop {
++        let answer = match needs {
++            Needs::Call {
++                id,
++                action,
++                args,
++                at,
++                deferred,
++                ..
++            } => {
++                desk.stopped += 1;
++                match desk.does(&action, &args, at.line, deferred) {
++                    Ok(value) => (id, Reply::Gave(value)),
++                    Err(failure) => (id, Reply::Failed(failure)),
++                }
++            }
++            Needs::Wait { id, .. } => (id, Reply::Go),
++            Needs::Done(value) => break format!("done {}", shown(&value)),
++            Needs::Failed(failure) => {
++                let (code, line) = (failure.code.as_str(), failure.at.as_ref().map(|at| at.line));
++                break format!(
++                    "failed {code} {line:?} {}: {}",
++                    failure.message,
++                    shown(&failure.result)
++                );
++            }
++            other => panic!("{other:?}"),
++        };
++        needs = run.go(Some(answer), &mut desk, &Ahead(0));
++    };
++    // What the host holds stays as it was given, whatever the file did with it afterwards.
++    for (args, shown) in &desk.held {
++        assert_eq!(&fields(args), shown);
++    }
++    assert!(desk.offered >= desk.asked.len());
++    (desk.asked, how, run.units(), run.calls(), desk.stopped)
++}
++
++/// Runs a file with a host that does none, every one and some of its actions at once: each run
++/// comes to the same. Gives what came of it.
++#[track_caller]
++fn same(source: &str, limits: &str) -> (Vec<String>, String, u64, u64) {
++    let loaded = loaded(source, limits);
++    let plain = ran(&loaded, Now::None);
++    assert_eq!(plain.4, plain.0.len(), "a run stops for each use");
++    for now in [Now::Every, Now::Second, Now::Named("echo")] {
++        let other = ran(&loaded, now);
++        let told = |ran: &(Vec<String>, String, u64, u64, usize)| {
++            (ran.0.clone(), ran.1.clone(), ran.2, ran.3)
++        };
++        assert_eq!(told(&other), told(&plain), "{now:?} {limits}\n{source}");
++        if now == Now::Every {
++            assert_eq!(
++                other.4, 0,
++                "a run of which each use is done at once never stops"
++            );
++        }
++    }
++    (plain.0, plain.1, plain.2, plain.3)
++}
++
++/// One of everything that a use may be.
++const WHOLE: &str = r#"
++action _own(x: int) {
++  defer { say f"out {x}" }
++  echo x * 2 as got
++  if x == 3 { boom "odd" left=x }
++  return got
++}
++
++action main() {
++  defer { say "last" loud=false }
++  let kept = [1, 2]
++  echo kept as again
++  set kept += [3]
++  say f"{len(again)} of {len(kept)}"
++  for x in range(4) {
++    echo {n: x, all: kept} as got
++    set kept += [got.n]
++    if x == 2 { continue }
++    say f"{x}" loud=x == 1
++  }
++  for x in [1, 2, 3] where x > 1 {
++    boom "busy" left=x retry 2 else { say failed.code }
++    boom "gone" left=x retry 1 wait 1s else { say text(failed.result) }
++  }
++  echo x + 1 each x in range(5) where x != 2 take 3 as all
++  _own x each x in [1, 2, 3] as own else { say f"{failed.message} {failed.result}" }
++  _own x each x in [1, 2] concurrent 2 as beside
++  echo x each x in kept concurrent 3 as more
++  say bad.word else { say failed.code }
++  let of = utf8.encode("a long text whose parts are taken out of it, each by itself")
++  for n in range(3) {
++    echo slice(of, n, n + 9) as part
++    echo {twice: [part, slice(of, n, n + 9)], once: slice(of, 2)} as parts
++    say text(len(parts.once))
++  }
++  return {all: all, own: own, beside: beside, more: more, kept: kept}
++}
++"#;
++
++#[test]
++fn a_run_comes_to_the_same() {
++    let source = WHOLE.replace("bad.word", "main_of({})");
++    let source = format!("fn main_of(x) = x\n{source}");
++    let (asked, how, units, calls) = same(&source, "");
++    assert!(how.starts_with("done "), "{how}");
++    assert_eq!(calls, asked.len() as u64);
++    // The use whose argument does not fit never comes to the host, and no default is put in.
++    assert!(
++        asked.iter().any(|line| line.contains("bad_arguments")),
++        "{asked:#?}"
++    );
++    assert!(asked.iter().any(|line| line.contains("put off")));
++    // Wherever a limit of the place ends it, it ends there. The units begin anew after a wait.
++    let mut ended = 0;
++    for most in (1..=units).step_by(5) {
++        let (_, how, ..) = same(&source, &format!(", \"units\": {most}"));
++        ended += usize::from(how.starts_with("failed limit"));
++    }
++    assert!(ended > 30, "{ended}");
++    for most in 0..=calls {
++        let (_, how, ..) = same(&source, &format!(", \"calls\": {most}"));
++        assert!(
++            most == calls || how.starts_with("failed limit"),
++            "{most} {how}"
++        );
++    }
++}
++
++/// However many uses follow one another, a use takes no room that the one before it has: as
++/// steps behind one another, in a loop, for each element, and as tries of one use.
++#[test]
++fn many_uses_take_no_more_room_than_one() {
++    let steps = "  echo 1\n".repeat(10_000);
++    same(&format!("action main() {{\n{steps}}}\n"), "");
++    let many = [
++        "for x in range(10_000) { echo x }",
++        "echo x each x in range(10_000)",
++        "echo x each x in range(10_000) concurrent 2",
++        "boom \"busy\" retry 10_000 else pass",
++        "boom \"busy\" retry 10_000 each x in [1, 2] else pass",
++        "boom \"busy\" retry 10_000 each x in [1, 2] concurrent 2 else pass",
++        "for x in [1] { boom \"busy\" retry 10_000 else pass }",
++    ];
++    for step in many {
++        let (_, how, _, calls) = same(&format!("action main() {{\n  {step}\n}}\n"), "");
++        assert!(how.starts_with("done "), "{how}");
++        assert!(calls >= 10_000, "{step}");
++    }
++}
++
++/// What a host gives at once is held to the sizes of values, and so is what it fails with.
++#[test]
++fn what_is_given_is_held_to_the_sizes_of_values() {
++    for step in [
++        "echo of as got",
++        "for x in [1] { echo of as got }",
++        "echo of each x in [1, 2] concurrent 2 as got",
++        "boom \"big\" left=of else pass",
++        "for x in [1] { boom \"big\" left=of else pass }",
++    ] {
++        let source = format!(
++            "action main() {{\n  let of = join([\"{}\" for n in range(9)], \"\")\n  {step}\n}}\n",
++            "x".repeat(1_000)
++        );
++        let (_, how, units, _) = same(&source, "");
++        assert!(how.starts_with("done "), "{step}: {how}");
++        // Each 64 bytes of what was given count as one unit, and nearly nothing comes behind it.
++        let most = units - 100;
++        let (_, how, ..) = same(&source, &format!(", \"units\": {most}"));
++        assert!(how.starts_with("failed limit"), "{step}: {how}");
++    }
++}
++
++/// Of uses that go on beside one another, one whose action is done at once goes on before the
++/// others begin.
++#[test]
++fn a_use_that_is_done_at_once_goes_on_first() {
++    let source = r#"
++action _two(x: int) {
++  echo x
++  say f"{x}"
++}
++action main() { _two x each x in [1, 2] concurrent 2 }
++"#;
++    let loaded = loaded(source, "");
++    let order = |now: Now| {
++        let mut desk = Desk::new(now);
++        let mut run = loaded.start("main", Record::default()).expect("`main`");
++        let mut needs = run.go(None, &mut desk, &Ahead(0));
++        let mut open = Vec::new();
++        loop {
++            needs = match needs {
++                Needs::Call {
++                    id,
++                    action,
++                    args,
++                    at,
++                    ..
++                } => {
++                    let gave = desk.does(&action, &args, at.line, false).expect("it gives");
++                    open.push((id, Reply::Gave(gave)));
++                    run.go(None, &mut desk, &Ahead(0))
++                }
++                Needs::Answers => run.go(Some(open.remove(0)), &mut desk, &Ahead(0)),
++                Needs::Done(_) => break desk.asked,
++                other => panic!("{other:?}"),
++            };
++        }
++    };
++    let (echo, say) = (
++        |x| format!("3 echo {{value: {x}}}"),
++        |x| format!("4 say {{text: \"{x}\"}}"),
++    );
++    assert_eq!(order(Now::None), [echo(1), echo(2), say(1), say(2)]);
++    assert_eq!(order(Now::Every), [echo(1), say(1), echo(2), say(2)]);
++    assert_eq!(order(Now::Named("say")), [echo(1), echo(2), say(1), say(2)]);
++    assert_eq!(
++        order(Now::Named("echo")),
++        [echo(1), say(1), echo(2), say(2)]
++    );
++}
++
++/// A host that cannot let a run wait between two tries says so, and no try follows: the use has
++/// failed with what the host says.
++#[test]
++fn a_wait_between_tries_that_the_host_refuses() {
++    for (step, line) in [
++        ("boom \"busy\" retry 3 wait 1s", 2),
++        ("for x in [1] { boom \"busy\" retry 3 wait 1s }", 2),
++        (
++            "boom \"busy\" retry 3 wait 1s each x in [1] concurrent 2",
++            2,
++        ),
++    ] {
++        for otherwise in ["", " else { return failed.message }"] {
++            let source = match step.strip_suffix(" }") {
++                Some(step) => format!("action main() {{\n  {step}{otherwise} }}\n}}\n"),
++                None => format!("action main() {{\n  {step}{otherwise}\n}}\n"),
++            };
++            let loaded = loaded(&source, "");
++            let mut desk = Desk::new(Now::Every);
++            let mut run = loaded.start("main", Record::default()).expect("`main`");
++            let Needs::Wait { id, .. } = run.go(None, &mut desk, &Ahead(0)) else {
++                panic!("{source}")
++            };
++            let refused = Failure::new(FailureCode::Refused, "no room to wait");
++            let needs = run.go(Some((id, Reply::Failed(refused))), &mut desk, &Ahead(0));
++            match needs {
++                Needs::Failed(failure) if otherwise.is_empty() => {
++                    assert_eq!(failure.message, "no room to wait");
++                    assert_eq!(failure.code, FailureCode::Refused);
++                    assert_eq!(failure.at.map(|at| at.line), Some(line), "{source}");
++                }
++                Needs::Done(value) => assert_eq!(shown(&value), r#""no room to wait""#),
++                other => panic!("{other:?}\n{source}"),
++            }
++            assert_eq!(desk.asked.len(), 1, "{source}");
++        }
++    }
++}
 diff --git c/core/tests/blocks.rs w/core/tests/blocks.rs
 index 91875af0..aac961c8 100644
 --- c/core/tests/blocks.rs
@@ -1011,10 +2523,139 @@ index 91875af0..aac961c8 100644
          let is_quick = (0..8).any(|_| read(&long) < most);
          assert!(
 diff --git c/core/tests/steps.rs w/core/tests/steps.rs
-index 8700c095..78cbbd69 100644
+index 8700c095..4f68e126 100644
 --- c/core/tests/steps.rs
 +++ w/core/tests/steps.rs
-@@ -3102,6 +3102,45 @@ action empty() {
+@@ -14,7 +14,7 @@ use std::collections::HashMap;
+ use cotl_core::tools::Work;
+ use cotl_core::tools::function_named;
+ use cotl_core::{
+-    Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, Nearest,
++    Act, Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, Nearest,
+     Needs, Pack, Place, Record, Reply, Run, Spent, UseError, Used, Value, Waiting, action_heads,
+     load, load_with,
+ };
+@@ -113,9 +113,11 @@ struct Desk {
+     /// The streams whose end was made as an answer, by the number of what was asked:
+     /// each is forgotten when the run is given that answer.
+     ends: HashMap<u32, u32>,
+-    /// Which elements of a stream the host has at hand: none of them, every one, or every
+-    /// second one and so on.
++    /// Which elements of a stream the host has at hand, and which actions it does at once:
++    /// none of them, every one, or every second one and so on.
+     at_hand: usize,
++    /// Where each use of an action stands, and whether it is of a step that was put off.
++    from: Vec<(u32, bool)>,
+ }
+ 
+ impl Facts for Desk {
+@@ -131,7 +133,7 @@ impl Facts for Desk {
+     }
+ 
+     fn next_element(&mut self, stream: u32) -> Option<Reply> {
+-        if self.at_hand == 0 || !self.asked.len().is_multiple_of(self.at_hand) {
++        if !self.has_at_hand() {
+             return None;
+         }
+         let reply = self.gives_next(stream);
+@@ -140,9 +142,40 @@ impl Facts for Desk {
+         }
+         Some(reply)
+     }
++
++    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
++        if !self.has_at_hand() {
++            return None;
++        }
++        let args = act.args();
++        for (name, value) in act.iter() {
++            assert!(
++                act.get(name).is_some_and(|given| given.equals(value)),
++                "{name}"
++            );
++        }
++        assert_eq!(act.iter().count(), args.len());
++        assert!(act.get("nothing").is_none());
++        self.came(act.action(), &args, act.at().line, act.is_deferred());
++        match self.does(act.action(), &args) {
++            Reply::Gave(value) => Some(Ok(value)),
++            Reply::Failed(failure) => Some(Err(failure)),
++            other => panic!("{other:?}"),
++        }
++    }
+ }
+ 
+ impl Desk {
++    fn has_at_hand(&self) -> bool {
++        self.at_hand > 0 && self.asked.len().is_multiple_of(self.at_hand)
++    }
++
++    /// A use of an action came.
++    fn came(&mut self, action: &str, args: &Record, line: u32, deferred: bool) {
++        self.asked.push(format!("{action} {}", arguments(args)));
++        self.from.push((line, deferred));
++    }
++
+     /// The next element of a stream that is open, or its end.
+     fn gives_next(&mut self, stream: u32) -> Reply {
+         let Some((name, left, fails)) = self.streams.get_mut(&stream) else {
+@@ -216,9 +249,14 @@ impl Desk {
+     fn answer(&mut self, needs: Needs) -> Result<(u32, Reply), Needs> {
+         match needs {
+             Needs::Call {
+-                id, action, args, ..
++                id,
++                action,
++                args,
++                at,
++                deferred,
++                ..
+             } => {
+-                self.asked.push(format!("{action} {}", arguments(&args)));
++                self.came(&action, &args, at.line, deferred);
+                 Ok((id, self.does(&action, &args)))
+             }
+             Needs::Wait { id, time, .. } => {
+@@ -326,6 +364,7 @@ type Given<'a> = &'a [(&'a str, Value)];
+ /// What a run of an action asked of its host, how it ended, and its units and calls.
+ struct Ran {
+     asked: Vec<String>,
++    from: Vec<(u32, bool)>,
+     how: String,
+     units: u64,
+     calls: u64,
+@@ -334,12 +373,14 @@ struct Ran {
+ 
+ /// Runs an action, with a host that is asked for each element of a stream. One that has them
+ /// at hand, all or some, sees the same: what is asked in which order, the end and the counts.
++/// So does one that does actions at once, all or some.
+ #[track_caller]
+ fn ran_at(source: &str, limits: &str, action: &str, args: &[(&str, Value)]) -> Ran {
+     let ran = ran_by(source, limits, action, args, 0);
+     for at_hand in 1..=3 {
+         let other = ran_by(source, limits, action, args, at_hand);
+         assert_eq!(other.asked, ran.asked, "with elements at hand, {at_hand}");
++        assert_eq!(other.from, ran.from, "with elements at hand, {at_hand}");
+         let end = |ran: &Ran| (ran.how.clone(), ran.units, ran.calls);
+         assert_eq!(end(&other), end(&ran), "with elements at hand, {at_hand}");
+     }
+@@ -359,6 +400,7 @@ fn ran_by(source: &str, limits: &str, action: &str, args: &[(&str, Value)], at_h
+     let how = desk.goes_on(&mut run, first);
+     Ran {
+         asked: desk.asked,
++        from: desk.from,
+         how,
+         units: run.units(),
+         calls: run.calls(),
+@@ -471,6 +513,7 @@ fn overlapped(source: &str, limits: &str, action: &str, args: Given, first: Firs
+     let (how, most) = overlaps(&mut desk, &mut run, begun, first);
+     let ran = Ran {
+         asked: desk.asked,
++        from: desk.from,
+         how,
+         units: run.units(),
+         calls: run.calls(),
+@@ -3102,6 +3145,45 @@ action empty() {
      assert_ran(&ran, &[], "done []");
  }
  
@@ -1060,6 +2701,90 @@ index 8700c095..78cbbd69 100644
  #[test]
  fn a_parallel_that_is_no_number_of_uses() {
      let source = r#"
+diff --git c/core/tests/steps/storm.rs w/core/tests/steps/storm.rs
+index 85afc800..bfde82c1 100644
+--- c/core/tests/steps/storm.rs
++++ w/core/tests/steps/storm.rs
+@@ -43,12 +43,17 @@ fn stormed_of(loaded: &Loaded, order: u64, ends_after: Option<usize>) -> (Ran, u
+     // The run is done by the engine and by the reference beside it, and the two are
+     // held against each other, in a build with optimizations as in one without.
+     let mut run = (loaded.start_checked("main", Record::default())).expect("`main`");
+-    let mut desk = Desk::default();
++    // The last of the orders is that of a host that does every second action at once.
++    let mut desk = Desk {
++        at_hand: if order == 3 { 2 } else { 0 },
++        ..Desk::default()
++    };
+     let begun = run.go(None, &mut desk, &Ahead(0));
+     let first = First::Mixed(order);
+     let (how, most) = overlaps_until(&mut desk, &mut run, begun, first, ends_after);
+     let ran = Ran {
+         asked: desk.asked,
++        from: desk.from,
+         how,
+         units: run.units(),
+         calls: run.calls(),
+@@ -68,7 +73,7 @@ fn files_made_from_the_grammar_end_and_tidy() {
+             let after = ran_at(&source, wide, "main", &[]);
+             let (begun, tidied) = begun_and_tidied(&after.asked);
+             assert_eq!(begun, tidied, "{}", what("one after another"));
+-            for order in 0..3 {
++            for order in 0..4 {
+                 // With answers in any order.
+                 let (ran, most) = stormed(&source, wide, order, None);
+                 let (begun, tidied) = begun_and_tidied(&ran.asked);
+@@ -228,6 +233,7 @@ fn written_down(loaded: &Loaded, made_again: Option<u64>) -> (Ran, usize) {
+     };
+     let ran = Ran {
+         asked: desk.asked,
++        from: desk.from,
+         how,
+         units: run.units(),
+         calls: run.calls(),
+diff --git c/core/tests/stop.rs w/core/tests/stop.rs
+index 2fd90899..5b4510e2 100644
+--- c/core/tests/stop.rs
++++ w/core/tests/stop.rs
+@@ -392,3 +392,39 @@ fn what_a_host_says_of_the_end_in_the_middle_of_a_run_holds_together() {
+         );
+     }
+ }
++
++/// A `let` that is computed looks at a word of the host as well ([`Loaded::compute_until`]), and
++/// puts it back.
++#[test]
++fn the_word_ends_a_value_that_is_computed() {
++    static WORD: AtomicBool = AtomicBool::new(false);
++    let source = "fn same(a) = len([b for b in range(1_000) where a == b])\n\
++        let long = len([same(a) for a in range(3_000)])\n\
++        let short = 1 + 1\n\
++        let wrong = 1 / 0\n";
++    let loaded = loaded(source);
++    let mut desk = Desk::new(&WORD);
++    let mut until = |name: &str| loaded.compute_until(name, &WORD, &mut desk, &Ahead(0));
++    assert!(until("nothing").is_none());
++    let whole = until("long").expect("a `let`");
++    assert!(matches!(whole.value, Ok(Value::Int(3_000))));
++    WORD.store(true, Ordering::Relaxed);
++    let ended = until("long").expect("a `let`");
++    let failure = ended.value.expect_err("it was ended");
++    assert_eq!(failure.code, FailureCode::Limit);
++    assert!(
++        ended.units < whole.units,
++        "{} of {}",
++        ended.units,
++        whole.units
++    );
++    assert!(!WORD.load(Ordering::Relaxed), "the word is put back");
++    // A value that ends before it looks leaves the word as it is, and so does one that fails.
++    WORD.store(true, Ordering::Relaxed);
++    assert!(matches!(
++        until("short").map(|short| short.value),
++        Some(Ok(Value::Int(2)))
++    ));
++    assert!(until("wrong").is_some_and(|wrong| wrong.value.is_err()));
++    assert!(WORD.load(Ordering::Relaxed), "nothing was ended by it");
++}
 diff --git c/docs/en/design/embedding.md w/docs/en/design/embedding.md
 index 74362585..85dcfb7a 100644
 --- c/docs/en/design/embedding.md
@@ -1571,7 +3296,7 @@ index ecf2ae1f..723fded1 100644
 +- 2027-01-01：挂载点的 `limits` 各项都可以调低或调高（见[资源与执行上限](#资源与执行上限)）。此前的文字只允许调高字符串、列表与持久化容量，源码文件与 `depth` 只能调低；而实现从第一版起就接受两个方向，文字也没有说明为什么要区别对待。此前还把 `depth` 写成语法嵌套的上限，那一项其实是固定的；`depth` 限制的是函数、动作与顶层 `let` 的调用嵌套。维护者已于 2027-01-01 确认本次修订。
 +- 2027-01-01：例子不成立时，如果运行或条件以失败告终，一并说明这个失败（见[内联示例断言](#内联示例断言example)）。此前只说使用的动作不同，作者会在规则里找错误。
 diff --git c/rules/Cargo.toml w/rules/Cargo.toml
-index 520ee2eb..051f71b3 100644
+index 520ee2eb..7a332d84 100644
 --- c/rules/Cargo.toml
 +++ w/rules/Cargo.toml
 @@ -14,7 +14,7 @@ categories = ["date-and-time", "development-tools"]
@@ -1579,12 +3304,239 @@ index 520ee2eb..051f71b3 100644
  
  [dependencies]
 -cotl-core = { path = "../core", version = "0.2.3-alpha.5" }
-+cotl-core = { path = "../core", version = "0.2.3-alpha.10" }
++cotl-core = { path = "../core", version = "0.2.4-alpha.1" }
  
  [dev-dependencies]
  # The tests run with a language that checks itself.
+diff --git c/rules/src/rules.rs w/rules/src/rules.rs
+index aaabaa93..1c48ff61 100644
+--- c/rules/src/rules.rs
++++ w/rules/src/rules.rs
+@@ -11,7 +11,7 @@ use std::sync::Arc;
+ 
+ use cotl_core::tools::{Gathered, Noting};
+ use cotl_core::{
+-    Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
++    Act, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
+     Record, Reply, RuleHead, Run, Spent, StopWord, Time, Value, Waiting, Zone, answer_of,
+ };
+ 
+@@ -794,6 +794,18 @@ pub trait RuleFacts {
+         self.fact(by, name, &[])
+     }
+ 
++    /// A use of an action that the host may do at once, as [`Facts::act`] says. With `None`
++    /// it is told of by [`Output::Call`], as every use is at a host that does not give this
++    /// method. A call that outlasts the host is never done at once.
++    ///
++    /// Before an action is done the host has the state of what was set by then, and of a run
++    /// that it wrote down. So where a state is to be given, the host is not asked here: the
++    /// state comes as [`Output::Keep`], and the use behind it as [`Output::Call`].
++    fn act(&mut self, by: Asker, act: &Act<'_>) -> Option<Fallible<Value>> {
++        let _ = (by, act);
++        None
++    }
++
+     /// Whether this call outlasts the host (RFC 0017, "A call that outlasts its host").
+     /// It is asked before each call, and once more after a start for a call that a run
+     /// waits for still. A host says so only where a later one finds out, by the ticket,
+@@ -813,6 +825,10 @@ impl<T: Facts + ?Sized> RuleFacts for T {
+     fn fact_of_file(&mut self, _: Asker, file: &str, name: &str) -> Fallible<Value> {
+         Facts::fact_of_file(self, file, name)
+     }
++
++    fn act(&mut self, _: Asker, act: &Act<'_>) -> Option<Fallible<Value>> {
++        Facts::act(self, act)
++    }
+ }
+ 
+ /// The facts of the host, with the kept values that are held here.
+@@ -821,6 +837,11 @@ struct Desk<'a> {
+     facts: &'a mut dyn RuleFacts,
+     stores: &'a mut [Store],
+     most: u64,
++    /// Whether the host has the run in a state that is to be another before the next action:
++    /// the one from which the run went on.
++    is_kept: bool,
++    /// Whether the host is given states at all.
++    gives_states: bool,
+ }
+ 
+ impl Facts for Desk<'_> {
+@@ -832,6 +853,16 @@ impl Facts for Desk<'_> {
+         self.facts.fact_of_file(self.by, file, name)
+     }
+ 
++    /// A state that has changed is the host's before an action is done: the run stops for
++    /// that one, and the state stands before the call.
++    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
++        let changed = self.is_kept || self.stores.iter().any(|store| store.kept.changed);
++        if changed && self.gives_states {
++            return None;
++        }
++        self.facts.act(self.by, act)
++    }
++
+     fn kept(&mut self, file: &str, name: &str) -> Option<Value> {
+         store(self.stores, file)?.kept.value(name)
+     }
+@@ -2199,6 +2230,8 @@ impl Rules {
+             facts,
+             stores: &mut self.stores,
+             most: self.most,
++            is_kept: false,
++            gives_states: !self.worked_out,
+         };
+         let loaded = &self.files[file].loaded;
+         let (name, zone) = (Some(event.name.as_str()), &*self.zone);
+@@ -2512,6 +2545,8 @@ impl Rules {
+             facts,
+             stores: &mut self.stores,
+             most: self.most,
++            is_kept: going.kept,
++            gives_states: !self.worked_out,
+         };
+         (&mut going.run, desk)
+     }
+diff --git c/rules/tests/rules.rs w/rules/tests/rules.rs
+index 9f39db80..1affcaa0 100644
+--- c/rules/tests/rules.rs
++++ w/rules/tests/rules.rs
+@@ -8,10 +8,10 @@ mod started;
+ mod why_not;
+ mod world;
+ 
+-use cotl_core::{Duration, Failure, FailureCode, Time, Value};
++use cotl_core::{Act, Duration, Failure, FailureCode, Time, Value};
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
+-use cotl_rules::{Asker, End, NotRead, Now, Output, RuleFacts, Unread};
++use cotl_rules::{Asker, End, NotRead, Now, Output, RuleFacts, Rules, Unread};
+ use world::{Made, World, occurrence, world};
+ 
+ fn failed(message: &str) -> Box<Failure> {
+@@ -1096,6 +1096,119 @@ fn a_fact_of_a_file_is_read_with_its_name() {
+     assert_eq!(notes(&mut starts(), &mut Plain), ["\"in folder\""]);
+ }
+ 
++/// A host that does each note at once but for those that say `later`, and writes down what it
++/// did and what it is told, in one order.
++#[derive(Default)]
++struct AtOnce(Vec<String>);
++
++impl RuleFacts for AtOnce {
++    fn fact(&mut self, _: Asker, name: &str, _: &[Value]) -> cotl_core::Fallible<Value> {
++        panic!("no fact `{name}`")
++    }
++
++    fn act(&mut self, by: Asker, act: &Act<'_>) -> Option<cotl_core::Fallible<Value>> {
++        let Some(Value::Text(text)) = act.get("text") else {
++            panic!("{act:?}")
++        };
++        if text.as_str() == "later" {
++            return None;
++        }
++        let (run, line) = (by.run.expect("a run uses it"), act.at().line);
++        let (rule, text) = (by.rule, text.as_str());
++        (self.0).push(format!("{run}: rule {rule}, line {line} does {text}"));
++        Some(Ok(Value::None))
++    }
++}
++
++impl AtOnce {
++    fn event(&mut self, rules: &mut Rules, now: Now) -> Vec<String> {
++        rules
++            .event(occurrence("came", "", None), now)
++            .expect("an event");
++        self.rest(rules, now)
++    }
++
++    fn rest(&mut self, rules: &mut Rules, now: Now) -> Vec<String> {
++        while let Some(output) = rules.next_output(self) {
++            self.0.push(match output {
++                Output::Call {
++                    number, run, args, ..
++                } => {
++                    rules.call_ended(number, Ok(Value::None), now);
++                    format!(
++                        "{run}: call {}",
++                        args.get_str("text").expect("a text").written()
++                    )
++                }
++                Output::Began { run, .. } => format!("{run}: begins"),
++                Output::Ended { run, .. } => format!("{run}: ended"),
++                Output::Keep { .. } => "keep".to_owned(),
++                other => panic!("{other:?}"),
++            });
++        }
++        std::mem::take(&mut self.0)
++    }
++}
++
++/// A host may do an action at once: no call is told of, and the run goes on. It is asked with
++/// the rule and the run that use the action.
++#[test]
++fn an_action_that_the_host_does_at_once() {
++    let mut w = world(
++        "on came { note \"a\"; note \"later\"; note \"b\" }\non came {\n  defer { note \"c\" }\n  for x in [1, 2] { note f\"{x}\" }\n}",
++    );
++    let now = w.made.now();
++    assert_eq!(
++        AtOnce::default().event(&mut w.rules, now),
++        [
++            "1: begins",
++            "1: rule 0, line 1 does a",
++            "1: call \"later\"",
++            "1: rule 0, line 1 does b",
++            "1: ended",
++            "2: begins",
++            "2: rule 1, line 4 does 1",
++            "2: rule 1, line 4 does 2",
++            "2: rule 1, line 3 does c",
++            "2: ended",
++        ]
++    );
++}
++
++/// The host has the state of what was set before an action is done, as where each action is a
++/// call: for that one the run stops. So it does for the first action behind a wait that the
++/// host wrote down.
++#[test]
++fn a_state_stands_before_an_action_that_is_done_at_once() {
++    let mut w = world(
++        "keep n = 0\non came {\n  note \"a\"\n  set n += 1\n  note \"b\"\n  note \"c\"\n  wait 1s\n  note \"d\"\n  note \"e\"\n}",
++    );
++    let mut now = w.made.now();
++    let mut host = AtOnce::default();
++    assert_eq!(
++        host.event(&mut w.rules, now),
++        [
++            "1: begins",
++            "1: rule 0, line 3 does a",
++            "keep",
++            "1: call \"b\"",
++            "1: rule 0, line 6 does c",
++            "keep",
++        ]
++    );
++    now.passed = Duration(now.passed.0 + 1_000_000);
++    w.rules.time_passed(now);
++    assert_eq!(
++        host.rest(&mut w.rules, now),
++        [
++            "keep",
++            "1: call \"d\"",
++            "1: rule 0, line 9 does e",
++            "1: ended",
++        ]
++    );
++}
++
+ /// Two calls that are done at once stand between the two rules, and the second rule sees
+ /// what they did.
+ #[test]
 diff --git c/std/Cargo.toml w/std/Cargo.toml
-index 91849d07..49ec0b7d 100644
+index 91849d07..8a74419f 100644
 --- c/std/Cargo.toml
 +++ w/std/Cargo.toml
 @@ -14,7 +14,7 @@ categories = ["compilers"]
@@ -1592,7 +3544,7 @@ index 91849d07..49ec0b7d 100644
  
  [dependencies]
 -cotl-core = { path = "../core", version = "0.2.3-alpha.5" }
-+cotl-core = { path = "../core", version = "0.2.3-alpha.10" }
++cotl-core = { path = "../core", version = "0.2.4-alpha.1" }
  
  [dev-dependencies]
  # The tests run with a language that checks itself.
@@ -1601,7 +3553,7 @@ index 91849d07..49ec0b7d 100644
  [build-dependencies]
  # The build script reads the packs of this crate and writes the Rust that makes them.
 -cotl-core = { path = "../core", version = "0.2.3-alpha.5" }
-+cotl-core = { path = "../core", version = "0.2.3-alpha.10" }
++cotl-core = { path = "../core", version = "0.2.4-alpha.1" }
  
  [lints]
  workspace = true
