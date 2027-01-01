@@ -6,14 +6,14 @@ permissions:
   contents: read
 env:
   RUST: 1.100.1
-  BASE: b6f91983f9a270e201d8cdc16280b2cbaf2bbb52
+  COMMITS: 534b0c15a77e05ec7168f188962d8aa440d4adfc c3cbf81720a8d947c6921e99451ae48615241ffb
 jobs:
-  pipes:
+  seen:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+        of: [1, 2]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,23 +21,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: |
-          cp try/pipe-reads.patch "$RUNNER_TEMP/piece.patch"
-          git checkout -q --detach "$BASE"
-          git apply "$RUNNER_TEMP/piece.patch"
+          cp try/seen.sh "$RUNNER_TEMP/seen.sh"
+          git fetch -q origin assumed-by-argument
           rustup toolchain install "$RUST" --profile minimal
-          rustup run "$RUST" cargo test --locked -p cotl-run -p cotl --lib --test run --test programs --test replay --test serve --no-fail-fast
-  without:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - run: |
-          cp try/pipe-reads.patch "$RUNNER_TEMP/piece.patch"
-          git checkout -q --detach "$BASE"
-          git apply "$RUNNER_TEMP/piece.patch"
-          git checkout -q "$BASE" -- run/src/script.rs
-          rustup toolchain install "$RUST" --profile minimal
-          rustup run "$RUST" cargo test --locked -p cotl --test run -- an_input_that_others_read_too
+          sudo apt-get install -y -q valgrind > /dev/null
+          bash "$RUNNER_TEMP/seen.sh"
