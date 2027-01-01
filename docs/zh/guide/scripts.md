@@ -185,6 +185,38 @@ action main(customer) {
 
 也可以用 `cotl run --pack db.json FILE` 在命令行上指定能力包。完整规则见[由外部程序提供的能力包](../reference/run.md#由外部程序提供的能力包)，每种消息的格式见[交互协议](../reference/serve.md#交互协议)。
 
+## 在一段步骤前后各做一件事
+
+有些事要成对做：磁盘映像先挂载，用完再卸载；服务先暂停，做完再恢复。把前后两件事各写成一个动作，中间的步骤仍然写在原处：
+
+```cotl
+# Mounts a disk image for reading, and gives the folder where it is mounted.
+action _mounts(image: text) {
+  file.temp dir=true prefix="image-" as folder
+  proc.run ["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", folder, image]
+  return folder
+}
+
+action _unmounts(folder: text) {
+  proc.run ["hdiutil", "detach", "-quiet", folder]
+}
+
+# Prints the files that one disk image has and the one before it had not.
+action main(before: text, after: text) {
+  _mounts before as old
+  defer { _unmounts old }
+  _mounts after as new
+  defer { _unmounts new }
+  for name in file.list(new) where name not in file.list(old) { out.print name }
+}
+```
+
+- **`defer` 紧跟在取得资源的那一步之后，写在下一行。** 那一步失败时，运行还没有走到 `defer`，不会去撤销没有做过的事。那一步成功后，无论运行正常结束、失败还是收到信号，`defer` 都会执行。
+- **在前一个动作里，取得资源之后不要再有可能失败的步骤。** 如果在那里失败，映像已经挂载，而调用处的 `defer` 还没有走到。
+- **`file.temp` 创建的文件和 `proc.start` 启动的程序不需要 `defer`。** 运行结束时会自动删除和终止。只有需要提前清理时才自己写。
+
+中间的步骤得到的结果，后面的步骤照常可以使用。动作为什么不能接收一段步骤，见[取舍](../design/decisions.md#语言形态)。
+
 ## 典型实战示例
 
 ### 自带服务启停与日志清理的端到端测试脚本

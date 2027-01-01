@@ -6,7 +6,7 @@ members = ["core", "std", "rules", "run", "lsp", "cli", "made", "wasm", "bench",
 exclude = ["editors"]
 
 [workspace.package]
-version = "0.2.2-alpha.6"
+version = "0.2.2-alpha.7"
 edition = "2024"
 # The version with which GitHub builds and tests every commit.
 rust-version = "1.100"
@@ -21,11 +21,11 @@ libc = "0.2"
 # their version or a later one of 0.2, so that a host may have a newer `cotl-core` than they
 # do (docs/en/releases/compatibility.md). All of these are raised with the version above, and
 # `cotl run tasks.cotl verify` holds that.
-cotl-core = { path = "core", version = "=0.2.2-alpha.6" }
-cotl-lsp = { path = "lsp", version = "=0.2.2-alpha.6" }
-cotl-rules = { path = "rules", version = "=0.2.2-alpha.6" }
-cotl-run = { path = "run", version = "=0.2.2-alpha.6" }
-cotl-std = { path = "std", version = "=0.2.2-alpha.6" }
+cotl-core = { path = "core", version = "=0.2.2-alpha.7" }
+cotl-lsp = { path = "lsp", version = "=0.2.2-alpha.7" }
+cotl-rules = { path = "rules", version = "=0.2.2-alpha.7" }
+cotl-run = { path = "run", version = "=0.2.2-alpha.7" }
+cotl-std = { path = "std", version = "=0.2.2-alpha.7" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

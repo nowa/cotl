@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.2-alpha.7
+
+1 January 2027.
+
+### New in the tool
+
+- The guide on scripts says [how to do something before and after some steps](../guide/scripts.md#do-something-before-and-after-some-steps), as to mount a disk image and detach it again. Why an action takes no block of steps is among the [decisions](../design/decisions.md#the-shape-of-the-language).
+
 ## 0.2.2-alpha.6
 
 1 January 2027.

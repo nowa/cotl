@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.2-alpha.7
+
+2027 年 1 月 1 日。
+
+### 工具新增
+
+- 脚本指南写明了[如何在一段步骤前后各做一件事](../guide/scripts.md#在一段步骤前后各做一件事)，例如挂载磁盘映像再卸载。动作为什么不能接收一段步骤，见[取舍](../design/decisions.md#语言形态)。
+
 ## 0.2.2-alpha.6
 
 2027 年 1 月 1 日。
