@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.3-alpha.8
+
+1 January 2027.
+
+### Mended
+
+- **A run that waits is taken up again as deep as its place lets it stand.** Where a place had raised `limits.depth`, a run that waited with its actions more than 64 deep inside one another was written down, and was lost at the next start of the host. Where a place had lowered it, a run that stood deeper was taken up all the same.
+
 ## 0.2.3-alpha.7
 
 1 January 2027.
