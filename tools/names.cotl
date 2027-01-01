@@ -29,7 +29,7 @@ action check(folder) {
     set differ += more
   }
   if differ != 0 {
-    script.fail f"{differ} lines differ from tools/names/: `cotl run tasks.cotl names --keep` writes them. While the version begins with 0.1, a name is added and none is taken away or changed, other than in {of_tools}.txt"
+    script.fail f"{differ} lines differ from tools/names/: `cotl run tasks.cotl names --keep` writes them. Within one line of versions, as 0.2.x, a name is added and none is taken away or changed, other than in {of_tools}.txt"
   }
   out.print "ok: the public names are those of tools/names/"
 }
