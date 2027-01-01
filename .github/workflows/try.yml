@@ -29,7 +29,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           fetch-depth: 0
           persist-credentials: false
 
@@ -51,7 +50,7 @@ jobs:
       # this one, since a path may end up in a program.
       - name: Build the version that the change begins at
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: 21ada3fdfd3455be1f40d7452b6b89128cda4465
         run: |
           at=HEAD^
           if [ "$GITHUB_EVENT_NAME" = push ]; then
