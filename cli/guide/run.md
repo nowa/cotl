@@ -348,7 +348,9 @@ for `y` or `yes`. A no, an empty line and Ctrl+D fail with `cancelled`, which `r
 repeat. `ask.text "Name" initial="main" as name` gives the line that the person types, and the
 `initial` for an empty one. With `lines=true` the answer may have several lines: Ctrl+D at the
 beginning of a line ends it, and before anything was typed takes it back. In cotty a client may
-still ask for one line alone, so do not count on several. Neither reads the standard input or writes the standard output.
+still ask for one line alone, so do not count on several. A system limits a line that is typed,
+macOS to 1,023 bytes: a longer text comes from a file, from the standard input, or from an
+editor that the script opens, as `proc.run ["vi", draft]` with a `file.temp`. Neither reads the standard input or writes the standard output.
 Without a terminal, as in CI or in most tools in which an agent runs commands, both fail with
 `not_there`. Where such a tool gives a terminal, the question waits there. Give the script a
 parameter that leaves the question out, as `action main(yes: bool = false)` with

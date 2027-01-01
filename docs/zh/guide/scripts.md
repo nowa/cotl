@@ -51,6 +51,22 @@ git diff --name-only | cotl run -e 'action main() {
 
 运行之前可以像检查文件一样检查它：`cotl check -` 与 `cotl effects -` 读取同样的文本。其余规则见[参考](../reference/run.md#不经文件运行脚本)。
 
+## 让用户写一段长文本
+
+在终端上输入时，系统限制一行的长度，macOS 只有 1023 字节。要用户写较长的内容，就打开用户常用的编辑器，再读取写好的文件：
+
+```cotl
+# Takes a text of any length from the editor of the person, and prints it.
+action main() {
+  let editor = shell.words(env("EDITOR") ?? "")
+  file.temp prefix="text-" as draft
+  proc.run (if editor == [] then ["vi"] else editor) + [draft]
+  out.print file.read(draft)
+}
+```
+
+编辑器使用脚本所在的终端，退出后脚本才继续。编辑器以非 0 状态退出时，脚本在那一步失败。`file.temp` 创建的文件在运行结束时自动删除。
+
 ## 挂载的只读事实（Facts）
 
 ```text
