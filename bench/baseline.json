@@ -109,6 +109,14 @@
       "instructions": 24482.6,
       "heap": 1760191
     },
+    "gzip_decode": {
+      "instructions": 36958.9,
+      "heap": 108624
+    },
+    "zstd_decode": {
+      "instructions": 25908.5,
+      "heap": 129984
+    },
     "action": {
       "instructions": 1268.7,
       "heap": 111468

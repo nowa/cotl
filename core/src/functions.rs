@@ -965,6 +965,27 @@ pub static FUNCTIONS: &[Function] = &[
         "The bytes that a text in base64 says; with url=true, one with `-` and `_`, whose `=` may be left out. A text with anything else in it fails with bad_input, a line end among that.",
     ),
     function(
+        "gzip.decode",
+        Plain(bytes::from_gzip),
+        &[needs("b", BYTES), from(UNPACKED, may("most", INT))],
+        "bytes",
+        "The bytes that were compressed in the format of gzip. Data that breaks off, has more behind its end or does not match its checksum fails with bad_input; with `most`, a result of more bytes than that fails with out_of_range.",
+    ),
+    function(
+        "zlib.decode",
+        Plain(bytes::from_zlib),
+        &[needs("b", BYTES), from(UNPACKED, may("most", INT))],
+        "bytes",
+        "The bytes that were compressed in the format of zlib, as in a PNG, and as `Content-Encoding: deflate` says. It fails as `gzip.decode` does.",
+    ),
+    function(
+        "zstd.decode",
+        Plain(bytes::from_zstd),
+        &[needs("b", BYTES), from(UNPACKED, may("most", INT))],
+        "bytes",
+        "The bytes that were compressed in the format of zstd. It fails as `gzip.decode` does, and where the data needs a dictionary.",
+    ),
+    function(
         "hash.sha256",
         Plain(bytes::sha256),
         &[needs("b", BYTES)],
@@ -1174,6 +1195,14 @@ pub(crate) const PART_COUNT: Least = Least {
     is_off_by_one: false,
 };
 
+/// How many bytes a function that decompresses may give.
+pub(crate) const UNPACKED: Least = Least {
+    number: 0,
+    why: "`most` is 0 or more",
+    hint: "without `most` the result may be as large as the place lets a value be",
+    is_off_by_one: false,
+};
+
 /// The finding on the values that a function of one list is given without the brackets of
 /// the list. `values` goes from the first of them to the last, and `which` is what the
 /// function gives of them. The brackets are a fix where the first is `no_list`: beside
@@ -1338,7 +1367,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 97);
+        assert_eq!(FUNCTIONS.len(), 100);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

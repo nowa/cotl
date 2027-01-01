@@ -44,6 +44,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `utf8.encode(t)`、`utf8.decode(b, invalid?)` | 文本的 UTF-8 字节，以及由字节还原的文本。不是合法 UTF-8 时以 `bad_input` 失败；`invalid="replace"` 时按 `file.read` 的规则换成 U+FFFD。开头的 BOM 保持不变。 |
 | `hex.encode(b)`、`hex.decode(t)` | 小写十六进制文本，以及还原。`hex.decode` 接受大小写，不接受空格；位数为奇数或有其他字符时以 `bad_input` 失败。 |
 | `base64.encode(b, url?)`、`base64.decode(t, url?)` | RFC 4648 的 base64。`url=true` 时使用 `-` 与 `_`，编码时不补 `=`。解码时，没有写 `url=true` 的文本必须把 `=` 补齐；写了 `url=true` 的文本要么补齐，要么一个都不写。`=` 不符合这条规则时以 `bad_input` 失败；有字母表以外的任何字符（包括空格、换行，以及两种字母表混用）、长度凑不成整字节，或末尾多余的位不为零时也是。 |
+| `gzip.decode(b, most?)`、`zlib.decode(b, most?)`、`zstd.decode(b, most?)` | 解压，得到压缩前的字节序列。格式分别见 RFC 1952、RFC 1950 与 RFC 8878。gzip 与 zstd 的数据可以由几段连接而成，结果是各段内容依次相连。数据被截断、结尾之后还有其他内容、需要字典、不符合格式，或与校验和不符时，以 `bad_input` 失败。写出 `most` 时，结果超过 `most` 个字节以 `out_of_range` 失败。 |
 | `hash.sha256(b)`、`hash.hmac_sha256(b, key)` | SHA-256 与 HMAC-SHA-256，结果是 32 个字节。两个参数都是字节序列；对文本使用时写 `utf8.encode(t)`。 |
 | `hash.same(a, b)` | 两个字节序列是否相同。所用时间只取决于长度，与从哪一位开始不同无关，用于比较签名。 |
 | `bytes.list(b)`、`bytes.of(list)` | 转成 0 到 255 的 `int` 列表，以及转回来；超出范围的数以 `out_of_range` 失败，`65.0` 以 `wrong_kind` 失败。 |
@@ -103,6 +104,11 @@ example message(x"0002 6f") ?? none gives none
 example message(x"00") ?? none gives none
 ```
 
+- **解压的结果不超出限额。** 结果有多长由数据决定，几百个字节可以解出几千万个字节。结果超过挂载点的单值上限或剩余的步数单位时，在写出更多内容之前就以 `limit` 失败。`most` 可以把上限定得更低；超过它属于数据的问题，因此以 `out_of_range` 失败，可以用 `else` 处理。数据中声明的长度不作为分配内存的依据。
+  - 失败时不给出已经解出的部分。
+  - `zstd` 的窗口最大为 8 MiB，这是 RFC 9659 对经由 HTTP 传输的数据规定的上限。窗口更大时以 `bad_input` 失败。
+  - `most` 为负时，直接写出的报 `bad_arguments`，算出的以 `bad_input` 失败；为 `none` 时与省略相同。
+  - 没有压缩函数。同样的内容，不同版本的压缩程序会给出不同的结果，而函数的结果只由参数决定。需要压缩时，用 `proc.read` 调用压缩程序。
 - 调用不存在的函数名在加载文件时直接报 `no_function` 错误并附带相似候选 `nearest`。若误写成面向对象风格的方法调用（如 `cwd.split("/")`），同样报 `no_function`，并附带改为 `split(cwd, "/")` 的 `hint`。如果用了其他语言中的函数名，而本语言另有写法，诊断会给出这里的写法。本语言有对应的函数，能接受所给的实参，而且含义相同时，附带直接改名的 `fix`，例如 `json.stringify(x)`、`parseInt(t, 16)`、`length(xs)` 与 `strip(t)`；否则只用 `hint` 列出该函数的参数，例如 `JSON.stringify(x, 2)`，它的第二个参数并不是 `indent`。对于 `starts_with`、`ends_with`、`contains`、`map`、`filter`、`push` 这一类，`hint` 给出对应的写法，实参较短时直接代入：`t.startsWith("a")` 写作 `t starts "a"`，`contains(xs, x)` 写作 `x in xs`，`xs.map(x => x + 1)` 写作 `[x + 1 for x in xs]`，`xs.push(x)` 写作 `xs + [x]`，在步骤中则写作 `set xs += [x]`。如果文件中的函数或挂载点提供的事实正好叫这个名称，则按该函数或事实处理。
 - 实参个数不符，或加载时即可判定实参类型不符（见[加载时的类型推导](types.md)），加载文件时直接报 `bad_arguments` 错误。
 - **读取 CSV。** 每行以 `\n` 或 `\r\n` 结束。`sep` 是字段之间的分隔符，只能是一个字符，省略时为逗号。以 `"` 开头的字段到与它配对的 `"` 为止，中间可以换行，连写的两个引号表示一个引号；出现在其他位置的引号只是普通字符。空行和文本开头的 BOM 会被忽略。字段不会自动识别为数字或日期，需要时自行转换，例如 `int(row.size)`。凡是会悄悄丢失字段的情况，都以 `bad_input` 失败并指出所在的行：对 `csv.parse` 而言，是某行的字段数与第一行不同，或第一行有重复的字段名；对两个函数而言，是引号没有闭合，或闭合引号之后紧跟着其他字符。

@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.6-alpha.3
+
+2027 年 1 月 2 日。
+
+### 语言新增
+
+- **`gzip.decode`、`zlib.decode` 与 `zstd.decode`** 读取压缩过的数据，例如归档的日志、请求正文、PNG 内部的数据（见[内置函数](../reference/functions.md)）。结果不超出挂载点的限额，文件也可以用 `most` 定得更低。不需要借助其他程序，因此不能启动子进程的宿主也能使用。没有压缩函数。
+
 ## 0.2.6-alpha.2
 
 2027 年 1 月 2 日。

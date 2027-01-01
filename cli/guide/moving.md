@@ -78,6 +78,7 @@ by side.
 | `sha256sum file` | `file.sha256(log)` |
 | `head -c 8 file`, `tail -c 8 file` | `file.bytes(log, count=8)`, `file.bytes(log, from=-8)` |
 | `xxd -p file`, `base64 file`, `base64 -d` | `hex.encode(file.bytes(log))`, `base64.encode(file.bytes(log))`, `base64.decode(t)` |
+| `gzip -dc file`, `zstd -dc file` | `gzip.decode(file.bytes(log))`, `zstd.decode(file.bytes(log))` |
 | `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(file.hmac_sha256(log, key=utf8.encode(a)))` |
 | `exit 2` | `script.fail "why" status=2`; a `fail` with a text ends with 1 |
 | `exec cmd "$@"` as the last line | `proc.run ["cmd"] + rest else { script.fail status=failed.result.exit_status ?? 1 }`, with `rest: words` as the last parameter. The script stays until the program has ended, and ends with its status, or with 1 where a signal ended it |
@@ -188,6 +189,7 @@ action serve(port: int = 8000) {
 | `sys.stdin.buffer.read()`, `sys.stdout.buffer.write(b)` | `script.bytes`, `out.write x"0a"` |
 | `subprocess.check_output([…])` of what is no text | `proc.bytes ["cmd"] as b` |
 | `hmac.compare_digest(a, b)`, `int.from_bytes(b[:4], "big")` | `hash.same(x"01", x"02")`, `bytes.int(bytes.part(x"00 00 01 02", 0, 4), order="big")` |
+| `gzip.decompress(b)`, `zlib.decompress(b)` | `gzip.decode(file.bytes("a.gz"))`, `zlib.decode(file.bytes("a.z"))` |
 | `struct.unpack_from(">I", b, 16)` | `bytes.int(bytes.part(file.bytes("a.png"), 16, 4), order="big")` |
 | `open(p).read()`, `json.load(open(p))` | `file.read(log)`, `json.parse(file.read(log))` |
 | `csv.DictReader(f)`, `csv.reader(f)` | `csv.parse(file.read(log))`, `csv.rows(file.read(log))`; every field is a text. Between tabs: `csv.parse(file.read(log), sep="\t")` |

@@ -1,5 +1,5 @@
-# The programs that work on bytes. reference.py writes each of them in the same way, and
-# reference.lua the first.
+# The programs that work on bytes. reference.py writes each of them in the same way but the last,
+# for which Python needs 3.14, and reference.lua the first.
 
 place "programs.place.json" pack "bytes.json"
 
@@ -21,3 +21,5 @@ example marked(x"00000002 01ff 00000001 02 00000001 01") gives 2
 let frames = marked(stream)
 let digest = hash.sha256(stream)
 let base64_both = len(base64.decode(base64.encode(stream)))
+let gzip_decode = len(gzip.decode(page_gzip))
+let zstd_decode = len(zstd.decode(page_zstd))

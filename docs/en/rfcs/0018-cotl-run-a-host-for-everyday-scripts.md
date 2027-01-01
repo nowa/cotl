@@ -670,6 +670,7 @@ $ sed -n 2,5p last.rec
 | `sha256sum file` | `file.sha256(file)` |
 | `head -c 8 file`, `tail -c 8 file` | `file.bytes(file, count=8)`, `file.bytes(file, from=-8)` |
 | `xxd -p file`, `base64 file`, `base64 -d` | `hex.encode(file.bytes(file))`, `base64.encode(file.bytes(file))`, `base64.decode(t)` |
+| `gzip -dc file`, `zstd -dc file` | `gzip.decode(file.bytes(file))`, `zstd.decode(file.bytes(file))` |
 | `openssl dgst -sha256 -hmac "$KEY" file` | `hex.encode(file.hmac_sha256(file, key=utf8.encode(secret)))` |
 | `exit 2` | `script.fail "why" status=2`; a `fail` with a text ends with 1 |
 
@@ -691,6 +692,7 @@ $ sed -n 2,5p last.rec
 | `sys.stdin.buffer.read()`, `sys.stdout.buffer.write(b)` | `script.bytes`, `out.write b` |
 | `subprocess.check_output([…])` of what is no text | `proc.bytes […] as b` |
 | `hmac.compare_digest(a, b)`, `int.from_bytes(b[:4], "big")` | `hash.same(a, b)`, `bytes.int(bytes.part(b, 0, 4), order="big")` |
+| `gzip.decompress(b)`, `zlib.decompress(b)` | `gzip.decode(b)`, `zlib.decode(b)` |
 | `struct.unpack_from(">I", b, 16)` | `bytes.int(bytes.part(b, 16, 4), order="big")` |
 | `class`, and a function that a name holds | Not here: a record, and a function of the file |
 | `requests`, `urllib` | Not in version 0: `proc.read ["curl", "-fsS", url]` |

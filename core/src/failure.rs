@@ -749,6 +749,15 @@ impl Work {
         .about(About::limit("text", self.limits.text))
     }
 
+    /// The failure of bytes that would be made, more than a value may have: how many they are
+    /// in the end is not known.
+    #[cold]
+    pub(crate) fn gives_too_much(&self) -> Box<Failure> {
+        let most = self.limits.text;
+        self.limit(format!("the result is over the limit of {most} bytes"))
+            .about(About::limit("text", most))
+    }
+
     #[cold]
     #[inline(never)]
     fn too_many(&self, elements: usize) -> Box<Failure> {

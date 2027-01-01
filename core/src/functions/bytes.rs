@@ -2,11 +2,12 @@
 //! `join` and `slice` do with bytes.
 
 use super::given::{Given, push};
-use super::{PART_COUNT, PART_FROM, PARTS};
+use super::{PART_COUNT, PART_FROM, PARTS, UNPACKED};
 use crate::bytes::{Bytes, SHORT, Sought};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::sha256::{HmacSha256, Sha256};
 use crate::time::Zone;
+use crate::unpack::{Error, Format, Unread, unpacks};
 use crate::value::{List, Value};
 
 const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -257,6 +258,55 @@ pub(super) fn from_base64(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> F
         };
         given.fail(FailureCode::BadInput, &message)
     })
+}
+
+pub(super) fn from_gzip(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    unpacked(Format::Gzip, given, work)
+}
+
+pub(super) fn from_zlib(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    unpacked(Format::Zlib, given, work)
+}
+
+pub(super) fn from_zstd(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    unpacked(Format::Zstd, given, work)
+}
+
+/// The bytes that were compressed: no more than a value may have, which is a limit, and no more
+/// than `most`, which is a matter of the data.
+fn unpacked(format: Format, given: &Given<'_>, work: &mut Work) -> Fallible<Value> {
+    let (bytes, most) = (given.bytes(0)?, given.may_int(1)?);
+    if most.is_some_and(|most| most < UNPACKED.number) {
+        return Err(given.fail(FailureCode::BadInput, UNPACKED.why));
+    }
+    let largest = work.most_text();
+    let asked = most.and_then(|most| usize::try_from(most).ok());
+    let within = asked.map_or(largest, |asked| asked.min(largest));
+    let why = match unpacks(format, &bytes.reading(), within, work) {
+        Ok(bytes) => return Ok(Value::bytes(bytes)),
+        Err(Unread::Work(failure)) => return Err(failure),
+        Err(Unread::Data(why)) => why,
+    };
+    let (name, _) = given.function.name.split_once('.').unwrap_or_default();
+    let message = match why {
+        Error::Most if asked.is_none_or(|asked| asked > largest) => {
+            return Err(work.gives_too_much());
+        }
+        Error::Most => {
+            let s = if within == 1 { "" } else { "s" };
+            let message = format!("the data gives more than {within} byte{s}, which is `most`");
+            return Err(given.fail(FailureCode::OutOfRange, &message));
+        }
+        Error::NotOne => format!("the data does not begin as {name} does"),
+        Error::Truncated => "the data breaks off before its end".to_owned(),
+        Error::Behind => "the data has something else behind its end".to_owned(),
+        Error::Dictionary => "the data needs a dictionary, and there is none".to_owned(),
+        Error::Window => "the data needs a window of more than 8 MiB".to_owned(),
+        Error::Malformed(rule) => format!("the data breaks a rule of {name}: {rule}"),
+        Error::Checksum => "the data gives something else than its checksum says".to_owned(),
+        Error::Work => "the work was ended".to_owned(),
+    };
+    Err(given.fail(FailureCode::BadInput, &message))
 }
 
 /// How many blocks of 64 bytes SHA-256 goes through for so many bytes: a byte and the count

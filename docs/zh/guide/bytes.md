@@ -26,6 +26,7 @@ description: "怎样读取、校验和写出不是文本的内容：签名、图
 | 它所表示的文本 | `utf8.decode(b)` | `utf8.encode(t)` |
 | 十六进制数字 | `hex.encode(b)` | `hex.decode(t)` |
 | Base64 | `base64.encode(b)`；网址中的写法加 `url=true` | `base64.decode(t)`，同样可加 `url=true` |
+| 压缩的数据 |  | `gzip.decode(b)`、`zlib.decode(b)`、`zstd.decode(b)` |
 | 整数 | `bytes.int(b, order="big")` | `bytes.of_int(n, 4, order="big")` |
 | 由 0 到 255 的整数组成的列表 | `bytes.list(b)` | `bytes.of(list)` |
 
@@ -106,6 +107,29 @@ action main(path: text) {
 ```
 
 `bytes.part` 与用于字节的 `slice` 固定计 1 步，也基本不复制内容，因此即使分成很多段，这个循环的耗时也只与文件大小成正比。
+
+## 读取压缩的数据
+
+归档的日志大多是 gzip，浏览器与服务发来的内容是 gzip 或 zstd，PNG 与 PDF 内部的数据是 zlib。每种格式都有一个函数，给出压缩前的字节：
+
+```cotl
+# Prints the lines of a log, compressed with gzip, that hold a word.
+action main(path: text, word: text) {
+  let log = utf8.decode(gzip.decode(file.bytes(path)))
+  out.print line each line in lines(log) where word in line
+}
+```
+
+结果有多长由数据决定，几百个字节可以解出几千万个字节。读取的数据不会因此占满内存：结果不能超过一个值的上限。数据来自他人时，用 `most` 写明预期的上限，并决定超过时怎么办：
+
+```cotl
+# At most 1 MiB, however much the body would give.
+fn content(body: bytes) = utf8.decode(gzip.decode(body, most=1048576))
+
+example content(x"1f8b08000000000002ffcbc80400ac2a93d802000000") gives "hi"
+```
+
+一个值放不下的内容，可以从解压程序逐行读取：用 `proc.start ["gzip", "-dc", path] output="read"` 启动它，再遍历 `proc.lines`。
 
 ## 拼接字节
 
