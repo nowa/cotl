@@ -907,7 +907,7 @@ impl<'a> Finder<'a> {
 }
 
 /// So many arguments, as a message counts them.
-fn counted(count: usize) -> String {
+pub(crate) fn counted(count: usize) -> String {
     match count {
         0 => "no argument".to_owned(),
         1 => "1 argument".to_owned(),

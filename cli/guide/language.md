@@ -618,6 +618,12 @@ of an action as a text, or a record with the name and the arguments that must be
 is waited. Where a parameter or a kept value is called `file`, what
 `file.exists` gives is written whole: `"file.exists": true`.
 
+For one call of a fact or an action, and not for all, write its arguments behind the name:
+`{file.read("a.txt"): "red", file.read("b.txt"): "blue"}`, `{proc.read(["git", "status"]): ""}`.
+They are written values, and one that is not written is not compared. The name alone is for
+every other call. Without it, a call that fits none of them makes the example fail, which no
+`??`, `else` or `retry` takes.
+
 With `fails` in the place of `gives`, the value or the run must fail as is said. After it
 stands what stands after `fail`: a text for `fail "TEXT"`, or a record, of which the fields
 that are written are compared. For a failure of the language or of the host write the code

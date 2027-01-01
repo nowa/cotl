@@ -629,3 +629,35 @@ action main(record: asset) {
             (word))
           (name
             (word)))))))
+
+==================
+Calls in what an example is given
+==================
+
+example f() given {file.read("a.txt"): "red", env("A"): none, "file.read": ""} gives 1
+
+---
+
+(file
+  (example
+    value: (function_call
+      function: (name
+        (word)))
+    given: (record
+      (field
+        key: (function_call
+          function: (name
+            (word)
+            (word))
+          (text))
+        value: (text))
+      (field
+        key: (function_call
+          function: (name
+            (word))
+          (text))
+        value: (none))
+      (field
+        key: (text)
+        value: (text)))
+    gives: (number)))

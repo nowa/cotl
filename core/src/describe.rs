@@ -384,7 +384,7 @@ fn takes(schema: &Schema) -> String {
     let kinds = schema.kinds;
     let mut words: Vec<String> = Vec::new();
     if kinds.has(Kinds::STRING) {
-        let is_time = schema.format.as_deref() == Some("date-time");
+        let is_time = schema.format() == Some("date-time");
         words.push(if is_time { "a time" } else { "a text" }.to_owned());
     }
     if kinds.has(Kinds::BYTES) {
@@ -469,7 +469,7 @@ fn several(schema: &Schema) -> String {
     let one = |kinds: Kinds| schema.kinds == kinds;
     if schema.one_of.is_some() {
         format!("values that are each {}", takes(schema))
-    } else if one(Kinds::STRING) && schema.format.as_deref() == Some("date-time") {
+    } else if one(Kinds::STRING) && schema.format() == Some("date-time") {
         "times".to_owned()
     } else if one(Kinds::STRING) {
         "texts".to_owned()

@@ -4313,3 +4313,159 @@ fn what_a_link_leads_to_is_told_where_it_is_followed() {
         "to-d link dir\nto-f link file\nagain link file\nlost link -\nd/f file file\nnone - -\n4\n"
     );
 }
+
+/// A trial and a run that is worked out assume a value for a call with its arguments. A use
+/// that fits none of them ends either with the status 2, and nothing in the file takes that:
+/// what was assumed for some calls is never read from the machine for another.
+#[test]
+fn what_is_assumed_for_a_call_is_for_the_uses_that_fit() {
+    let scratch = Scratch::new("calls");
+    let secret = scratch.file("secret.txt", "of this machine\n");
+    let file = scratch.file(
+        "read.cotl",
+        &format!(
+            "action main() {{\n  \
+             defer {{ out.print \"tidied\" }}\n  \
+             let a = file.read(\"a.txt\")\n  \
+             proc.read [\"git\", \"status\"] folder=a as status\n  \
+             out.print f\"{{a}}: {{status}}\"\n  \
+             let s = file.read(\"{secret}\") ?? \"none\"\n  \
+             out.print s\n}}\n"
+        ),
+    );
+    let head = format!("{file}:1");
+    let known = [
+        "--assume",
+        "file.read(\"a.txt\")=\"sub\"",
+        "--assume",
+        "proc.read([\"git\", \"status\"], folder=\"sub\") = \"clean\"",
+    ];
+    let whole = [&known[..], &["--assume", "file.read=\"other\""]].concat();
+    let missed = format!(
+        "{file}:6: not_assumed: nothing is given for `file.read(\"{secret}\")`, only for \
+         `file.read(\"a.txt\")`: `file.read` alone gives a value for every other call\n"
+    );
+
+    let tried = |options: &[&str]| cotl().arg("try").args(options).arg(&head).ended();
+    let ended = tried(&whole);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert!(
+        out(&ended).starts_with(&format!(
+            "{file}:4: proc.read [\"git\", \"status\"] folder=\"sub\"\n\
+             {file}:5: out.print \"sub: clean\"\n\
+             {file}:7: out.print \"other\"\n\
+             {file}:2: out.print \"tidied\"\n"
+        )),
+        "{}",
+        out(&ended)
+    );
+    let before = format!(
+        "{file}:4: proc.read [\"git\", \"status\"] folder=\"sub\"\n{file}:5: out.print \"sub: clean\"\n"
+    );
+    let ended = tried(&known);
+    assert_eq!(ended.status.code(), Some(2));
+    assert_eq!((out(&ended), err(&ended)), (before.clone(), missed.clone()));
+    let ended = tried(&[&["--json"], &known[..]].concat());
+    assert_eq!(ended.status.code(), Some(2));
+    let said = out(&ended);
+    assert_eq!(said.lines().count(), 3, "{said}");
+    let last = said.lines().last().unwrap_or_default();
+    assert!(
+        last.starts_with("{\"kind\": \"error\"") && last.contains("not_assumed: nothing is given"),
+        "{last}"
+    );
+
+    let dry = |options: &[&str]| {
+        let mut run = cotl();
+        run.args(["run", "--dry-run"]).args(options).arg(&file);
+        run.ended()
+    };
+    let ended = dry(&whole);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert!(
+        out(&ended).ends_with("out.print \"other\"\n") || out(&ended).contains("\"other\""),
+        "{}",
+        out(&ended)
+    );
+    let ended = dry(&known);
+    assert_eq!(ended.status.code(), Some(2), "{}", out(&ended));
+    assert_eq!((out(&ended), err(&ended)), (before, missed));
+    assert!(!out(&ended).contains("of this machine"));
+
+    // The same for an action, which no `else` takes.
+    let other = scratch.file(
+        "other.cotl",
+        "action main() {\n  \
+         defer { out.print script.input }\n  \
+         proc.read [\"b\"] retry 2 as said else { out.print \"else\" }\n  \
+         out.print said\n}\n",
+    );
+    let ended = cotl()
+        .args([
+            "run",
+            "--dry-run",
+            "--assume",
+            "proc.read([\"a\"])=1",
+            &other,
+        ])
+        .ended();
+    // The call is told of, and nothing behind it.
+    let call = format!("{other}:3: proc.read [\"b\"]\n");
+    assert_eq!((ended.status.code(), out(&ended)), (Some(2), call.clone()));
+    let missed = format!("{other}:3: not_assumed: nothing is given for `proc.read [\"b\"]`");
+    assert!(err(&ended).starts_with(&missed), "{}", err(&ended));
+    // Nothing of the machine is read from there on: what stands in the standard input is
+    // left to who reads it behind.
+    let ended = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "printf left | { \"$@\"; cat; }",
+            "sh",
+            env!("CARGO_BIN_EXE_cotl"),
+        ])
+        .args([
+            "run",
+            "--dry-run",
+            "--assume",
+            "proc.read([\"a\"])=1",
+            &other,
+        ])
+        .ended();
+    assert_eq!(out(&ended), call + "left");
+
+    // What is wrong with a call is told before anything is worked out.
+    for command in [&["try"][..], &["run", "--dry-run"]] {
+        for (assumed, says) in [
+            (
+                &["file.read(path=\"a\")=1"][..],
+                "`path` of `file.read` stands first, without its name",
+            ),
+            (
+                &["proc.read([\"a\"])=1", "proc.read(folder=\"b\")=2"],
+                "may be one call",
+            ),
+            (&["file.reed(\"a\")=1"], "no action and no fact"),
+            (&["file.read(x)=1"], "written values"),
+            (
+                &["file.read(\"a\")=1", "file.read(\"a\")=2"],
+                "is given twice",
+            ),
+            (&["file.read(\"a\"=1"], "--assume takes NAME=VALUE"),
+        ] {
+            let mut ran = cotl();
+            ran.args(command);
+            for one in assumed {
+                ran.args(["--assume", one]);
+            }
+            ran.arg(if command[0] == "try" { &head } else { &file });
+            let ended = ran.ended();
+            assert_eq!(ended.status.code(), Some(2), "{command:?} {assumed:?}");
+            assert_eq!(out(&ended), "");
+            let first = err(&ended).lines().next().unwrap_or_default().to_owned();
+            assert!(
+                first.starts_with(&format!("cotl {}: ", command[0])) && first.contains(says),
+                "{command:?} {assumed:?}: {first}"
+            );
+        }
+    }
+}

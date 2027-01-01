@@ -7,6 +7,23 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.3-alpha.1
+
+2027 年 1 月 1 日。
+
+### 语言新增
+
+- **示例可以为同一个事实或动作的不同调用给不同的值：** `given {file.read("a.txt"): "red", file.read("b.txt"): "blue"}`（见[两次读取给不同的值](../guide/testing.md#两次读取给不同的值)）。此前一个名称只有一个值，读取两个文件的代码两次得到的内容总是相同。只写名称的值适用于其余所有调用；没有这样的值时，遇到不相符的调用，示例不成立，`??` 与 `else` 都不处理。
+
+### 工具新增
+
+- **`--assume` 同样可以只指定一次调用，** 例如 `--assume 'file.read("a.txt")="red"'`，用于 `cotl try`、`cotl run --dry-run`、`cotl serve --dry-run` 与 [Playground](../playground/_index.md)。遇到没有指定值的其他调用时，推演停止，状态码为 2，不会读取机器上的真实内容。
+
+### 变更
+
+- **示例中同一个事实或动作给了两次值时报错。** `{"file.read": "a", "file.read": "b"}` 与 `{file: {read: "a"}, "file.read": "b"}` 此前以其中一个为准，没有任何提示。
+- **`shell.seen` 的指令数减少 11%**（按性能基线计数）：命令中没有用反斜杠续行的单词，不再先复制一份再检查。
+
 ## 0.2.2
 
 2027 年 1 月 1 日。

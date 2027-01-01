@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use cotl_core::tools::{self, nearest_line};
+use cotl_core::tools::{self, Assumed, nearest_line};
 use cotl_core::{
     Duration, Fallible, Files, Finding, Host, Origin, Record, Taker, Time, UseError, Used, Value,
 };
@@ -46,6 +46,9 @@ const LOOK: i64 = Duration::SECOND / 10;
 struct World<'a> {
     host: &'a Host,
     stated: Vec<Stated>,
+    /// What `--assume` says of calls with certain arguments: the place of each among `assumed`.
+    of_calls: Assumed,
+    assumed: Vec<Fallible<Value>>,
     /// The values of a recording, by the text of each use, where the row is one.
     recorded: Option<BTreeMap<String, Fallible<Value>>>,
     /// The uses that a recording does not have, as they were read, each once.
@@ -60,16 +63,28 @@ struct World<'a> {
 }
 
 impl World<'_> {
-    /// What is said of a use: of its arguments before what is said of any.
+    /// What is said of a use: by a line for that very use, then by an `--assume` for calls
+    /// that it fits, and then of the name.
     fn of(&self, name: &str, args: &[Value]) -> Option<&Fallible<Value>> {
-        if let Some(recorded) = &self.recorded
-            && let Some(value) = recorded.get(&said_use(name, args)).or(recorded.get(name))
-        {
-            return Some(value);
+        let recorded = self.recorded.as_ref();
+        let recorded_of = |of: &str| recorded.and_then(|recorded| recorded.get(of));
+        let said = |with: bool| {
+            let mut stated = self.stated.iter();
+            stated.find(|of| of.args.is_some() == with && of.is_of(name, args))
+        };
+        recorded_of(&said_use(name, args))
+            .or_else(|| said(true).map(|stated| &stated.value))
+            .or_else(|| self.assumed_as(self.of_calls.of_fact(name, args)))
+            .or_else(|| recorded_of(name))
+            .or_else(|| said(false).map(|stated| &stated.value))
+    }
+
+    /// What `--assume` says of a call, by its place among what is assumed.
+    fn assumed_as(&self, at: Option<&Value>) -> Option<&Fallible<Value>> {
+        match at? {
+            Value::Int(at) => self.assumed.get(usize::try_from(*at).ok()?),
+            _ => None,
         }
-        let of = self.stated.iter().filter(|stated| stated.is_of(name, args));
-        let first = of.max_by_key(|stated| stated.args.is_some());
-        first.map(|stated| &stated.value)
     }
 
     fn states(&mut self, stated: Stated) {
@@ -924,6 +939,10 @@ impl<'a> Play<'a> {
             let ends = after.map(|after| self.now.saturating_add(after));
             return (Some(at), ends, how);
         }
+        let of_call = self.world.of_calls.of_action(action, args);
+        if let Some(how) = self.world.assumed_as(of_call) {
+            return (None, Some(self.now), how.clone());
+        }
         let said = self.outcomes.iter().find(|(of, _)| of == action);
         match said {
             Some((_, Outcome { takes, how })) => {
@@ -1436,6 +1455,8 @@ pub(crate) fn played(
     let mut world = World {
         host: &host,
         stated: Vec::new(),
+        of_calls: Assumed::default(),
+        assumed: Vec::new(),
         recorded: row.recording.is_some().then(BTreeMap::new),
         missed: BTreeSet::new(),
         untold: Vec::new(),
@@ -1443,11 +1464,26 @@ pub(crate) fn played(
         now: row.start.unwrap_or(first_moment()),
         read_the_time: false,
     };
+    let mut of_calls = Record::default();
     for (name, value) in assumed.iter() {
         let name = name.as_str();
         let wrong = |Bad(why, near): Bad| {
             words.wrong(format!("--assume {name}: {why}{}", nearest_line(&near)))
         };
+        // A call with its arguments: the value is held to what its fact or its action gives.
+        if let Some((of, _)) = name.split_once('(') {
+            let value = match host.gives(of) {
+                Some(schema) if host.fact_type(of).is_none() => {
+                    fits(schema, value, Taker::Named(of)).map_err(wrong)?;
+                    Ok(value.clone())
+                }
+                _ => stated(of, value.clone(), &host).map_err(wrong)?.value,
+            };
+            let at = i64::try_from(world.assumed.len()).unwrap_or(i64::MAX);
+            of_calls.set(name.into(), Value::Int(at));
+            world.assumed.push(value);
+            continue;
+        }
         if let Some(schema) = host.gives(name) {
             fits(schema, value, Taker::Named(name)).map_err(wrong)?;
             let how = Ok(value.clone());
@@ -1457,6 +1493,8 @@ pub(crate) fn played(
             world.states(stated(name, value.clone(), &host).map_err(wrong)?);
         }
     }
+    world.of_calls =
+        Assumed::read(&of_calls, &host).map_err(|why| words.wrong(format!("--assume: {why}")))?;
     let files: Vec<File<'_>> = files
         .iter()
         .zip(&sources)

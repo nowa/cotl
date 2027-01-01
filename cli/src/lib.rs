@@ -32,11 +32,11 @@ use args::{Failed, Word, Words};
 use since::Unread;
 use texts::{CODE, INPUT, OfHost, Role, Texts, known_as, named};
 
-use cotl_core::tools::{self, FUNCTIONS, Function, PublicKind, PublicName, nearest_line};
+use cotl_core::tools::{self, Assumed, FUNCTIONS, Function, PublicKind, PublicName, nearest_line};
 use cotl_core::{
-    Ahead, Code, Entry, FILE_LIMIT, Failure, Finding, Host, LANGUAGE, LayoutError, Limits, Listed,
-    ListedUse, Loaded, Nearest, Pack, Place, Record, SaidPlace, SourcePlace, Spent, UnreadField,
-    Value,
+    Ahead, Code, Entry, FILE_LIMIT, Failure, Fallible, Finding, Host, LANGUAGE, LayoutError,
+    Limits, Listed, ListedUse, Loaded, Nearest, Pack, Place, Record, SaidPlace, SourcePlace, Spent,
+    UnreadField, Value,
 };
 use cotl_run::{
     Disk, GivenText, Named, NotRead, Options, Parallel, RunMode, Serve, Told, shown, shown_fixed,
@@ -61,6 +61,7 @@ and nothing is done: each call is printed, and gives none or the value of an --a
 for its action; a fact is read, or is the value of an --assume, which is given once
 for a name. A value is written as a file writes one, a text in quotes:
 --assume proc.read='\" M a.md\"' --assume file.exists=true
+--assume 'file.read(\"a.txt\")=\"red\"', for that file alone
 With --pack, given once for each, the script uses the actions of a pack whose file
 names a program, which the first use starts; the first line of the script may name the
 file after its place, as `place run pack \"FILE\"`. With --place, only the packs of
@@ -168,6 +169,8 @@ of that name, and does nothing:
 it prints each call that would be made, and what the run would give. An
 --assume gives an argument, a fact, or what an action gives, by its name, as a value
 that is written as a file writes one, a text in quotes; it is given once for a name.
+For a call with certain arguments alone the name has them behind it:
+--assume 'file.read(\"a.txt\")=\"red\"'
 Of a rule it says first whether the rule would be set off, with the event of --event,
 an object of JSON, and then the condition of the rule and each fact and kept value
 that the condition read. A rule on several events is worked out with the first of
@@ -864,7 +867,7 @@ fn host_said_by<H>(
 /// quotes shows how a text is written inside the quotes of a shell.
 fn assumed<'a>(words: &mut Words<'a>, behind: Option<&'a str>) -> Result<(&'a str, Value), Failed> {
     let word = words.value("--assume", behind, "NAME=VALUE")?;
-    let Some((name, written)) = word.split_once('=').filter(|(name, _)| !name.is_empty()) else {
+    let Some((name, written)) = tools::name_and_value(word) else {
         return Err(words.wrong("--assume takes NAME=VALUE"));
     };
     match cotl_core::read_value(written) {
@@ -2224,6 +2227,7 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             return Ok(ExitCode::from(out.status(USE)));
         }
     };
+    Assumed::read(&given, &host).map_err(|why| words.wrong(format!("--assume: {why}")))?;
     let tried = match &which {
         Which::Line(line) => {
             if let Some(message) = tools::no_event_on(&loaded, *line, &given) {
@@ -2264,8 +2268,10 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         }
     };
     let text = |text: &str| as_json(&Value::text(text));
-    // Of a rule, whether it would be set off: a condition that fails does not hold.
-    if let Some(set_off) = &tried.set_off {
+    // Of a rule, whether it would be set off: a condition that fails does not hold. One that
+    // came to a use for which nothing is assumed says neither.
+    let is_known = |set_off: &&Fallible<bool>| set_off.is_ok() || tried.missed.is_none();
+    if let Some(set_off) = tried.set_off.as_ref().filter(is_known) {
         let line = match (set_off, json) {
             (Ok(holds), true) => format!(
                 "{{\"kind\": \"rule\", \"rule\": {}, \"set_off\": {holds}}}",
@@ -2328,6 +2334,15 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
             )
         };
         out.line(&line);
+    }
+    // The trial ended at a use for which nothing is assumed: what came before it is said.
+    if let Some(missed) = &tried.missed {
+        let at = missed.at.as_ref();
+        let at = at.map_or(file.clone(), |at| format!("{}:{}", told(&at.file), at.line));
+        return Err(Failed::Other(format!(
+            "{at}: not_assumed: {}",
+            missed.message
+        )));
     }
     // What the run would keep: each kept value of the file that it set, as it then is.
     for (name, value) in &tried.kept {

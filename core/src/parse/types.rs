@@ -61,7 +61,7 @@ fn names_a_list(word: &str) -> bool {
 
 /// Whether a value is written out: it holds no name, and nothing of it is computed. If it is
 /// not, where the first such part of it stands.
-fn computed(value: &Value) -> Option<Span> {
+pub(super) fn computed(value: &Value) -> Option<Span> {
     match &value.kind {
         ValueKind::None
         | ValueKind::Bool(_)
@@ -76,7 +76,7 @@ fn computed(value: &Value) -> Option<Span> {
         },
         ValueKind::List(elements) => elements.iter().find_map(computed),
         ValueKind::Record(fields) => fields.iter().find_map(|field| match &field.key {
-            Key::Computed(key) => Some(key.span),
+            Key::Computed(key) | Key::Use(key) => Some(key.span),
             Key::Word(_) | Key::Text(_) => computed(&field.value),
         }),
         _ => Some(value.span),

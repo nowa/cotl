@@ -57,16 +57,31 @@ impl Seen {
         Ok((new, true))
     }
 
-    /// Whether a value is among those that were seen.
-    fn has(&self, key: &Value, all: &[Value]) -> bool {
+    /// The place of a value among those that were seen.
+    pub(crate) fn find(&self, key: &Value, all: &[Value]) -> Option<usize> {
         let mut at = hash_of(key).and_then(|hash| self.first.get(&hash)).copied();
         while let Some(place) = at {
             if all[place].equals(key) {
-                return true;
+                return at;
             }
             at = self.next[place];
         }
-        false
+        None
+    }
+}
+
+impl Seen {
+    /// Adds a value to those that were seen, where it is not among them, and says its place
+    /// where it is.
+    pub(crate) fn add(&mut self, key: Value, all: &mut Vec<Value>) -> Option<usize> {
+        match self.place_of(hash_of(&key)?, &key, all) {
+            Ok((_, true)) => {
+                all.push(key);
+                None
+            }
+            Ok((at, false)) => Some(at),
+            Err(_) => None,
+        }
     }
 }
 
@@ -115,7 +130,7 @@ impl Gathered {
     /// Whether these are the elements of the other, in any order.
     #[must_use]
     pub fn are_those_of(&self, other: &Self) -> bool {
-        let is_there = |element| other.seen.has(element, &other.elements);
+        let is_there = |element| other.seen.find(element, &other.elements).is_some();
         self.elements.len() == other.elements.len() && self.elements.iter().all(is_there)
     }
 
@@ -128,12 +143,9 @@ impl Gathered {
     /// Takes an element that is not there yet, where there is room for it.
     fn takes(&mut self, element: &Value, most: u64) {
         if self.elements.len() as u64 >= most {
-            self.full |= !self.seen.has(element, &self.elements);
+            self.full |= self.seen.find(element, &self.elements).is_none();
             return;
         }
-        let Some(hash) = hash_of(element) else { return };
-        if let Ok((_, true)) = self.seen.place_of(hash, element, &self.elements) {
-            self.elements.push(element.clone());
-        }
+        self.seen.add(element.clone(), &mut self.elements);
     }
 }

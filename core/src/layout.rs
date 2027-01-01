@@ -575,7 +575,7 @@ impl Walk<'_> {
             }
             ValueKind::Record(fields) => {
                 for field in fields {
-                    if let Key::Computed(key) = &field.key {
+                    if let Key::Computed(key) | Key::Use(key) = &field.key {
                         self.value(key);
                     }
                     self.value(&field.value);

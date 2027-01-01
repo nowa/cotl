@@ -12,11 +12,12 @@
 
 use crate::host::Mounted;
 use crate::{
-    Effect, Entry, Event, Failure, Files, Finding, Host, Loaded, Pack, Place, Record, RuleHead,
-    Run, Schema, Shape, Source, SourcePlace, Tried, Value, Zone, examples, loaded, rules, token,
-    uses,
+    Effect, Entry, Event, Failure, Files, Finding, Host, Loaded, Needs, Pack, Place, Record, Reply,
+    RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried, Value, Zone, examples, loaded, rules,
+    token, uses,
 };
 
+pub use crate::assumed::{Assumed, name_and_value};
 pub use crate::changes::compared;
 pub use crate::effects::LIST_WRITTEN;
 pub use crate::examples::Noting;
@@ -170,10 +171,17 @@ pub fn refused(loaded: &Loaded, action: &str, args: &Record) -> Option<Box<Failu
     loaded.refused(action, args)
 }
 
+/// The answer that refuses what a run asks of its host, with a failure: what a host gives
+/// that goes on with a run only to have it fail. `None` where the run asks nothing.
+pub fn refusal(needs: &Needs, with: &Failure) -> Option<(u32, Reply)> {
+    needs.refused(with)
+}
+
 /// Works out the action or the rule that stands on a line of the file, and does nothing:
 /// what `cotl try` shows. `given` is what an example gives an action, as a record: its
 /// arguments, the facts, and what each action gives, under their names. `None` where
-/// nothing of the two stands on that line. `source` is the text that was loaded.
+/// nothing of the two stands on that line, or where [`Assumed::read`] finds something wrong
+/// in `given`. `source` is the text that was loaded.
 pub fn try_action(
     loaded: &Loaded,
     line: u32,

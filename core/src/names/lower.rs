@@ -1211,6 +1211,10 @@ impl<'a> Lower<'a> {
                     let key = match &field.key {
                         Key::Word(name) | Key::Text(name) => FieldKey::Name(Text::new(&*name.text)),
                         Key::Computed(key) => FieldKey::Computed(self.value(key)),
+                        // The call as it is written, which `Assumed` reads.
+                        Key::Use(call) => {
+                            FieldKey::Name(Text::new(call.span.of(self.finder.source)))
+                        }
                     };
                     (key, self.value(&field.value))
                 });

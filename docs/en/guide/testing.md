@@ -40,6 +40,26 @@ No action is used in an example, and no time passes. A file with an example that
 release.cotl:17:1: error bad_example: the example gives "v1.4.0", and not "1.4.0"
 ```
 
+### Two reads with two values
+
+Where a fact or an action is used more than once and each use is to have a value of its own, write the arguments behind the name:
+
+```cotl
+# The greeting of a language, and the one of English where the language has none.
+fn greeting(language) =
+  let own = file.read(f"text/{language}.txt") ?? ""
+  if own == "" then file.read("text/en.txt") else own
+
+example greeting("fr") given {
+  file.read("text/fr.txt"): "",
+  file.read("text/en.txt"): "Hello",
+} gives "Hello"
+```
+
+The name alone gives a value for every other call, so `{"file.read": "", file.read("text/en.txt"): "Hello"}` does as well. An argument that is not written is not compared: `proc.read(["git", "status"]): ""` is for that command in any folder.
+
+Where values are given for some calls only and another one comes, the example does not hold, and the finding names that call. Neither `??` nor `else` takes this, so a value that was forgotten is not mistaken for a file that is not there. The rules are in [what is given for one call](../reference/files.md#examples).
+
 ## What a file may do
 
 `cotl effects` lists each use of an action that changes or reads something outside the file, without running it:
@@ -77,7 +97,7 @@ release.cotl:7: script.fail "there are changes that are not committed"
 release.cotl:7: failed: there are changes that are not committed
 ```
 
-The status is that of a real run, here 1. For one action of a file, `cotl try release.cotl:main` does the same, and `cotl try FILE:LINE` for the action or the rule on a line, and `--event JSON` gives the event of a rule. `cotl serve --dry-run` listens to real events and prints the calls that its rules would make.
+The status is that of a real run, here 1. An `--assume` may be for one call, as `--assume 'file.read("a.txt")="red"'`; where the run comes to another `file.read` and nothing is assumed for it, the dry run ends there with status 2. For one action of a file, `cotl try release.cotl:main` does the same, and `cotl try FILE:LINE` for the action or the rule on a line, and `--event JSON` gives the event of a rule. `cotl serve --dry-run` listens to real events and prints the calls that its rules would make.
 
 ## Rules and time
 

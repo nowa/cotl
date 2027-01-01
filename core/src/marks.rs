@@ -824,8 +824,23 @@ impl<'a> Marker<'a> {
                     }
                 }
                 Key::Computed(key) => self.value(key),
+                Key::Use(call) => self.given_for(call),
             }
             self.value(&field.value);
+        }
+    }
+
+    /// A call for which something is given: one of a fact as in a value, and one of an
+    /// action, which stands in no value.
+    fn given_for(&mut self, call: &'a Value) {
+        match &call.kind {
+            ValueKind::Call { name, arguments }
+                if matches!(self.host.action(&name.text()), Mounted::Here(_)) =>
+            {
+                self.mark(name.span(), What::Action);
+                self.arguments(arguments, Callee::Other);
+            }
+            _ => self.value(call),
         }
     }
 
@@ -1169,7 +1184,7 @@ impl<'a> Marker<'a> {
                         Key::Word(word) => self.mark(word.span, What::Field),
                         // A key that is written as a text is a text.
                         Key::Text(_) => {}
-                        Key::Computed(key) => self.value(key),
+                        Key::Computed(key) | Key::Use(key) => self.value(key),
                     }
                     self.value(&field.value);
                 }

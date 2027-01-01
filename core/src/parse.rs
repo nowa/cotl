@@ -16,6 +16,8 @@ mod tests;
 mod types;
 mod values;
 
+pub(crate) use values::computed_key;
+
 use crate::finding::{Found, Kept};
 use crate::span::Span;
 use crate::tables::HashSet;
@@ -77,6 +79,7 @@ pub(crate) fn parse(source: &str, limit: usize) -> Parsed {
         in_defer: false,
         loops: 0,
         when_open: None,
+        given_at: None,
         gave_up: false,
         met: Vec::new(),
         declared: HashSet::default(),
@@ -114,6 +117,9 @@ struct Parser<'a> {
     /// While the `when` of a rule is read, how many brackets were open where it began:
     /// at that depth a `=>` after a word is the rule's, and the word is its condition.
     when_open: Option<u32>,
+    /// Where the record begins that says what an example is given, while that is read: its
+    /// own keys may be calls.
+    given_at: Option<usize>,
     /// Whether something that was being read was given up, so that the tree lacks it.
     gave_up: bool,
     /// The words that are never names, where a name or a value was wanted.

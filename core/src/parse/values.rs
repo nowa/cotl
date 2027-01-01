@@ -1,6 +1,7 @@
 //! Values: what is computed and changes nothing.
 
 use super::reserved::Met;
+use super::types::computed;
 use super::{NEVER, Parser, Read};
 use crate::elsewhere::here;
 use crate::finding::{Code, Found};
@@ -11,6 +12,12 @@ use crate::tree::{
     TextPart, Value, ValueKind, Word, Words,
 };
 use crate::value::{Duration, Num};
+
+/// The finding of a name of a field that is computed and has no round brackets.
+pub(crate) fn computed_key(key: Span, source: &str) -> Found {
+    Found::syntax(key, "a name that is computed stands in round brackets")
+        .fix(format!("({})", key.of(source)))
+}
 
 impl Parser<'_> {
     /// `value = "if" value "then" value "else" value | "match" value "{" … "}" | or`
@@ -865,11 +872,19 @@ impl Parser<'_> {
         self.value()
     }
 
+    /// What an example is given: a value as any other, but that the keys of a record which
+    /// begins here may be calls, `{file.read("a.txt"): "red"}`.
+    pub(super) fn given(&mut self) -> Read<Value> {
+        self.given_at = Some(self.at);
+        self.value()
+    }
+
     /// `"{" … "}"`: a written record, or one that is built with `for`.
     fn curly(&mut self) -> Read<Value> {
+        let is_given = self.given_at == Some(self.at);
         let open = self.bump();
         self.open += 1;
-        let inside = self.curly_inside();
+        let inside = self.curly_inside(is_given);
         self.open -= 1;
         let kind = inside?;
         let close = self.mark(Mark::CurlyClose, "`}`, or `,` and another field")?;
@@ -879,8 +894,8 @@ impl Parser<'_> {
         })
     }
 
-    fn curly_inside(&mut self) -> Read<ValueKind> {
-        let mut fields = self.fields()?;
+    fn curly_inside(&mut self, is_given: bool) -> Read<ValueKind> {
+        let mut fields = self.fields(is_given)?;
         if !self.is_word(0, "for") {
             return Ok(ValueKind::Record(fields));
         }
@@ -895,6 +910,10 @@ impl Parser<'_> {
         // What the key would be without the brackets that it lacks: its text.
         let (key, bare) = match key {
             Key::Computed(key) => (key, None),
+            Key::Use(call) => {
+                self.found(computed_key(call.span, self.source));
+                (call, None)
+            }
             Key::Word(word) => {
                 let name = ValueKind::Name(Name {
                     words: Words::One(word.clone()),
@@ -968,7 +987,61 @@ impl Parser<'_> {
         }
     }
 
-    fn fields(&mut self) -> Read<Vec<Field>> {
+    /// Whether a call stands here: a name, and round brackets behind it.
+    fn is_call(&self) -> bool {
+        let mut at = 0;
+        while self.ahead(at).kind == Kind::Word {
+            if self.is_mark(at + 1, Mark::RoundOpen) {
+                return true;
+            }
+            if !self.is_mark(at + 1, Mark::Dot) {
+                return false;
+            }
+            at += 2;
+        }
+        false
+    }
+
+    /// `name "(" [ word "=" ] written { "," [ word "=" ] written } [ "," ] ")"` in place of
+    /// the name of a field: the calls that the value of the field is for.
+    fn use_key(&mut self) -> Read<Key> {
+        let call = self.atom()?;
+        let ValueKind::Call { name, arguments } = &call.kind else {
+            return self.expected("`:` after the name of a field");
+        };
+        if arguments.is_empty() {
+            let name = Word {
+                text: name.text().into(),
+                span: call.span,
+            };
+            let message =
+                "a call without arguments has no brackets: the name alone is for every call";
+            let fix = match name.text.contains('.') {
+                true => format!("\"{}\"", name.text),
+                false => name.text.to_string(),
+            };
+            self.found(Found::syntax(call.span, message).fix(fix));
+            return Ok(Key::Text(name));
+        }
+        let of_function = |argument: &Argument| match &argument.value {
+            Given::Value(value) => computed(value),
+            Given::Function { name, value } => Some(name.span.to(value.span)),
+        };
+        // A name that is computed has its brackets in any other record, and a call of a
+        // function there is one.
+        if let Some(span) = arguments.iter().find_map(of_function) {
+            self.found(
+                Found::syntax(
+                    span,
+                    "the arguments of a call for which something is given are written values",
+                )
+                .hint("a text, a number, a duration, `true`, `false`, `none`, or a list or a record of those"),
+            );
+        }
+        Ok(Key::Use(call))
+    }
+
+    fn fields(&mut self, is_given: bool) -> Read<Vec<Field>> {
         let mut fields = Vec::new();
         while !self.is_mark(0, Mark::CurlyClose) {
             self.no_spread(
@@ -977,6 +1050,7 @@ impl Parser<'_> {
             )?;
             let token = self.peek();
             let key = match token.kind {
+                _ if is_given && self.is_call() => self.use_key()?,
                 _ if self.bare_key() => {
                     // A comparison would take the `=` of `{p.id = 1}` for its own.
                     self.open += 1;
@@ -986,10 +1060,7 @@ impl Parser<'_> {
                     if !(self.is_mark(0, Mark::Colon) || self.is_mark(0, Mark::Is)) {
                         return self.expected("`:` after the name of a field");
                     }
-                    self.found(
-                        Found::syntax(key.span, "a name that is computed stands in round brackets")
-                            .fix(format!("({})", key.span.of(self.source))),
-                    );
+                    self.found(computed_key(key.span, self.source));
                     Key::Computed(key)
                 }
                 Kind::Word => {

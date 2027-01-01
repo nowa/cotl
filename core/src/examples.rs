@@ -14,6 +14,7 @@
 use crate::tables::{HashMap, HashSet};
 use std::collections::VecDeque;
 
+use crate::assumed::Assumed;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::finding::{Code, Finding, Found};
 use crate::form::{Form, Rule};
@@ -82,6 +83,10 @@ pub struct Tried {
     pub ended: Fallible<Value>,
     /// The most that the run would count toward the limits of its place.
     pub spent: Spent,
+    /// Why what was worked out ended before its end, and where: it came to a use of a fact
+    /// or of an action for which something is given for calls with certain arguments, and the
+    /// use is none of them. What stands here beside it is what came before.
+    pub missed: Option<Box<Failure>>,
 }
 
 /// The condition of a rule that was tried: what decided whether it is set off.
@@ -122,13 +127,35 @@ struct Outcome {
     kept: Vec<(String, Value)>,
     ended: Result<Value, Box<Failure>>,
     spent: Spent,
+    /// As [`Tried::missed`] has it.
+    missed: Option<Box<Failure>>,
+}
+
+/// What is given to what is worked out: the record, and what of it is for calls with
+/// certain arguments.
+struct Said<'r> {
+    record: &'r Record,
+    of_calls: Assumed,
+}
+
+impl<'r> Said<'r> {
+    fn read(record: &'r Record, host: &Host) -> Result<Self, String> {
+        let of_calls = Assumed::read(record, host)?;
+        Ok(Self { record, of_calls })
+    }
 }
 
 /// Works a run of an action out: no action is used. Each call gives what is given
 /// for its action, or `none`, and an action that always fails, fails; a wait counts
 /// as passed, a `wait until` whose value does not hold is at its limit, and a stream
 /// gives the elements of the list that is given for it.
-fn work_out(loaded: &Loaded, action: u32, given: &Record, host: &Host, zone: &dyn Zone) -> Outcome {
+fn work_out(
+    loaded: &Loaded,
+    action: u32,
+    given: &Said<'_>,
+    host: &Host,
+    zone: &dyn Zone,
+) -> Outcome {
     work_out_noting(loaded, action, given, host, zone, false)
 }
 
@@ -136,7 +163,7 @@ fn work_out(loaded: &Loaded, action: u32, given: &Record, host: &Host, zone: &dy
 fn work_out_noting(
     loaded: &Loaded,
     action: u32,
-    given: &Record,
+    given: &Said<'_>,
     host: &Host,
     zone: &dyn Zone,
     noting: bool,
@@ -145,7 +172,7 @@ fn work_out_noting(
     // The arguments are what the record gives under the names of the parameters.
     let mut args = Record::default();
     for param in &form.actions[action as usize].head.params {
-        if let Some(value) = given.get_str(&param.name) {
+        if let Some(value) = given.record.get_str(&param.name) {
             args.set(param.name.as_str().into(), value.clone());
         }
     }
@@ -159,7 +186,20 @@ fn work_out_noting(
     let mut answer = None;
     let (mut until, mut every) = (None, None);
     let ended = loop {
-        let (id, reply) = match run.go(answer.take(), &mut facts, zone) {
+        let needs = run.go(answer.take(), &mut facts, zone);
+        if let Some(missed) = &mut facts.missed {
+            // The run fails where it stands, and nothing takes that. What its deferred steps
+            // ask is refused, and where it failed is then known.
+            answer = needs.refused(missed);
+            if answer.is_some() {
+                continue;
+            }
+            if let Needs::Failed(failure) = needs {
+                missed.at = failure.at;
+            }
+            break Ok(Value::None);
+        }
+        let (id, reply) = match needs {
             Needs::Call {
                 id,
                 action,
@@ -168,11 +208,20 @@ fn work_out_noting(
                 deferred,
                 ..
             } => {
-                let parts: Vec<&str> = action.split('.').collect();
+                let gives = given.of_calls.of_action(&action, &args).or_else(|| {
+                    let parts: Vec<&str> = action.split('.').collect();
+                    named(given.record, &parts)
+                });
                 // An action that never gives fails here as a host has it.
                 let reply = match host.never_gives(&action, &args) {
                     Some(failure) => Reply::Failed(failure),
-                    None => Reply::Gave(named(given, &parts).cloned().unwrap_or(Value::None)),
+                    None => match gives {
+                        Some(value) => Reply::Gave(value.clone()),
+                        None => match given.of_calls.missed_action(&action, &args, host) {
+                            Some(missed) => Reply::Failed(facts.misses(missed)),
+                            None => Reply::Gave(Value::None),
+                        },
+                    },
                 };
                 used.push(Call {
                     action,
@@ -196,9 +245,18 @@ fn work_out_noting(
                 (id, Reply::AtLimit)
             }
             Needs::Next { id, stream, opens } => {
-                if let Some((fact, _)) = opens {
-                    let parts: Vec<&str> = fact.split('.').collect();
-                    let elements = match named(given, &parts) {
+                if let Some((fact, args)) = opens {
+                    let gives = given.of_calls.of_fact(&fact, &args).or_else(|| {
+                        let parts: Vec<&str> = fact.split('.').collect();
+                        named(given.record, &parts)
+                    });
+                    if gives.is_none()
+                        && let Some(missed) = given.of_calls.missed_fact(&fact, &args)
+                    {
+                        answer = Some((id, Reply::Failed(facts.misses(missed))));
+                        continue;
+                    }
+                    let elements = match gives {
                         Some(Value::List(list)) => {
                             (0..list.len()).filter_map(|at| list.get(at)).collect()
                         }
@@ -234,6 +292,7 @@ fn work_out_noting(
         };
         answer = Some((id, reply));
     };
+    let missed = facts.missed.take();
     // What the run set of the kept values of its file, each as it then is.
     let own =
         |(of, name, value): (String, String, Value)| (of == facts.file).then_some((name, value));
@@ -246,6 +305,7 @@ fn work_out_noting(
         kept,
         ended,
         spent: run.spent(),
+        missed,
     }
 }
 
@@ -270,33 +330,36 @@ fn no_event_of(rule: &Rule, given: &Record) -> Option<String> {
 }
 
 /// Whether a rule is set off with what is given: whether its `when` holds, worked
-/// out as its steps are. A condition that fails does not hold, and its failure is
-/// given.
+/// out as its steps are. A condition that fails does not hold. The failure that is given is
+/// that of [`Tried::missed`].
 fn set_off(
     loaded: &Loaded,
     rule: &Rule,
-    given: &Record,
+    given: &Said<'_>,
     host: &Host,
     zone: &dyn Zone,
 ) -> Result<bool, Box<Failure>> {
     let Some(when) = rule.when else {
         return Ok(true);
     };
-    let ended = work_out(loaded, when, given, host, zone).ended;
-    ended.map(|value| value.holds())
+    let outcome = work_out(loaded, when, given, host, zone);
+    match outcome.missed {
+        Some(missed) => Err(missed),
+        None => Ok(outcome.ended.is_ok_and(|value| value.holds())),
+    }
 }
 
 /// The same for a trial, with the condition as the text has it and what it read.
 fn condition_of(
     loaded: &Loaded,
     rule: &Rule,
-    given: &Record,
+    given: &Said<'_>,
     source: &str,
     host: &Host,
     zone: &dyn Zone,
-) -> (Result<bool, Box<Failure>>, Option<Condition>) {
+) -> (Fallible<bool>, Option<Condition>, Option<Box<Failure>>) {
     let (Some(when), Some(at)) = (rule.when, rule.condition) else {
-        return (Ok(true), None);
+        return (Ok(true), None, None);
     };
     let outcome = work_out_noting(loaded, when, given, host, zone, true);
     let mut facts = Given::new(Some(given), host, loaded);
@@ -308,7 +371,11 @@ fn condition_of(
         more,
         spent: outcome.spent,
     };
-    (outcome.ended.map(|value| value.holds()), Some(condition))
+    let holds = match &outcome.missed {
+        Some(missed) => Err(missed.clone()),
+        None => outcome.ended.map(|value| value.holds()),
+    };
+    (holds, Some(condition), outcome.missed)
 }
 
 /// The value after the `when` of a rule on one line, as the file writes it. `None` where the
@@ -372,6 +439,7 @@ fn held_back() -> Outcome {
         kept: Vec::new(),
         ended: Ok(Value::None),
         spent: Spent::default(),
+        missed: None,
     }
 }
 
@@ -427,8 +495,8 @@ pub(crate) fn try_action(
         if let (None, Some(first)) = (given.get_str("event_name"), rule.triggers.first()) {
             given.set("event_name".into(), Value::text(&*first.event));
         }
-        let given = &given;
-        let (set_off, condition) = condition_of(loaded, rule, given, source, host, zone);
+        let given = &Said::read(&given, host).ok()?;
+        let (set_off, condition, missed) = condition_of(loaded, rule, given, source, host, zone);
         let outcome = match set_off {
             Ok(true) => work_out(loaded, rule.then, given, host, zone),
             _ => held_back(),
@@ -443,13 +511,14 @@ pub(crate) fn try_action(
             kept: outcome.kept,
             ended: outcome.ended,
             spent: outcome.spent,
+            missed: missed.or(outcome.missed),
         });
     }
     let at = form
         .actions
         .iter()
         .position(|action| action.own_name().is_some() && stands(action.span))?;
-    Some(tried(loaded, at, given, host, zone))
+    tried(loaded, at, given, host, zone)
 }
 
 /// Works out the action of the file that has a name.
@@ -462,13 +531,20 @@ pub(crate) fn try_named(
 ) -> Option<Tried> {
     let mut actions = loaded.main().actions.iter();
     let at = actions.position(|action| action.own_name() == Some(name))?;
-    Some(tried(loaded, at, given, host, zone))
+    tried(loaded, at, given, host, zone)
 }
 
 /// What came of the action with this number.
-fn tried(loaded: &Loaded, at: usize, given: &Record, host: &Host, zone: &dyn Zone) -> Tried {
-    let outcome = work_out(loaded, at as u32, given, host, zone);
-    Tried {
+fn tried(
+    loaded: &Loaded,
+    at: usize,
+    given: &Record,
+    host: &Host,
+    zone: &dyn Zone,
+) -> Option<Tried> {
+    let given = Said::read(given, host).ok()?;
+    let outcome = work_out(loaded, at as u32, &given, host, zone);
+    Some(Tried {
         action: loaded.main().actions[at].name.to_string(),
         set_off: None,
         condition: None,
@@ -478,7 +554,8 @@ fn tried(loaded: &Loaded, at: usize, given: &Record, host: &Host, zone: &dyn Zon
         kept: outcome.kept,
         ended: outcome.ended,
         spent: outcome.spent,
-    }
+        missed: outcome.missed,
+    })
 }
 
 /// The most bytes that a finding writes of a value: a line that a person reads.
@@ -488,7 +565,7 @@ const WRITTEN: usize = 1_000;
 /// values of the file are given under their names, as its facts are; one that is not
 /// given is the value of its `keep`, and one that the run set is what it set.
 struct Given<'a> {
-    given: Option<&'a Record>,
+    given: Option<&'a Said<'a>>,
     host: &'a Host,
     /// The name of the file whose kept values the record gives.
     file: &'a str,
@@ -496,6 +573,9 @@ struct Given<'a> {
     set: Vec<(String, String, Value)>,
     /// What was read, where that is written down.
     read: Option<Reads>,
+    /// The first use that none of those fits for which something is given, as
+    /// [`Tried::missed`] has it. Nothing is read from then on.
+    missed: Option<Box<Failure>>,
 }
 
 /// What a run read of what it was given: each fact as a file writes its use, and each
@@ -607,7 +687,7 @@ impl Facts for Noting<'_> {
 
 /// A fact as a file writes its use: its name, and in brackets the arguments that it
 /// was given, each cut where it is longer than a line may be.
-fn use_of(name: &str, args: &[Value]) -> String {
+pub(crate) fn use_of(name: &str, args: &[Value]) -> String {
     let mut said = name.to_owned();
     if !args.is_empty() {
         said.push('(');
@@ -623,21 +703,44 @@ fn use_of(name: &str, args: &[Value]) -> String {
 }
 
 impl<'a> Given<'a> {
-    fn new(given: Option<&'a Record>, host: &'a Host, loaded: &'a Loaded) -> Self {
+    fn new(given: Option<&'a Said<'a>>, host: &'a Host, loaded: &'a Loaded) -> Self {
         Self {
             given,
             host,
             file: &loaded.main().name,
             set: Vec::new(),
             read: None,
+            missed: None,
         }
+    }
+
+    /// A use came that is none of those for which something is given. No `else`, no `??` and
+    /// no `retry` takes the failure that it gets.
+    fn misses(&mut self, message: String) -> Box<Failure> {
+        let failure = Failure::by_language(FailureCode::Limit, message);
+        self.missed.get_or_insert(failure).clone()
     }
 }
 
 impl Facts for Given<'_> {
     fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
-        let parts: Vec<&str> = name.split('.').collect();
-        let value = match self.given.and_then(|given| named(given, &parts)) {
+        if let Some(missed) = &self.missed {
+            return Err(missed.clone());
+        }
+        let gives = self.given.and_then(|given| {
+            let of_call = given.of_calls.of_fact(name, args);
+            of_call.or_else(|| {
+                let parts: Vec<&str> = name.split('.').collect();
+                named(given.record, &parts)
+            })
+        });
+        if gives.is_none()
+            && let Some(given) = self.given
+            && let Some(missed) = given.of_calls.missed_fact(name, args)
+        {
+            return Err(self.misses(missed));
+        }
+        let value = match gives {
             Some(value) => value.clone(),
             None => match self.host.fact(name) {
                 Mounted::Here(fact) => empty(&fact.kind),
@@ -661,7 +764,7 @@ impl Facts for Given<'_> {
         if file != self.file {
             return None;
         }
-        let given = self.given.and_then(|given| given.get_str(name));
+        let given = self.given.and_then(|given| given.record.get_str(name));
         if let Some(read) = &mut self.read {
             read.note(name.to_owned(), given);
         }
@@ -710,7 +813,7 @@ pub(crate) fn empty(kind: &Schema) -> Value {
     } else if let Some(first) = first {
         first
     } else if kinds.has(Kinds::STRING) {
-        if kind.format.as_deref() == Some("date-time") {
+        if kind.format() == Some("date-time") {
             Value::Time(Time(0))
         } else {
             Value::text("")
@@ -857,12 +960,12 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
     let units = Some(loaded.units.unwrap_or(UNITS));
     let mut findings = Vec::new();
     let mut near = NEAR_WORK;
+    // What is given, and what is wanted, are computed with nothing given.
+    let mut nothing = Given::new(None, host, loaded);
     for example in &loaded.main().examples {
-        let mut nothing = Given::new(None, host, loaded);
         let mut bad = |message: String| {
             findings.push((example.span, example.at, Bad::from(message)));
         };
-        // What is given is a value of its own, computed with nothing given.
         let given = match example.given {
             None => None,
             Some(number) => match loaded
@@ -894,8 +997,20 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                 continue;
             }
         };
+        let given = match given.as_ref().map(|given| Said::read(given, host)) {
+            None => None,
+            Some(Ok(given)) => Some(given),
+            Some(Err(why)) => {
+                bad(why);
+                continue;
+            }
+        };
         let mut facts = Given::new(given.as_ref(), host, loaded);
         let gave = loaded.compute_number(example.value as usize, units, &mut facts, zone);
+        if let Some(missed) = facts.missed {
+            bad(missed.message.clone());
+            continue;
+        }
         if example.fails {
             let mut work = Work::new(units, loaded.limits);
             let otherwise = Failing::of(&wanted, &mut near).and_then(|wanted| {
@@ -930,7 +1045,6 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
         }
     }
     for example in &loaded.main().action_examples {
-        let mut nothing = Given::new(None, host, loaded);
         let mut bad = |message: String| {
             findings.push((example.span, example.at, Bad::from(message)));
         };
@@ -1011,13 +1125,23 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
             bad(message);
             continue;
         }
-        let not_set_off =
-            rule.is_some_and(|rule| !matches!(set_off(loaded, rule, &given, host, zone), Ok(true)));
-        let outcome = if not_set_off {
-            held_back()
-        } else {
-            work_out(loaded, example.action, &given, host, zone)
+        let said = match Said::read(&given, host) {
+            Ok(said) => said,
+            Err(why) => {
+                bad(why);
+                continue;
+            }
         };
+        let is_set_off = rule.map_or(Ok(true), |rule| set_off(loaded, rule, &said, host, zone));
+        let not_set_off = matches!(is_set_off, Ok(false));
+        let outcome = match is_set_off {
+            Ok(true) => work_out(loaded, example.action, &said, host, zone),
+            _ => held_back(),
+        };
+        if let Some(missed) = is_set_off.err().or(outcome.missed) {
+            bad(missed.message.clone());
+            continue;
+        }
         let mut work = Work::new(units, loaded.limits);
         let of_kept = keeps.and_then(|keeps| {
             let kept = Kept {

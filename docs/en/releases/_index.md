@@ -7,6 +7,23 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.3-alpha.1
+
+1 January 2027.
+
+### New in the language
+
+- **An example may give each call of a fact or an action a value of its own:** `given {file.read("a.txt"): "red", file.read("b.txt"): "blue"}` ([Two reads with two values](../guide/testing.md#two-reads-with-two-values)). A name had one value, so code that read two files was given the same text twice. The name alone gives a value for every other call. Without it, a call that fits none of them makes the example fail, and neither `??` nor `else` takes that.
+
+### New in the tool
+
+- **An `--assume` may be for one call as well,** as `--assume 'file.read("a.txt")="red"'`, in `cotl try`, `cotl run --dry-run`, `cotl serve --dry-run` and the [playground](../playground/_index.md). At another call for which nothing is assumed, what is worked out ends with status 2, and nothing is read from the machine.
+
+### Changed
+
+- **A fact or an action that an example gives a value twice is an error.** Of `{"file.read": "a", "file.read": "b"}` and of `{file: {read: "a"}, "file.read": "b"}` one value was taken, and nothing said so.
+- **`shell.seen` takes 11% fewer instructions,** as the baseline of the performance counts them: a word of a command that goes on no further line is not copied before it is looked at.
+
 ## 0.2.2
 
 1 January 2027.

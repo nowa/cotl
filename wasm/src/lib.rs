@@ -11,7 +11,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use cotl_core::tools::{LIST_WRITTEN, ops};
+use cotl_core::tools::{Assumed, LIST_WRITTEN, ops};
 use cotl_core::{
     Ahead, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, ListedUse, Loaded, Pack,
     Place, Record, SaidPlace, Time, Tried, UseError, Used, Value, action_heads, laid_out, load,
@@ -305,25 +305,17 @@ impl Files for VirtualFiles {
 #[derive(Debug)]
 struct PlaygroundFacts<'a> {
     given: &'a Record,
+    of_calls: &'a Assumed,
 }
 
 impl Facts for PlaygroundFacts<'_> {
     fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
-        if !args.is_empty() {
-            let mut call = format!("{name}(");
-            for (idx, arg) in args.iter().enumerate() {
-                if idx > 0 {
-                    call.push_str(", ");
-                }
-                ops::write(arg, &mut call);
-            }
-            call.push(')');
-            if let Some(val) = self.given.get_str(&call) {
-                return Ok(val.clone());
-            }
-        }
-        if let Some(val) = self.given.get_str(name) {
+        let of_call = self.of_calls.of_fact(name, args);
+        if let Some(val) = of_call.or_else(|| self.given.get_str(name)) {
             return Ok(val.clone());
+        }
+        if let Some(missed) = self.of_calls.missed_fact(name, args) {
+            return Err(Failure::new(FailureCode::NotThere, missed));
         }
         Ok(match name {
             "cwd" => Value::text("/srv/cotty"),
@@ -448,7 +440,7 @@ fn parse_assumes(assumes_text: &str) -> (Record, Vec<String>) {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let Some((name, expr)) = line.split_once('=') else {
+        let Some((name, expr)) = cotl_core::tools::name_and_value(line) else {
             errors.push(format!("line {}: expected `name = value`", idx + 1));
             continue;
         };
@@ -534,10 +526,12 @@ fn write_tried(json: &mut Json, tried: &Tried, host: &Host) {
             }
         });
 
-        match &tried.ended {
+        // A trial that came to a use for which nothing is assumed ended there.
+        let missed = tried.missed.clone().map_or(Ok(()), Err);
+        match missed.and_then(|()| tried.ended.clone()) {
             Ok(val) => {
                 obj.key("ok").bool(true);
-                obj.key("gives").str(&value_display(val));
+                obj.key("gives").str(&value_display(&val));
             }
             Err(failure) => {
                 let line = failure.at.as_ref().map_or(0, |at| at.line);
@@ -588,7 +582,11 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
         level,
         keeps,
     } = resolve_host(mode, source);
-    let (given, assume_errors) = parse_assumes(assumes_text);
+    let (given, mut assume_errors) = parse_assumes(assumes_text);
+    let of_calls = Assumed::read(&given, &host).unwrap_or_else(|why| {
+        assume_errors.push(why);
+        Assumed::default()
+    });
 
     let (fmt_ok, fmt_changed, fmt_text) = match laid_out(source) {
         Ok(formatted) => {
@@ -729,7 +727,10 @@ pub fn analyze(source: &str, mode: &str, assumes_text: &str) -> String {
         root.key("lets").array(|arr| {
             if let Some(loaded) = &loaded_opt {
                 for name in loaded.lets() {
-                    let mut facts = PlaygroundFacts { given: &given };
+                    let mut facts = PlaygroundFacts {
+                        given: &given,
+                        of_calls: &of_calls,
+                    };
                     if let Some(comp) = loaded.compute(name, &mut facts, &Ahead(0)) {
                         arr.item().object(|entry| {
                             entry.key("name").str(name);
@@ -1066,6 +1067,32 @@ mod tests {
                 pack.without_effect()
             );
         }
+    }
+
+    /// A line of what is assumed may name a call with its arguments, which is then for the uses
+    /// that fit it. A use that fits none is said, and what is wrong in a line is too.
+    #[test]
+    fn a_line_of_what_is_assumed_may_name_a_call() {
+        let source = "let here = env(\"A\")\naction main() {\n  out.print f\"{env(\"A\")} {env(\"B\")}\"\n}\n";
+        let both = analyze(source, "run", "env(\"A\") = \"a\"\nenv(\"B\")=\"b=\"");
+        parse_json(&both);
+        assert!(both.contains("a b="), "{both}");
+        let one = analyze(source, "run", "env(\"A\") = \"a\"");
+        parse_json(&one);
+        assert!(one.contains("nothing is given for"), "{one}");
+        // What a file has at its head is worked out with the same.
+        let head = analyze(source, "run", "env(\"B\") = \"b\"");
+        let Value::Record(head) = parse_json(&head) else {
+            panic!("no record: {head}");
+        };
+        let lets = head.get_str("lets").map(|lets| format!("{lets:?}"));
+        assert!(
+            lets.is_some_and(|lets| lets.contains("nothing is given for")),
+            "{head:?}"
+        );
+        let wrong = analyze(source, "run", "env(1) = \"a\"");
+        parse_json(&wrong);
+        assert!(wrong.contains("`name` of `env`"), "{wrong}");
     }
 
     #[test]

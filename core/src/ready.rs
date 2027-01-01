@@ -37,7 +37,7 @@ use crate::one_of::OneOf;
 pub use crate::json::Json;
 #[doc(hidden)]
 pub use crate::pack::{Action, Answer, Combine, Event, Fact};
-use crate::pack::{Effects, Kinds, Limits, Pack, Place, Range, Schema, Words, Written};
+use crate::pack::{Effects, Kinds, Limits, Pack, Place, Range, Schema, Seldom, Words, Written};
 
 /// Reads the JSON of packs, and of a place where one is named, and writes into the
 /// file `ready.rs` of the folder that cargo gives a build script the functions
@@ -481,7 +481,7 @@ fn range_code(of: Option<&Range>) -> String {
 
 fn schema_code(of: &Schema) -> String {
     format!(
-        "{HERE}::schema({}u16, {}, {}, {}, {}, {}, {}, {}, {}, {})",
+        "{HERE}::schema({}u16, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})",
         of.kinds.bits(),
         list_code(&of.properties, |(name, of)| format!(
             "{HERE}::member({}, {})",
@@ -495,7 +495,8 @@ fn schema_code(of: &Schema) -> String {
         range_code(of.numbers.as_deref()),
         range_code(of.elements.as_deref()),
         option_code(of.description.as_deref(), words_code),
-        option_code(of.format.as_deref(), |format| format!("{format:?}")),
+        option_code(of.format(), |format| format!("{format:?}")),
+        option_code(of.default(), json_code),
     )
 }
 
@@ -767,6 +768,7 @@ pub fn schema(
     elements: [Option<Json>; 2],
     description: Option<&'static str>,
     format: Option<&str>,
+    default: Option<Json>,
 ) -> Schema {
     let schema = Schema {
         kinds: Kinds::of_bits(kinds),
@@ -777,7 +779,7 @@ pub fn schema(
         numbers: Range::between(numbers),
         elements: Range::between(elements),
         description: description.map(Words::Borrowed),
-        format: format.map(Box::from),
+        seldom: Seldom::of(format.map(Box::from), default),
         ..Schema::any()
     };
     schema.with_properties(properties)

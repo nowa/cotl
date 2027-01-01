@@ -9,7 +9,7 @@ use crate::finding::{Code, Found};
 use crate::functions::{FUNCTIONS, KindSet, LONGEST_NAME, PI, function_named};
 use crate::host::{Mounted, nearest_within};
 use crate::pack::{Answer, Kinds};
-use crate::parse::NEVER;
+use crate::parse::{NEVER, computed_key};
 use crate::pattern::Pattern;
 use crate::span::Span;
 use crate::token::{self, is_word};
@@ -152,8 +152,15 @@ impl<'a> Finder<'a> {
             }
             ValueKind::Record(fields) => {
                 for field in fields {
-                    if let Key::Computed(key) = &field.key {
-                        self.value(key);
+                    match &field.key {
+                        Key::Computed(key) => self.value(key),
+                        // Only what an example is given has such a key. Here the record is a
+                        // value of its own.
+                        Key::Use(call) => {
+                            self.report(computed_key(call.span, self.source));
+                            self.value(call);
+                        }
+                        Key::Word(_) | Key::Text(_) => {}
                     }
                     self.value(&field.value);
                 }

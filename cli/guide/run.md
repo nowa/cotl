@@ -100,6 +100,9 @@ cotl run --dry-run FILE ...         # works the run out and does nothing: prints
 cotl run --dry-run --assume proc.read='"v1.2"' --assume file.exists=true FILE ...
                                     # in a dry run an action gives none, or what --assume says for it;
                                     # a fact is read, or is what --assume says
+cotl run --dry-run --assume 'file.read("a.txt")="red"' FILE ...
+                                    # for calls with these arguments; another file.read ends the dry
+                                    # run with status 2, where no --assume file.read=... is there
 cotl run --record last.rec FILE ... # writes down what the run asks and what it is answered
 cotl run --replay last.rec FILE     # does that run again from the recording, and nothing outside
 cotl try FILE:main                  # works out the action of that name, and does nothing

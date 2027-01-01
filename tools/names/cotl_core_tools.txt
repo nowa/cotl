@@ -29,6 +29,7 @@ cotl_core::tools: fn marks_checked(source: &str, host: &Host) -> Result<Marks, M
 cotl_core::tools: fn missing_parts(source: &str, finding: &Finding) -> Option<MissingParts>
 cotl_core::tools: fn more_than(host: &Host, other: &Host) -> Vec<String>
 cotl_core::tools: fn mounted(host: &Host, entry: Entry) -> Vec<&str>
+cotl_core::tools: fn name_and_value(word: &str) -> Option<(&str, &str)>
 cotl_core::tools: fn nearest_line<S: std::borrow::Borrow<str>>(near: &[S]) -> String
 cotl_core::tools: fn never_gives(host: &Host, name: &str, args: &Record) -> Option<Box<Failure>>
 cotl_core::tools: fn no_event_on(loaded: &Loaded, line: u32, given: &Record) -> Option<String>
@@ -37,6 +38,7 @@ cotl_core::tools: fn of_source(host: &Host, name: &str) -> bool
 cotl_core::tools: fn own_actions(loaded: &Loaded) -> impl Iterator<Item = &str>
 cotl_core::tools: fn public(loaded: &Loaded, source: &str, host: &Host) -> Vec<PublicName>
 cotl_core::tools: fn read_base64(text: &str) -> Option<Vec<u8>>
+cotl_core::tools: fn refusal(needs: &Needs, with: &Failure) -> Option<(u32, Reply)>
 cotl_core::tools: fn refused(loaded: &Loaded, action: &str, args: &Record) -> Option<Box<Failure>>
 cotl_core::tools: fn said_checked(source: &str) -> Option<Said>
 cotl_core::tools: fn same(one: &Value, other: &Value) -> bool
@@ -59,6 +61,13 @@ cotl_core::tools: fn without_pack(place: Place, pack: &Pack, why: &str) -> Place
 cotl_core::tools: fn write_base64(bytes: &[u8], out: &mut String)
 cotl_core::tools: fn write_sent(value: &Value, out: &mut Vec<u8>) -> bool
 cotl_core::tools: static FUNCTIONS: &[Function]
+cotl_core::tools::Assumed: fn missed_action(&self, name: &str, args: &Record, host: &Host) -> Option<String>
+cotl_core::tools::Assumed: fn missed_fact(&self, name: &str, args: &[Value]) -> Option<String>
+cotl_core::tools::Assumed: fn of_action(&self, name: &str, args: &Record) -> Option<&Value>
+cotl_core::tools::Assumed: fn of_fact(&self, name: &str, args: &[Value]) -> Option<&Value>
+cotl_core::tools::Assumed: fn read(given: &Record, host: &Host) -> Result<Self, String>
+cotl_core::tools::Assumed: is Debug, Default
+cotl_core::tools::Assumed: struct
 cotl_core::tools::Fixed: found: Vec<Finding>
 cotl_core::tools::Fixed: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::tools::Fixed: put_in: Vec<Finding>

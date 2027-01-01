@@ -126,6 +126,22 @@ pub enum Needs {
     Stopped,
 }
 
+impl Needs {
+    /// The answer that refuses what the run asks, with a failure. `None` where the run asks
+    /// nothing.
+    pub(crate) fn refused(&self, with: &Failure) -> Option<(u32, Reply)> {
+        match self {
+            Self::Call { id, .. }
+            | Self::Wait { id, .. }
+            | Self::Until { id, .. }
+            | Self::Next { id, .. }
+            | Self::Use { id, .. } => Some((*id, Reply::Failed(Box::new(with.clone())))),
+            Self::Close { id, .. } => Some((*id, Reply::Go)),
+            Self::Answers | Self::Done(_) | Self::Failed(_) | Self::Stopped => None,
+        }
+    }
+}
+
 /// What a host answers to what a run asked.
 #[derive(Clone, Debug)]
 pub enum Reply {

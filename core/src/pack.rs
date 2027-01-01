@@ -427,8 +427,25 @@ pub struct Schema {
     /// How many elements an array has, by `minItems` and `maxItems`.
     pub(crate) elements: Option<Box<Range>>,
     pub(crate) description: Option<Words>,
-    /// Its `format`, as `date-time` for a text that is a time.
+    /// What few schemas say. A host makes a hundred schemas at each start, so what most of
+    /// them do not have takes one word of each.
+    pub(crate) seldom: Option<Box<Seldom>>,
+}
+
+/// What few schemas say.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Seldom {
+    /// The `format`, as `date-time` for a text that is a time.
     pub(crate) format: Option<Box<str>>,
+    /// The `default`: of an argument, the value that stands for one that a use leaves out.
+    pub(crate) default: Option<Json>,
+}
+
+impl Seldom {
+    /// What a schema says of these, in a box of its own where it says anything.
+    pub(crate) fn of(format: Option<Box<str>>, default: Option<Json>) -> Option<Box<Self>> {
+        (format.is_some() || default.is_some()).then(|| Box::new(Self { format, default }))
+    }
 }
 
 impl Schema {
@@ -445,7 +462,7 @@ impl Schema {
             numbers: None,
             elements: None,
             description: None,
-            format: None,
+            seldom: None,
         }
     }
 
@@ -458,6 +475,16 @@ impl Schema {
         }
     }
 
+    /// Its `format`, as `date-time` for a text that is a time.
+    pub(crate) fn format(&self) -> Option<&str> {
+        self.seldom.as_ref()?.format.as_deref()
+    }
+
+    /// Its `default`: of an argument, the value that stands for one that a use leaves out.
+    pub(crate) fn default(&self) -> Option<&Json> {
+        self.seldom.as_ref()?.default.as_ref()
+    }
+
     /// Whether every value of these kinds fits it.
     pub(crate) fn takes_all_of(&self, kinds: Kinds) -> bool {
         let has_more = !self.properties.is_empty()
@@ -467,7 +494,7 @@ impl Schema {
             || self.one_of.is_some()
             || (self.numbers.is_some() && kinds.meets(Kinds::NUMBER))
             || (self.elements.is_some() && kinds.meets(Kinds::ARRAY))
-            || self.format.is_some();
+            || self.format().is_some();
         self.kinds.has(kinds) && !has_more
     }
 
@@ -560,7 +587,7 @@ impl Schema {
     /// `date-time`, which a host gives as a moment.
     #[must_use]
     pub fn is_time(&self) -> bool {
-        self.kinds.has(Kinds::STRING) && self.format.as_deref() == Some("date-time")
+        self.kinds.has(Kinds::STRING) && self.format() == Some("date-time")
     }
 }
 
@@ -950,9 +977,12 @@ impl Schema {
         if let Some(description) = node.get("description") {
             schema.description = Some(description.text()?.to_owned().into());
         }
-        if let Some(format) = node.get("format") {
-            schema.format = Some(format.text()?.into());
-        }
+        let format = match node.get("format") {
+            Some(format) => Some(format.text()?.into()),
+            None => None,
+        };
+        let default = node.get("default").map(|default| default.value.clone());
+        schema.seldom = Seldom::of(format, default);
         // It speaks of a text: what else the schema takes, it takes still.
         if node
             .get("contentEncoding")
