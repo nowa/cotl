@@ -213,6 +213,32 @@ index 8de761a3..f1352078 100644
  
  ## Words of other languages
  
+diff --git c/cli/tests/rules.rs w/cli/tests/rules.rs
+index a5254525..5a4dc6d3 100644
+--- c/cli/tests/rules.rs
++++ w/cli/tests/rules.rs
+@@ -656,7 +656,7 @@ fn the_examples_of_a_rule_are_worked_out_when_its_file_is_read() {
+     let said = out(&checked);
+     assert!(
+         said.contains(
+-            ":10:1: error bad_example: the rule is not set off, and the example was to use [\"proc.run\"]"
++            ":10:1: error bad_example: the rule is not set off, since its condition fails with `not_there`: the record has no field `x-hook-token`, and the example was to use [\"proc.run\"]"
+         ),
+         "{said}"
+     );
+diff --git c/cli/tests/run.rs w/cli/tests/run.rs
+index d711d70f..002db7da 100644
+--- c/cli/tests/run.rs
++++ w/cli/tests/run.rs
+@@ -2030,7 +2030,7 @@ fn the_examples_of_an_action_are_worked_out() {
+         format!(
+             "{bad}:12:1: error bad_example: the example gives {{version: \"v1.2\", to: \"web1\"}}, and not {{version: \"v9\"}}\n\
+              {bad}:13:1: error bad_example: the example uses [\"proc.read\", \"proc.run\", \"out.print\"], and not [\"proc.read\"]\n\
+-             {bad}:14:1: error bad_example: the example fails with `failed`: no version, and was to give {{version: \"v1\"}}\n\
++             {bad}:14:1: error bad_example: the example fails at line 3 with `failed`: no version, and was to give {{version: \"v1\"}}\n\
+              1 file: 3 errors, 0 warnings\n"
+         )
+     );
 diff --git c/core/src/check.rs w/core/src/check.rs
 index 1de2a035..8e015e9c 100644
 --- c/core/src/check.rs
@@ -392,7 +418,7 @@ index 6be0c33f..0ca801c2 100644
              step,
              args: first,
 diff --git c/core/src/engine/run.rs w/core/src/engine/run.rs
-index 1c57c722..cda5b6af 100644
+index 1c57c722..51a56c88 100644
 --- c/core/src/engine/run.rs
 +++ w/core/src/engine/run.rs
 @@ -27,10 +27,12 @@ use super::code::{
@@ -405,7 +431,7 @@ index 1c57c722..cda5b6af 100644
  use crate::ops::{self, Stars};
 -use crate::reference::Facts;
 +use crate::reference::steps::handed_at_once;
-+use crate::reference::{Act, Facts, looked_at};
++use crate::reference::{Act, Facts, UsedBy, looked_at};
 +use crate::run::{Counts, Needs};
  use crate::time::Zone;
  use crate::value::{self, Record, Text, Truth, Value, same};
@@ -466,7 +492,7 @@ index 1c57c722..cda5b6af 100644
                      Op::EndStep => {
                          count!();
                          return Ok(doing.end_step(ins, pc - 1));
-@@ -743,23 +762,80 @@ impl Doing<'_> {
+@@ -743,23 +762,78 @@ impl Doing<'_> {
          }
      }
  
@@ -513,9 +539,7 @@ index 1c57c722..cda5b6af 100644
 +            action,
 +            names,
 +            values: places,
-+            form,
-+            call,
-+            at,
++            by: UsedBy::Step { form, call, at },
 +            deferred,
 +        });
 +        let Some(gave) = gave else {
@@ -948,9 +972,51 @@ index 3190547d..60ffa7a0 100644
  }
  
 diff --git c/core/src/examples/failing/tests.rs w/core/src/examples/failing/tests.rs
-index 607a8b15..e8e5f61c 100644
+index 607a8b15..0590e11b 100644
 --- c/core/src/examples/failing/tests.rs
 +++ w/core/src/examples/failing/tests.rs
+@@ -90,19 +90,19 @@ fn a_failure_that_comes_as_it_is_said_holds() {
+ fn another_failure_is_told_with_both() {
+     tells(
+         r#"example half(3) fails "even""#,
+-        r#"the example fails with `failed`: odd, and was to fail with "even""#,
++        r#"the example fails at line 3 with `failed`: odd, and was to fail with "even""#,
+     );
+     tells(
+         r#"example half(3) fails {code: "bad_port"}"#,
+-        r#"the example fails with `failed`: odd, and was to fail with {code: "bad_port"}"#,
++        r#"the example fails at line 3 with `failed`: odd, and was to fail with {code: "bad_port"}"#,
+     );
+     tells(
+         r#"example half(3) fails {code: "failed", final: true}"#,
+-        r#"the example fails with `failed`: odd {final: false}, and was to fail with {code: "failed", final: true}"#,
++        r#"the example fails at line 3 with `failed`: odd {final: false}, and was to fail with {code: "failed", final: true}"#,
+     );
+     tells(
+         r#"example port("x") fails {result: {given: "y"}}"#,
+-        r#"the example fails with `bad_port`: no port: x {result: {given: "x", seen: [1, {a: 2, b: 3}]}}, and was to fail with {result: {given: "y"}}"#,
++        r#"the example fails at line 8 with `bad_port`: no port: x {result: {given: "x", seen: [1, {a: 2, b: 3}]}}, and was to fail with {result: {given: "y"}}"#,
+     );
+     // Its message says it, and the code is another one than that of `fail "…"`.
+     let all = found(
+@@ -111,7 +111,7 @@ example f() fails "odd""#,
+     );
+     assert_eq!(
+         all,
+-        [r#"the example fails with `own`: odd, and was to fail with "odd""#]
++        [r#"the example fails at line 16 with `own`: odd, and was to fail with "odd""#]
+     );
+ }
+ 
+@@ -142,7 +142,7 @@ fn a_run_that_must_fail_is_held_to_its_failure() {
+     let leaves = found("action go() { leave }\nexample {} fails {code: \"no_such\"}");
+     assert_eq!(leaves.len(), 1);
+     assert!(
+-        leaves[0].starts_with("the example fails with `"),
++        leaves[0].starts_with("the example fails at line 16 with `"),
+         "{leaves:?}"
+     );
+ }
 @@ -156,9 +156,10 @@ fn a_rule_that_is_not_set_off_has_not_failed() {
          "on came when event.n > 1 { fail \"many\" }\nexample {event: {n: 1}} fails {code: \"not_there\"}",
          message,
@@ -959,10 +1025,19 @@ index 607a8b15..e8e5f61c 100644
      tells(
          "on came when [1][event.n] == 1 { say \"x\" }\nexample {event: {n: 7}} fails {code: \"not_there\"}",
 -        message,
-+        r#"the rule is not set off, since its condition fails with `not_there`: the list has no element 7, and the example was to fail with {code: "not_there"}"#,
++        r#"the rule is not set off, since its condition fails with `not_there`: the list has 1 elements, and none at 7, and the example was to fail with {code: "not_there"}"#,
      );
  }
  
+@@ -168,7 +169,7 @@ fn a_limit_is_no_failure_that_an_example_says() {
+     let all = found("example long(100000) fails {final: true}");
+     assert_eq!(all.len(), 1);
+     assert!(
+-        all[0].starts_with("the example fails with `limit`: "),
++        all[0].starts_with("the example fails at line 13 with `limit`: "),
+         "{all:?}"
+     );
+     tells(
 @@ -272,3 +273,87 @@ fn a_result_that_holds_more_than_can_be_gone_through_is_not_compared() {
          "{all:?}"
      );
@@ -1016,7 +1091,7 @@ index 607a8b15..e8e5f61c 100644
 +            let held = path == "held.cotl";
 +            let wrong = "example {n: 1} gives [\"say\", \"say\"]\n";
 +            let text = format!(
-+                "action loud(n: any) {{\n  say \"a\"\n  say n\n}}\n{}",
++                "action loud(n: int) {{\n  say \"a\"\n  say n\n}}\n{}",
 +                if held { "" } else { wrong }
 +            );
 +            Ok(Used {
@@ -1042,7 +1117,7 @@ index 607a8b15..e8e5f61c 100644
 +        "{}",
 +        all[0].message
 +    );
-+    let source = "use \"wrong.cotl\" as lib\non came { lib.loud \"x\" }\n";
++    let source = "use \"wrong.cotl\" as lib\non came { lib.loud 1 }\n";
 +    let all = check_file("a.cotl", source, &host, &mut Lib);
 +    assert_eq!(all.len(), 1, "{all:?}");
 +    let failure = all[0].failure.as_ref().expect("that of the example");
@@ -1365,7 +1440,7 @@ index f926ccfd..d5846bbf 100644
          let before = run::Before {
              units: count("units")?,
 diff --git c/core/src/reference.rs w/core/src/reference.rs
-index ab1e250f..929f8161 100644
+index ab1e250f..a98fc72e 100644
 --- c/core/src/reference.rs
 +++ w/core/src/reference.rs
 @@ -13,6 +13,7 @@
@@ -1393,7 +1468,7 @@ index ab1e250f..929f8161 100644
  use crate::time::Zone;
  use crate::tree::{Operator, Quantity};
  use crate::value::{self, List, Names, Record, Text, Value};
-@@ -104,6 +107,89 @@ pub trait Facts {
+@@ -104,6 +107,102 @@ pub trait Facts {
          let _ = stream;
          None
      }
@@ -1425,10 +1500,20 @@ index ab1e250f..929f8161 100644
 +    pub(crate) action: &'a PackAction,
 +    pub(crate) names: &'a Rc<Names>,
 +    pub(crate) values: &'a [Value],
-+    pub(crate) form: &'a Form,
-+    pub(crate) call: &'a Call,
-+    pub(crate) at: (BlockAt, u32),
++    pub(crate) by: UsedBy<'a>,
 +    pub(crate) deferred: bool,
++}
++
++/// The step that uses an action.
++#[derive(Clone, Copy)]
++pub(crate) enum UsedBy<'a> {
++    Step {
++        form: &'a Form,
++        call: &'a Call,
++        at: (BlockAt, u32),
++    },
++    /// The run has stopped at it, and said where it stands.
++    Told(&'a Origin),
 +}
 +
 +impl fmt::Debug for Act<'_> {
@@ -1471,7 +1556,10 @@ index ab1e250f..929f8161 100644
 +    /// The step that uses the action.
 +    #[must_use]
 +    pub fn at(&self) -> Origin {
-+        self.form.origin_of(self.call, self.at)
++        match self.by {
++            UsedBy::Step { form, call, at } => form.origin_of(call, at),
++            UsedBy::Told(at) => at.clone(),
++        }
 +    }
 +
 +    /// Whether a step that was put off makes the use, as `deferred` of
@@ -1483,7 +1571,7 @@ index ab1e250f..929f8161 100644
  }
  
  /// The rows of the engine, for a run that is done with them: the steps of the run
-@@ -152,6 +238,34 @@ fn not_built(at: At) -> Box<Failure> {
+@@ -152,6 +251,34 @@ fn not_built(at: At) -> Box<Failure> {
      )
  }
  
@@ -1518,7 +1606,7 @@ index ab1e250f..929f8161 100644
  /// The name of a field, where a key in round brackets gives one: a text.
  fn key_of(key: Value) -> Fallible<Text> {
      match key {
-@@ -176,6 +290,7 @@ impl Reference<'_> {
+@@ -176,6 +303,7 @@ impl Reference<'_> {
              facts: &mut *self.facts,
              zone: self.zone,
              work: &mut *self.work,
@@ -1526,7 +1614,7 @@ index ab1e250f..929f8161 100644
          };
          Some((engine, &mut *rows.files))
      }
-@@ -252,7 +367,7 @@ impl Reference<'_> {
+@@ -252,7 +380,7 @@ impl Reference<'_> {
              Gave::Val(value) | Gave::Step(_, value) => Ok(value),
              Gave::Plain(plain) => Ok(Value::Int(plain)),
              // The row of a value stops for nothing.
@@ -1535,7 +1623,7 @@ index ab1e250f..929f8161 100644
          }
      }
  
-@@ -272,7 +387,7 @@ impl Reference<'_> {
+@@ -272,7 +400,7 @@ impl Reference<'_> {
              Ok(Gave::Step(flow, value)) => Ok((flow, value)),
              Ok(Gave::Val(value)) => Ok((Flow::Next, value)),
              // A step that is done as a whole stops for nothing.
@@ -1544,7 +1632,7 @@ index ab1e250f..929f8161 100644
              Err(failure) => Err(failure),
          })
      }
-@@ -284,10 +399,17 @@ impl Reference<'_> {
+@@ -284,10 +412,17 @@ impl Reference<'_> {
      }
  
      /// Goes on with a row that stops for its host, from one of its instructions.
@@ -1564,7 +1652,7 @@ index ab1e250f..929f8161 100644
              None => Err(not_built(entry)),
          }
      }
-@@ -411,38 +533,12 @@ impl Reference<'_> {
+@@ -411,38 +546,12 @@ impl Reference<'_> {
          (args, fits): (&[(Text, At)], &Cell<Fits>),
          values: Vec<Value>,
      ) -> Fallible<Record> {
@@ -1609,7 +1697,7 @@ index ab1e250f..929f8161 100644
  
      /// Computes a value.
 diff --git c/core/src/reference/steps.rs w/core/src/reference/steps.rs
-index 38c1835e..b25068b8 100644
+index 38c1835e..460faf64 100644
 --- c/core/src/reference/steps.rs
 +++ w/core/src/reference/steps.rs
 @@ -16,7 +16,7 @@ mod written;
@@ -1617,7 +1705,7 @@ index 38c1835e..b25068b8 100644
  pub(crate) use written::stands;
  
 -use super::{Reference, Rows, wrong_kind};
-+use super::{Act, Reference, Rows, wrong_kind};
++use super::{Act, Reference, Rows, UsedBy, wrong_kind};
  use crate::about::Spot;
  use crate::engine::{Flow, Gave, NOTHING, Places, RowAt, actions_too_deep};
  use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -1768,7 +1856,7 @@ index 38c1835e..b25068b8 100644
                  if let Err(failure) = counts.call() {
                      return self.use_failed(cx, counts, failure);
                  }
-@@ -2029,16 +2024,31 @@ impl Machine {
+@@ -2029,16 +2024,29 @@ impl Machine {
                      return self.use_failed(cx, counts, failure);
                  }
                  let id = counts.ask();
@@ -1782,9 +1870,7 @@ index 38c1835e..b25068b8 100644
 +                    action,
 +                    names,
 +                    values: args.values_held(),
-+                    form,
-+                    call,
-+                    at,
++                    by: UsedBy::Step { form, call, at },
 +                    deferred,
 +                }) {
 +                    let gave = handed_at_once(gave, cx.work);
@@ -1807,7 +1893,7 @@ index 38c1835e..b25068b8 100644
              }
              (
 diff --git c/core/src/reference/steps/beside.rs w/core/src/reference/steps/beside.rs
-index de35c779..be7ee364 100644
+index de35c779..35c328d0 100644
 --- c/core/src/reference/steps/beside.rs
 +++ w/core/src/reference/steps/beside.rs
 @@ -13,13 +13,13 @@
@@ -1823,7 +1909,7 @@ index de35c779..be7ee364 100644
  use crate::failure::{Failure, FailureCode, Fallible};
  use crate::form::{Call, Callee, Each, Form, Step};
 -use crate::reference::{Reference, wrong_kind};
-+use crate::reference::{Act, Reference, wrong_kind};
++use crate::reference::{Act, Reference, UsedBy, wrong_kind};
  use crate::run::{Counts, Needs, Reply};
  use crate::value::{self, Value};
  
@@ -1935,7 +2021,7 @@ index de35c779..be7ee364 100644
                  if let Err(failure) = counts.call() {
                      return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
                  }
-@@ -483,9 +522,22 @@ impl Beside {
+@@ -483,9 +522,24 @@ impl Beside {
                      return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
                  }
                  let id = counts.ask();
@@ -1944,9 +2030,11 @@ index de35c779..be7ee364 100644
 +                    action,
 +                    names,
 +                    values: args.values_held(),
-+                    form: around.form,
-+                    call: around.call,
-+                    at: around.at,
++                    by: UsedBy::Step {
++                        form: around.form,
++                        call: around.call,
++                        at: around.at,
++                    },
 +                    deferred: around.deferred,
 +                }) {
 +                    let gave = handed_at_once(gave, cx.work).map_err(Fell::Failed);
@@ -1959,7 +2047,7 @@ index de35c779..be7ee364 100644
                      args: args.clone(),
                      at: around.form.origin_of(around.call, around.at),
                      apart: around.each.apart,
-@@ -585,8 +637,15 @@ impl Beside {
+@@ -585,8 +639,15 @@ impl Beside {
                  self.ended(around, cx, counts, at, outcome)
              }
              Going::Pausing { rests, .. } => {
@@ -1977,7 +2065,7 @@ index de35c779..be7ee364 100644
                  }
                  if *rests {
                      counts.rested(cx.work);
-@@ -695,7 +754,7 @@ impl Beside {
+@@ -695,7 +756,7 @@ impl Beside {
              {
                  one.tries -= 1;
                  let Some(wait) = around.call.retry.as_ref().and_then(|retry| retry.wait) else {
@@ -2047,8 +2135,51 @@ index 85ece76a..7c70eec8 100644
              stop: None,
              stopped: false,
              stopped_at: Vec::new(),
+diff --git c/core/src/tools.rs w/core/src/tools.rs
+index c3f8fd1e..02795232 100644
+--- c/core/src/tools.rs
++++ w/core/src/tools.rs
+@@ -11,10 +11,11 @@
+ //! here stays as it is while the version begins with `0.2`.
+ 
+ use crate::host::Mounted;
++use crate::reference::UsedBy;
+ use crate::{
+-    Effect, Entry, Event, Failure, Files, Finding, Host, Loaded, Needs, Pack, Place, Record, Reply,
+-    RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried, Value, Zone, examples, loaded, rules,
+-    token, uses,
++    Act, Effect, Entry, Event, Failure, Files, Finding, Host, Loaded, Needs, Origin, Pack, Place,
++    Record, Reply, RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried, Value, Zone, examples,
++    loaded, rules, token, uses,
+ };
+ 
+ pub use crate::assumed::{Assumed, name_and_value};
+@@ -392,3 +393,23 @@ pub fn sources_as_value(sources: &[Source], column: &dyn Fn(&SourcePlace) -> u32
+ pub fn failure_of(value: &Value) -> Box<Failure> {
+     Failure::from_value(value)
+ }
++
++/// Asks a host for a use of an action at which its run has stopped already, as
++/// [`Needs::Call`] says the use. `None` where the place has no such action.
++pub fn asked_again<T>(
++    host: &Host,
++    (action, args): (&str, &Record),
++    (at, deferred): (&Origin, bool),
++    ask: impl FnOnce(&Act<'_>) -> T,
++) -> Option<T> {
++    let Mounted::Here(action) = host.action(action) else {
++        return None;
++    };
++    Some(ask(&Act {
++        action,
++        names: &args.names(),
++        values: args.values_held(),
++        by: UsedBy::Told(at),
++        deferred,
++    }))
++}
 diff --git c/core/src/value.rs w/core/src/value.rs
-index 20256955..6204c55d 100644
+index 20256955..df815ccd 100644
 --- c/core/src/value.rs
 +++ w/core/src/value.rs
 @@ -1648,6 +1648,11 @@ impl Names {
@@ -2063,7 +2194,15 @@ index 20256955..6204c55d 100644
      /// Puts a name at the end that is not among them.
      pub(crate) fn add(&mut self, name: Text) {
          let at = self.all.len();
-@@ -1801,6 +1806,17 @@ impl Record {
+@@ -1794,13 +1799,24 @@ impl Record {
+     }
+ 
+     /// Its names, for others to hold.
+-    fn names(&self) -> Rc<Names> {
++    pub(crate) fn names(&self) -> Rc<Names> {
+         match &self.0.names {
+             Held::Together(names) => names.clone(),
+             Held::Alone(names) => Rc::new(names.clone()),
          }
      }
  
@@ -3157,7 +3296,7 @@ index ceb37223..ac508070 100644
  `place.json` 中的挂载点把一次运行限制在 100,000 步。下面是 `build.cotl`，第二个示例是预期中最长的输出，用表达式生成，不必写出全文：
  
 diff --git c/docs/zh/reference/cli.md w/docs/zh/reference/cli.md
-index 0d85132a..d41a8dd8 100644
+index 0d85132a..b5e18b47 100644
 --- c/docs/zh/reference/cli.md
 +++ w/docs/zh/reference/cli.md
 @@ -378,7 +378,7 @@ used 160 of 10,000,000 units, 2 of 10,000 calls
@@ -3165,7 +3304,7 @@ index 0d85132a..d41a8dd8 100644
  | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行）；动作另有 `schema`，即其参数的 JSON Schema，上限同 `record` |
  | `record` | `describe FILE` | `file`、`line`、`name`、`description`；`fields`，每个字段含 `name`、`type`、`optional`、`default` 与 `description`；带 `=` 的声明另有 `one_of`，即 `=` 之后写出的各个名称；`schema`，对应的 JSON Schema，超出[上限](limits.md)时为 `null` |
 -| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
-+| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略）、`failure`（例子不成立，且运行、求值或规则的条件以失败告终时的那个失败：`code`、`message`、`by`，有内容时另有 `about`、`file` 与 `line`，与 `failure` 行相同），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
++| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略）、`failure`（示例不成立，且运行、求值或规则的条件以失败告终时的那个失败：`code`、`message`、`by`，有内容时另有 `about`、`file` 与 `line`，与 `failure` 行相同），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
  | `not_read` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（字段所在位置，如 `facts[0].gives`）；`field`（字段名）；有相近的字段名时另有 `near` |
  | `not_held` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（关键字所在位置，如 `actions[0].params.properties.width`）；`word`（关键字） |
  | `no_effect` | 只检查能力包的 `check` | `file`（能力包文件）；`name`（没有声明 `effect` 的动作） |
@@ -3273,7 +3412,7 @@ index 394c1c62..32237042 100644
  - **第 1 级** 仅开放纯值求值；用于解析完整文件时，仅允许顶层 `let`、`fn`、`example` 以及使用 `=>` 且不带修饰符的纯表达式规则，出现其他任何结构在加载时一律报 `not_here` 错误。
  - **第 2 级** 进一步开放全部执行步骤与完整规则，仅禁止第 3 级专属特性。
 diff --git c/docs/zh/releases/_index.md w/docs/zh/releases/_index.md
-index 6811e43a..d281e79d 100644
+index 6811e43a..1b34d323 100644
 --- c/docs/zh/releases/_index.md
 +++ w/docs/zh/releases/_index.md
 @@ -7,6 +7,46 @@ description: "cotl 各版本的变化。"
@@ -3294,7 +3433,7 @@ index 6811e43a..d281e79d 100644
 +
 +### 变更
 +
-+- **例子不成立时，说明运行为什么失败**（见[文件](../reference/files.md#内联示例断言example)）。此前只说使用的动作与例子写的不同。现在会在后面写出失败的原因和行号，步骤在别的文件里时还有文件名；规则的条件求值失败时也会说明。在 `cotl check --json` 的输出中，以及嵌入 cotl 的程序使用的 `Finding` 中，它单独列在 `failure` 字段里。
++- **示例不成立时，说明运行为什么失败**（见[文件](../reference/files.md#内联示例断言example)）。此前只说使用的动作与示例写的不同。现在会在后面写出失败的原因和行号，步骤在别的文件里时还有文件名；规则的条件求值失败时也会说明。在 `cotl check --json` 的输出中，以及嵌入 cotl 的程序使用的 `Finding` 中，它单独列在 `failure` 字段里。
 +
 +## 0.2.3-alpha.8
 +
@@ -3324,7 +3463,7 @@ index 6811e43a..d281e79d 100644
  
  2027 年 1 月 1 日。
 diff --git c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
-index ecf2ae1f..723fded1 100644
+index ecf2ae1f..91601250 100644
 --- c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
 +++ w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
 @@ -849,7 +849,7 @@ fn inline_code(line) {
@@ -3359,7 +3498,7 @@ index ecf2ae1f..723fded1 100644
  - 2027-01-01：能力包的事实可以声明 `of_file`（见[能力包](#能力包pack规范)），RFC 0018 的 `script.here` 使用它。维护者已于 2027-01-01 确认本次修订。
  - 2027-01-01：新增函数 `re.places`，给出匹配的位置（见[内置函数](#内置函数)）。此前同样的文本匹配多次时，无法知道每次匹配在哪里。没有给 `re.all` 的结果增加字段，因为已有的示例会因此不再成立。维护者已于 2027-01-01 确认本次修订。
 +- 2027-01-01：挂载点的 `limits` 各项都可以调低或调高（见[资源与执行上限](#资源与执行上限)）。此前的文字只允许调高字符串、列表与持久化容量，源码文件与 `depth` 只能调低；而实现从第一版起就接受两个方向，文字也没有说明为什么要区别对待。此前还把 `depth` 写成语法嵌套的上限，那一项其实是固定的；`depth` 限制的是函数、动作与顶层 `let` 的调用嵌套。维护者已于 2027-01-01 确认本次修订。
-+- 2027-01-01：例子不成立时，如果运行或条件以失败告终，一并说明这个失败（见[内联示例断言](#内联示例断言example)）。此前只说使用的动作不同，作者会在规则里找错误。
++- 2027-01-01：示例不成立时，如果运行或条件以失败告终，一并说明这个失败（见[内联示例断言](#内联示例断言example)）。此前只说使用的动作不同，作者会在规则里找错误。
 diff --git c/rules/Cargo.toml w/rules/Cargo.toml
 index 520ee2eb..7a332d84 100644
 --- c/rules/Cargo.toml
@@ -3374,12 +3513,15 @@ index 520ee2eb..7a332d84 100644
  [dev-dependencies]
  # The tests run with a language that checks itself.
 diff --git c/rules/src/rules.rs w/rules/src/rules.rs
-index aaabaa93..1c48ff61 100644
+index aaabaa93..4fd9c978 100644
 --- c/rules/src/rules.rs
 +++ w/rules/src/rules.rs
-@@ -11,7 +11,7 @@ use std::sync::Arc;
+@@ -9,9 +9,9 @@ use std::ops::Range;
+ use std::rc::Rc;
+ use std::sync::Arc;
  
- use cotl_core::tools::{Gathered, Noting};
+-use cotl_core::tools::{Gathered, Noting};
++use cotl_core::tools::{Gathered, Noting, asked_again};
  use cotl_core::{
 -    Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
 +    Act, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
@@ -3395,8 +3537,8 @@ index aaabaa93..1c48ff61 100644
 +    /// method. A call that outlasts the host is never done at once.
 +    ///
 +    /// Before an action is done the host has the state of what was set by then, and of a run
-+    /// that it wrote down. So where a state is to be given, the host is not asked here: the
-+    /// state comes as [`Output::Keep`], and the use behind it as [`Output::Call`].
++    /// that it wrote down. So where a state is to be given, it comes first, as
++    /// [`Output::Keep`]: the host is asked when it takes what comes behind that.
 +    fn act(&mut self, by: Asker, act: &Act<'_>) -> Option<Fallible<Value>> {
 +        let _ = (by, act);
 +        None
@@ -3416,7 +3558,7 @@ index aaabaa93..1c48ff61 100644
  }
  
  /// The facts of the host, with the kept values that are held here.
-@@ -821,6 +837,11 @@ struct Desk<'a> {
+@@ -821,6 +837,13 @@ struct Desk<'a> {
      facts: &'a mut dyn RuleFacts,
      stores: &'a mut [Store],
      most: u64,
@@ -3425,18 +3567,20 @@ index aaabaa93..1c48ff61 100644
 +    is_kept: bool,
 +    /// Whether the host is given states at all.
 +    gives_states: bool,
++    /// Whether a call stands there for which the host is asked when it takes it.
++    asks_later: bool,
  }
  
  impl Facts for Desk<'_> {
-@@ -832,6 +853,16 @@ impl Facts for Desk<'_> {
+@@ -832,6 +855,16 @@ impl Facts for Desk<'_> {
          self.facts.fact_of_file(self.by, file, name)
      }
  
 +    /// A state that has changed is the host's before an action is done: the run stops for
-+    /// that one, and the state stands before the call.
++    /// that one, and the host is asked behind the state, [`Rules::next_output`]. A call that
++    /// stands behind it, as of the next element, is asked for behind it too.
 +    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
-+        let changed = self.is_kept || self.stores.iter().any(|store| store.kept.changed);
-+        if changed && self.gives_states {
++        if self.asks_later || self.gives_states && state_changed(self.is_kept, self.stores) {
 +            return None;
 +        }
 +        self.facts.act(self.by, act)
@@ -3445,26 +3589,152 @@ index aaabaa93..1c48ff61 100644
      fn kept(&mut self, file: &str, name: &str) -> Option<Value> {
          store(self.stores, file)?.kept.value(name)
      }
-@@ -2199,6 +2230,8 @@ impl Rules {
+@@ -851,6 +884,12 @@ impl Facts for Desk<'_> {
+     }
+ }
+ 
++/// Whether the host is to be given a state before the next action of a run is done: one that
++/// it has the run in still, or one in which a value was set.
++fn state_changed(is_kept: bool, stores: &[Store]) -> bool {
++    is_kept || stores.iter().any(|store| store.kept.changed)
++}
++
+ fn store<'s>(stores: &'s mut [Store], file: &str) -> Option<&'s mut Store> {
+     stores.iter_mut().find(|store| *store.file == *file)
+ }
+@@ -909,6 +948,8 @@ pub struct Rules {
+     /// The waits that are to look again at what they wait for since a kept value changed,
+     /// by the run and the number that it gave each. [`Todo::Looks`] stands first for them.
+     looks: VecDeque<(u64, u32)>,
++    /// The calls for which the host is asked when it takes them, [`Desk::act`].
++    asks_later: Vec<u64>,
+     /// The runs that the event which is looked at ends, for a `restart`.
+     restarts: Vec<u64>,
+     /// How the host ends, once it does.
+@@ -965,6 +1006,7 @@ impl Rules {
+             todo: VecDeque::new(),
+             first: 0,
+             looks: VecDeque::new(),
++            asks_later: Vec::new(),
+             restarts: Vec::new(),
+             ending: None,
+             spent: Spent::default(),
+@@ -1350,9 +1392,16 @@ impl Rules {
+     pub fn next_output(&mut self, facts: &mut dyn RuleFacts) -> Option<Output> {
+         self.first = 0;
+         loop {
+-            if let Some(output) = self.out.pop_front() {
+-                return Some(output);
++            while let Some(output) = self.out.pop_front() {
++                if self.asks_later.is_empty() {
++                    return Some(output);
++                }
++                let Some((number, reply)) = self.done_at_once(&output, facts) else {
++                    return Some(output);
++                };
++                self.answers(is_call(number), reply);
+             }
++            self.asks_later.clear();
+             match self.todo.pop_front() {
+                 Some(todo) => self.works_through(todo, facts),
+                 None if self.is_at_rest() => return None,
+@@ -1361,6 +1410,29 @@ impl Rules {
+         }
+     }
+ 
++    /// Asks the host for a call that stood behind a state, now that it has the state.
++    fn done_at_once(&self, output: &Output, facts: &mut dyn RuleFacts) -> Option<(u64, Reply)> {
++        let Output::Call {
++            number,
++            run,
++            action,
++            args,
++            at,
++            deferred,
++            ..
++        } = output
++        else {
++            return None;
++        };
++        if !self.asks_later.contains(number) {
++            return None;
++        }
++        let by = self.going.iter().find(|going| going.id == *run)?.asker();
++        let ask = |act: &Act<'_>| facts.act(by, act);
++        let gave = asked_again(&self.host, (action, args), (at, *deferred), ask);
++        Some((*number, reply_of(gave??)))
++    }
++
+     /// A run went on, and may have set kept values to something else: each wait for a value
+     /// looks again then, before anything else is worked through. A rule that an event sets
+     /// off finds the runs over that a rule before it ended.
+@@ -1683,11 +1755,7 @@ impl Rules {
+     /// The call under this number has ended, with what the action gave or with its
+     /// failure. A number that no run waits for is passed over.
+     pub fn call_ended(&mut self, number: u64, how: Fallible<Value>, now: Now) {
+-        let reply = match how {
+-            Ok(gave) => Reply::Gave(gave),
+-            Err(failure) => Reply::Failed(failure),
+-        };
+-        self.host_answers(is_call(number), reply, now);
++        self.host_answers(is_call(number), reply_of(how), now);
+     }
+ 
+     /// The next element of a stream, which was asked for under this number, or `None`
+@@ -2199,6 +2267,9 @@ impl Rules {
              facts,
              stores: &mut self.stores,
              most: self.most,
 +            is_kept: false,
 +            gives_states: !self.worked_out,
++            asks_later: !self.asks_later.is_empty(),
          };
          let loaded = &self.files[file].loaded;
          let (name, zone) = (Some(event.name.as_str()), &*self.zone);
-@@ -2512,6 +2545,8 @@ impl Rules {
+@@ -2512,6 +2583,9 @@ impl Rules {
              facts,
              stores: &mut self.stores,
              most: self.most,
 +            is_kept: going.kept,
 +            gives_states: !self.worked_out,
++            asks_later: !self.asks_later.is_empty(),
          };
          (&mut going.run, desk)
      }
+@@ -2581,6 +2655,9 @@ impl Rules {
+             needs,
+             Needs::Wait { .. } | Needs::Until { .. } | Needs::Answers
+         );
++        // The host was not asked for a call then, as `Desk::act` says.
++        let asks_later = !self.asks_later.is_empty()
++            || !self.worked_out && state_changed(going.kept, &self.stores);
+         if !waits {
+             self.is_kept_no_longer(going);
+         }
+@@ -2604,6 +2681,9 @@ impl Rules {
+                     waits: Waits::Call { number, deferred },
+                 });
+                 self.gives_states();
++                if asks_later && ticket.is_none() {
++                    self.asks_later.push(number);
++                }
+                 self.out.push_back(Output::Call {
+                     number,
+                     run: going.id,
+@@ -2976,6 +3056,11 @@ fn more_of(most: &mut Spent, run: Spent) {
+     most.calls = most.calls.max(run.calls);
+ }
+ 
++/// What an action gave, or its failure, as a run takes it.
++fn reply_of(how: Fallible<Value>) -> Reply {
++    how.map_or_else(Reply::Failed, Reply::Gave)
++}
++
+ /// Takes back a call that the host has not taken yet.
+ fn is_not_said(out: &mut VecDeque<Output>, number: u64) {
+     out.retain(|output| !matches!(output, Output::Call { number: of, .. } if *of == number));
 diff --git c/rules/tests/rules.rs w/rules/tests/rules.rs
-index 9f39db80..1affcaa0 100644
+index 9f39db80..b521aa43 100644
 --- c/rules/tests/rules.rs
 +++ w/rules/tests/rules.rs
 @@ -8,10 +8,10 @@ mod started;
@@ -3480,7 +3750,7 @@ index 9f39db80..1affcaa0 100644
  use world::{Made, World, occurrence, world};
  
  fn failed(message: &str) -> Box<Failure> {
-@@ -1096,6 +1096,119 @@ fn a_fact_of_a_file_is_read_with_its_name() {
+@@ -1096,6 +1096,141 @@ fn a_fact_of_a_file_is_read_with_its_name() {
      assert_eq!(notes(&mut starts(), &mut Plain), ["\"in folder\""]);
  }
  
@@ -3564,8 +3834,8 @@ index 9f39db80..1affcaa0 100644
 +}
 +
 +/// The host has the state of what was set before an action is done, as where each action is a
-+/// call: for that one the run stops. So it does for the first action behind a wait that the
-+/// host wrote down.
++/// call. So it has for the first action behind a wait that the host wrote down. It is asked
++/// for those actions as for the others.
 +#[test]
 +fn a_state_stands_before_an_action_that_is_done_at_once() {
 +    let mut w = world(
@@ -3579,7 +3849,7 @@ index 9f39db80..1affcaa0 100644
 +            "1: begins",
 +            "1: rule 0, line 3 does a",
 +            "keep",
-+            "1: call \"b\"",
++            "1: rule 0, line 5 does b",
 +            "1: rule 0, line 6 does c",
 +            "keep",
 +        ]
@@ -3590,8 +3860,30 @@ index 9f39db80..1affcaa0 100644
 +        host.rest(&mut w.rules, now),
 +        [
 +            "keep",
-+            "1: call \"d\"",
++            "1: rule 0, line 8 does d",
 +            "1: rule 0, line 9 does e",
++            "1: ended",
++        ]
++    );
++}
++
++/// Behind a state the host is asked for each call in the order in which they stand, and what is
++/// done later is a call as elsewhere.
++#[test]
++fn calls_side_by_side_behind_a_state_are_asked_for_in_order() {
++    let mut w = world(
++        "keep n = 0\non came {\n  set n += 1\n  note x each x in [\"a\", \"later\", \"b\"] concurrent 3\n  note \"c\"\n}",
++    );
++    let now = w.made.now();
++    assert_eq!(
++        AtOnce::default().event(&mut w.rules, now),
++        [
++            "1: begins",
++            "keep",
++            "1: rule 0, line 4 does a",
++            "1: call \"later\"",
++            "1: rule 0, line 4 does b",
++            "1: rule 0, line 5 does c",
 +            "1: ended",
 +        ]
 +    );

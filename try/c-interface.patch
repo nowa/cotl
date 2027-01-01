@@ -98,7 +98,7 @@ index dae1d7af..c51c06a6 100644
   "cotl-core",
   "cotl-lsp",
 diff --git c/Cargo.toml w/Cargo.toml
-index 32c64e86..2a3050d2 100644
+index 32c64e86..08ad69ca 100644
 --- c/Cargo.toml
 +++ w/Cargo.toml
 @@ -2,11 +2,11 @@
@@ -115,7 +115,7 @@ index 32c64e86..2a3050d2 100644
  edition = "2024"
  # The version with which GitHub builds and tests every commit.
  rust-version = "1.100"
-@@ -21,11 +21,11 @@ libc = "0.2"
+@@ -21,15 +21,15 @@ libc = "0.2"
  # their version or a later one of 0.2, so that a host may have a newer `cotl-core` than they
  # do (docs/en/releases/compatibility.md). All of these are raised with the version above, and
  # `cotl run tasks.cotl verify` holds that.
@@ -132,6 +132,11 @@ index 32c64e86..2a3050d2 100644
  
  [workspace.lints.rust]
  unsafe_op_in_unsafe_fn = "deny"
+-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
++unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(cotl_fault)"] }
+ unreachable_pub = "warn"
+ missing_debug_implementations = "warn"
+ 
 diff --git c/bench/src/measures.rs w/bench/src/measures.rs
 index b127b6a5..7af2c812 100644
 --- c/bench/src/measures.rs
@@ -268,10 +273,10 @@ index 00000000..b853b420
 +[`cotl-rules`](https://crates.io/crates/cotl-rules) instead.
 diff --git c/c/include/cotl.h w/c/include/cotl.h
 new file mode 100644
-index 00000000..a4615121
+index 00000000..edf2ea61
 --- /dev/null
 +++ w/c/include/cotl.h
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,335 @@
 +/* cotl.h: cotl inside a program that is not written in Rust.
 + *
 + * DRAFT of 2027-01-01, for the text of RFC 0017. No library stands behind it yet.
@@ -590,8 +595,11 @@ index 00000000..a4615121
 +COTL_API int cotl_rules_not_kept(cotl_rules *rules, const char *file, size_t len);
 +/* 1 where there is a time to come back at, and it. */
 +COTL_API int cotl_rules_wake(const cotl_rules *rules, int64_t *passed_us);
-+/* Ends the runs, or leaves those that are kept for the next start. */
++/* Ends the runs, or leaves those that are kept for the next start. Their deferred steps are
++ * still done: the host goes on with cotl_rules_next, and answers, until cotl_rules_over. */
 +COTL_API int cotl_rules_end(cotl_rules *rules, int leaves_kept, const cotl_now *now);
++/* 1 where the rules were ended and no run goes on, after cotl_rules_next gave COTL_NOTHING. */
++COTL_API int cotl_rules_over(const cotl_rules *rules);
 +COTL_API int cotl_rules_free(cotl_rules *rules);
 +
 +/* ---- The library -------------------------------------------------------------------- */
@@ -1342,10 +1350,10 @@ index 00000000..dc22ad05
 +}
 diff --git c/c/src/host.rs w/c/src/host.rs
 new file mode 100644
-index 00000000..3be34729
+index 00000000..ffc1536d
 --- /dev/null
 +++ w/c/src/host.rs
-@@ -0,0 +1,969 @@
+@@ -0,0 +1,982 @@
 +//! A host: a place, its packs, and the functions of the program for its facts and actions.
 +
 +use std::cell::{Cell, RefCell};
@@ -1747,6 +1755,23 @@ index 00000000..3be34729
 +
 +const LEFT_OUT: u32 = u32::MAX;
 +
++impl Site {
++    fn new(ready: &Ready, act: &Act<'_>, step: usize) -> Self {
++        let function = ready.of_name(act.action());
++        let params = function.map_or(&[][..], |at| &*ready.functions[at as usize].params);
++        let place = |param: &Text| {
++            let mut names = act.iter().map(|(name, _)| name);
++            names.position(|name| name == param.as_str())
++        };
++        let place = |param: &Text| place(param).map_or(LEFT_OUT, |at| at as u32);
++        Self {
++            step,
++            function,
++            given: params.iter().map(place).collect(),
++        }
++    }
++}
++
 +/// How many steps are found with one look.
 +const NEAR: usize = 32;
 +
@@ -1773,8 +1798,7 @@ index 00000000..3be34729
 +
 +impl Sites {
 +    #[inline]
-+    fn of(&self, ready: &Ready, act: &Act<'_>) -> &Site {
-+        let step = tools::step_of(act);
++    fn of(&self, ready: &Ready, act: &Act<'_>, step: usize) -> &Site {
 +        // The places of steps are far apart, and differ in the bits in the middle.
 +        let near = &self.near[(step >> 5 ^ step >> 10) % NEAR];
 +        // SAFETY: what `near` points at lies in `all`, which gives nothing back before it goes.
@@ -1787,20 +1811,8 @@ index 00000000..3be34729
 +    #[cold]
 +    fn look(&self, ready: &Ready, act: &Act<'_>, step: usize, near: &Cell<*const Site>) -> &Site {
 +        let mut all = self.all.borrow_mut();
-+        let site = all.entry(step).or_insert_with(|| {
-+            let function = ready.of_name(act.action());
-+            let params = function.map_or(&[][..], |at| &*ready.functions[at as usize].params);
-+            let place = |param: &Text| {
-+                let mut names = act.iter().map(|(name, _)| name);
-+                names.position(|name| name == param.as_str())
-+            };
-+            let place = |param: &Text| place(param).map_or(LEFT_OUT, |at| at as u32);
-+            Box::new(Site {
-+                step,
-+                function,
-+                given: params.iter().map(place).collect(),
-+            })
-+        });
++        let site = all.entry(step);
++        let site = site.or_insert_with(|| Box::new(Site::new(ready, act, step)));
 +        near.set(&raw const **site);
 +        // SAFETY: as above.
 +        unsafe { &*near.get() }
@@ -2143,7 +2155,16 @@ index 00000000..3be34729
 +
 +    #[inline]
 +    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
-+        let site = self.sites.of(self.ready, act);
++        match tools::step_of(act) {
++            Some(step) => self.does(act, self.sites.of(self.ready, act, step)),
++            None => self.does(act, &Site::new(self.ready, act, 0)),
++        }
++    }
++}
++
++impl Program<'_> {
++    #[inline]
++    fn does(&mut self, act: &Act<'_>, site: &Site) -> Option<Fallible<Value>> {
 +        let function = site.function?;
 +        if let Err(ended) = self.ends() {
 +            return Some(Err(ended));
@@ -2317,10 +2338,10 @@ index 00000000..3be34729
 +}
 diff --git c/c/src/json.rs w/c/src/json.rs
 new file mode 100644
-index 00000000..77f801c7
+index 00000000..c36263c8
 --- /dev/null
 +++ w/c/src/json.rs
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,127 @@
 +//! Values from JSON and to it, and by the schema of a name.
 +
 +use std::ffi::{c_char, c_int};
@@ -2353,6 +2374,9 @@ index 00000000..77f801c7
 +        entry(out, || {
 +            let host = at(host, "the host")?.ready()?;
 +            let json = text(json, len, "the JSON")?;
++            // A defect for the test of what becomes of one, in a build for that test alone.
++            #[cfg(cotl_fault)]
++            assert_ne!(json, "a defect");
 +            Ok(gives(Value::from_json(json, host.limits)))
 +        })
 +    }
@@ -2487,10 +2511,10 @@ index 00000000..a7dada69
 +}
 diff --git c/c/src/rules.rs w/c/src/rules.rs
 new file mode 100644
-index 00000000..609f5799
+index 00000000..a610c467
 --- /dev/null
 +++ w/c/src/rules.rs
-@@ -0,0 +1,833 @@
+@@ -0,0 +1,844 @@
 +//! The rules of some files: the host tells what came, and takes what is to be done.
 +
 +use std::collections::HashMap;
@@ -2498,10 +2522,12 @@ index 00000000..609f5799
 +use std::sync::Arc;
 +use std::sync::atomic::AtomicBool;
 +
-+use cotl_core::{Act, Duration, Failure, FailureCode, Fallible, Origin, Record, Time, Value};
-+use cotl_rules::{
++use ::cotl_rules::{
 +    Asker, End, Ended, Missed, NotRead, Now, Occurrence, Output, Rule, RuleFacts, Rules, Setup,
 +    Source, Start, WhyNot,
++};
++use cotl_core::{
++    Act, Duration, Facts, Failure, FailureCode, Fallible, Origin, Record, Time, Value,
 +};
 +
 +use crate::entry::{
@@ -2518,6 +2544,13 @@ index 00000000..609f5799
 +pub struct cotl_now {
 +    passed_us: i64,
 +    wall_us: i64,
++}
++
++#[cfg(test)]
++impl cotl_now {
++    pub(crate) const fn of(passed_us: i64, wall_us: i64) -> Self {
++        Self { passed_us, wall_us }
++    }
 +}
 +
 +/// # Safety
@@ -2549,29 +2582,30 @@ index 00000000..609f5799
 +#[derive(Debug)]
 +pub struct cotl_rules(Owned<Ruled>);
 +
-+impl Program<'_> {
-+    fn asked_by(&mut self, by: Asker) {
-+        self.by = By {
++/// The functions of the program, each called with the rule and the run that use it.
++struct ByRule<'a>(Program<'a>);
++
++impl<'a> ByRule<'a> {
++    fn asked_by(&mut self, by: Asker) -> &mut Program<'a> {
++        self.0.by = By {
 +            rule: by.rule as u32 + 1,
 +            run: by.run.unwrap_or(0),
 +        };
++        &mut self.0
 +    }
 +}
 +
-+impl RuleFacts for Program<'_> {
++impl RuleFacts for ByRule<'_> {
 +    fn fact(&mut self, by: Asker, name: &str, args: &[Value]) -> Fallible<Value> {
-+        self.asked_by(by);
-+        cotl_core::Facts::fact(self, name, args)
++        self.asked_by(by).fact(name, args)
 +    }
 +
 +    fn fact_of_file(&mut self, by: Asker, file: &str, name: &str) -> Fallible<Value> {
-+        self.asked_by(by);
-+        cotl_core::Facts::fact_of_file(self, file, name)
++        self.asked_by(by).fact_of_file(file, name)
 +    }
 +
 +    fn act(&mut self, by: Asker, act: &Act<'_>) -> Option<Fallible<Value>> {
-+        self.asked_by(by);
-+        cotl_core::Facts::act(self, act)
++        self.asked_by(by).act(act)
 +    }
 +}
 +
@@ -3212,11 +3246,12 @@ index 00000000..609f5799
 +                let (host, stop) = (ruled.host.clone(), ruled.stop.clone());
 +                let mut program = Program::new(&host, &ruled.sites, user);
 +                program.stop = stop.as_deref();
++                let mut program = ByRule(program);
 +                let output = match nested(|| ruled.rules.next_output(&mut program)) {
 +                    Ok(output) => output,
 +                    Err(too_deep) => return Ok(Ok(fails(&too_deep))),
 +                };
-+                let output = match program.held(output) {
++                let output = match program.0.held(output) {
 +                    Ok(output) => output,
 +                    Err(wrong) => return Ok(Err(wrong)),
 +                };
@@ -4914,10 +4949,10 @@ index 00000000..6c43cf9c
 +}
 diff --git c/c/src/tests/mod.rs w/c/src/tests/mod.rs
 new file mode 100644
-index 00000000..92a32c40
+index 00000000..5030edd9
 --- /dev/null
 +++ w/c/src/tests/mod.rs
-@@ -0,0 +1,328 @@
+@@ -0,0 +1,329 @@
 +//! The interface as a program uses it: each test calls the functions of `cotl.h`.
 +
 +use std::ffi::{c_char, c_int, c_void};
@@ -4937,6 +4972,7 @@ index 00000000..92a32c40
 +mod beside;
 +mod header;
 +mod hosts;
++mod rules;
 +mod runs;
 +mod values;
 +
@@ -5244,6 +5280,468 @@ index 00000000..92a32c40
 +            crate::value::cotl_drop(at);
 +            gave
 +        }
++    }
++}
+diff --git c/c/src/tests/rules.rs w/c/src/tests/rules.rs
+new file mode 100644
+index 00000000..34f65469
+--- /dev/null
++++ w/c/src/tests/rules.rs
+@@ -0,0 +1,456 @@
++use super::*;
++use crate::rules::{
++    cotl_now, cotl_rules, cotl_rules_answer, cotl_rules_cancel, cotl_rules_changed, cotl_rules_end,
++    cotl_rules_event, cotl_rules_free, cotl_rules_list, cotl_rules_new, cotl_rules_next,
++    cotl_rules_not_kept, cotl_rules_over, cotl_rules_start, cotl_rules_stop, cotl_rules_time,
++    cotl_rules_wake,
++};
++use crate::value::{cotl_drop, owned};
++
++const EVENTS: &str = r#"{"pack": "table", "version": 1, "events": [
++  {"name": "played", "fields": {"type": "object", "properties": {"card": {"type": "string"}}}},
++  {"name": "key", "asked_for": {"type": "string"}, "fields": {"type": "object"}},
++  {"name": "may", "fields": {"type": "object"},
++   "answers": [{"name": "deny", "main": "why",
++     "params": {"type": "object", "properties": {"why": {"type": "string"}}}}, {"name": "allow"}],
++   "combine": ["deny", "allow"]}
++]}"#;
++
++const TABLE: &str = r#"{"place": "table", "level": 2, "packs": ["game", "table", "clock"], "keeps": true,
++  "units": 1000000, "calls": 1000, "parallel": 4}"#;
++
++/// Microseconds from the start, and 1 May 2026 at 08:00 in UTC with them.
++fn now(passed_us: i64) -> cotl_now {
++    cotl_now::of(passed_us, 1_777_622_400_000_000 + passed_us)
++}
++
++/// Rules with their host, which are freed with this.
++struct Ruling {
++    host: *mut cotl_host,
++    rules: *mut cotl_rules,
++    game: Box<Game>,
++}
++
++impl Drop for Ruling {
++    fn drop(&mut self) {
++        // SAFETY: both were made below, and nothing uses them any more.
++        unsafe {
++            assert_eq!(cotl_rules_free(self.rules), is::DONE);
++            assert_eq!(cotl_host_free(self.host), is::DONE);
++        }
++    }
++}
++
++fn json(text: &str) -> Value {
++    cotl_core::read_value(text).expect("a value of the language")
++}
++
++/// Rules of one file, with its state where one was kept.
++fn ruled(source: &str, state: Option<Value>) -> ((c_int, Value), Ruling) {
++    let host = host_at(TABLE, &[PACK, EVENTS], &FUNCTIONS);
++    let mut file = Record::default();
++    file.set("name".into(), Value::text("house.cotl"));
++    file.set("text".into(), Value::text(source));
++    if let Some(state) = state {
++        file.set("state".into(), state);
++    }
++    let mut files = owned(Value::list(vec![Value::Record(file)]));
++    let (mut rules, at) = (null_mut(), now(0));
++    // SAFETY: what is given stands for as long as the call goes on.
++    let gave = unsafe {
++        let gave = of(|out| {
++            let files = &raw const files;
++            cotl_rules_new(
++                host,
++                files,
++                None,
++                null_mut(),
++                null(),
++                &raw const at,
++                &raw mut rules,
++                out,
++            )
++        });
++        cotl_drop(&raw mut files);
++        gave
++    };
++    let game = Box::default();
++    (gave, Ruling { host, rules, game })
++}
++
++#[track_caller]
++fn rules(source: &str) -> Ruling {
++    let (gave, ruling) = ruled(source, None);
++    done(gave);
++    ruling
++}
++
++impl Ruling {
++    /// Gives one value to a function.
++    fn with(value: Value, give: impl FnOnce(*const cotl_value) -> c_int) -> c_int {
++        let mut value = owned(value);
++        let gave = give(&raw const value);
++        // SAFETY: the value was made here.
++        unsafe { cotl_drop(&raw mut value) };
++        gave
++    }
++
++    fn event(&self, event: &str, at: i64) -> (c_int, Value) {
++        let at = now(at);
++        // SAFETY: as above.
++        of(|out| unsafe {
++            Self::with(json(event), |event| {
++                cotl_rules_event(self.rules, event, &raw const at, out)
++            })
++        })
++    }
++
++    fn next(&mut self) -> (c_int, Value) {
++        let user = std::ptr::from_mut(&mut *self.game).cast();
++        // SAFETY: as above.
++        of(|out| unsafe { cotl_rules_next(self.rules, user, out) })
++    }
++
++    /// Everything that is to be done, as it is written. A state is said by its name alone, and
++    /// what the functions did stands among it.
++    fn rest(&mut self) -> Vec<String> {
++        let mut all = Vec::new();
++        loop {
++            let (number, said) = self.next();
++            all.append(&mut self.game.said);
++            match number {
++                is::NOTHING => return all,
++                is::DONE => {}
++                _ => panic!("{number}: {}", shown(&said)),
++            }
++            let Value::Record(said) = said else {
++                panic!("no record")
++            };
++            all.push(match said.get_str("state") {
++                Some(_) => "keep".to_owned(),
++                None => shown(&Value::Record(said)),
++            });
++        }
++    }
++
++    fn answer(&self, number: u64, reply: c_int, value: Value, at: i64) -> c_int {
++        let at = now(at);
++        // SAFETY: as above.
++        Self::with(value, |value| unsafe {
++            cotl_rules_answer(self.rules, number, reply, value, &raw const at)
++        })
++    }
++
++    fn wake(&self) -> Option<i64> {
++        let mut at = 0;
++        // SAFETY: as above.
++        let is = unsafe { cotl_rules_wake(self.rules, &raw mut at) };
++        (is == 1).then_some(at)
++    }
++}
++
++#[test]
++fn a_rule_does_its_actions_at_once() {
++    let mut w = rules("on played {\n  hp.add 3 as now\n  show f\"{event.card} {now} {hp}\"\n}\n");
++    assert_eq!(
++        shown(&done(w.event(
++            r#"{name: "played", fields: {card: "ace"}, id: 7}"#,
++            0
++        ))),
++        "false"
++    );
++    assert_eq!(
++        w.rest(),
++        [
++            r#"{kind: "began", run: 1, rule: 1, event: 7}"#,
++            "hp.add 3, why none 0",
++            "show \"ace 3 3\"",
++            r#"{kind: "ended", run: 1, rule: 1, how: "done", gives: none}"#,
++        ]
++    );
++}
++
++#[test]
++fn what_the_rules_are_is_listed() {
++    let w = rules("on key \"ctrl+s\" { show \"s\" }\non played, every 2s { show \"p\" }\n");
++    // SAFETY: as above.
++    let all = done(of(|out| unsafe { cotl_rules_list(w.rules, out) }));
++    assert_eq!(
++        shown(&all),
++        r#"[{number: 1, file: "house.cotl", line: 1, head: "on key \"ctrl+s\"", events: [{name: "key", asked: "ctrl+s"}]}, {number: 2, file: "house.cotl", line: 2, head: "on played, every 2s", events: [{name: "played"}, {name: "clock.tick", asked: 2s}]}]"#
++    );
++}
++
++/// An action that is done later comes as a call, and what it gives goes on in the rule.
++#[test]
++fn a_call_that_is_done_later_is_asked_for() {
++    let mut w = rules("on played {\n  slow 4 as got\n  show got\n}\n");
++    done(w.event(r#"{name: "played"}"#, 0));
++    assert_eq!(
++        w.rest(),
++        [
++            r#"{kind: "began", run: 1, rule: 1}"#,
++            r#"{kind: "call", call: 1, run: 1, do: "slow", with: {n: 4}, file: "house.cotl", line: 2}"#,
++        ]
++    );
++    assert_eq!(w.answer(2, is::GAVE, Value::None, 1), is::MISUSE);
++    assert_eq!(w.answer(1, is::ENDED, Value::None, 1), is::MISUSE);
++    assert_eq!(w.answer(1, is::GAVE, Value::text("four"), 1), is::DONE);
++    assert_eq!(
++        w.rest(),
++        [
++            "show \"four\"",
++            r#"{kind: "ended", run: 1, rule: 1, how: "done", gives: none}"#
++        ]
++    );
++    // It was answered, and what comes after that is passed over.
++    assert_eq!(w.answer(1, is::GAVE, Value::None, 2), is::DONE);
++}
++
++/// What a rule set is the host's before the action behind it is done, and the action is done
++/// by its function.
++#[test]
++fn a_state_comes_before_the_action_behind_it() {
++    let source = "keep n = 0\non played {\n  set n += 1\n  show n\n}\n";
++    let mut w = rules(source);
++    done(w.event(r#"{name: "played"}"#, 0));
++    let began = w.next();
++    assert_eq!(shown(&done(began)), r#"{kind: "began", run: 1, rule: 1}"#);
++    let Value::Record(keep) = done(w.next()) else {
++        panic!("no record")
++    };
++    assert_eq!(keep.get_str("kind").map(shown).as_deref(), Some("\"keep\""));
++    assert_eq!(
++        keep.get_str("file").map(shown).as_deref(),
++        Some("\"house.cotl\"")
++    );
++    assert!(w.game.said.is_empty());
++    assert_eq!(
++        w.rest(),
++        [
++            "show 1",
++            r#"{kind: "ended", run: 1, rule: 1, how: "done", gives: none}"#
++        ]
++    );
++    // A host that starts with the state goes on from it.
++    let state = keep.get_str("state").expect("a state").clone();
++    let (gave, mut again) = ruled(source, Some(state));
++    done(gave);
++    done(again.event(r#"{name: "played"}"#, 0));
++    assert!(again.rest().contains(&"show 2".to_owned()));
++    let (gave, _) = ruled(source, Some(Value::bytes(b"no state".to_vec())));
++    assert_eq!(gave.0, is::FAILED);
++    assert!(shown(&gave.1).contains("bad_input"), "{}", shown(&gave.1));
++}
++
++#[test]
++fn an_event_that_is_awaited_is_answered() {
++    let mut w =
++        rules("on may {\n  if event.n > 3 { deny \"too many\" }\n  allow\n}\non may { slow 1 }\n");
++    let asked = w.event(
++        r#"{name: "may", fields: {n: 4}, id: "a", awaited: true}"#,
++        0,
++    );
++    assert_eq!(shown(&done(asked)), "true");
++    let all = w.rest();
++    assert!(
++        all.contains(
++            &r#"{kind: "answer", event: "a", name: "may", answer: "deny", with: {why: "too many"}}"#
++                .to_owned()
++        ),
++        "{all:?}"
++    );
++    done(w.event(
++        r#"{name: "may", fields: {n: 1}, id: "b", awaited: true, rules: [2]}"#,
++        0,
++    ));
++    w.rest();
++    let (mut was, at) = (7, now(1));
++    for waited in [1, 0] {
++        // SAFETY: as above.
++        let gave = Ruling::with(Value::text("b"), |id| unsafe {
++            cotl_rules_cancel(w.rules, id, &raw const at, &raw mut was)
++        });
++        assert_eq!((gave, was), (is::DONE, waited));
++    }
++    let all = w.rest();
++    assert!(
++        all.iter().any(|said| said.contains("give_up"))
++            && all.iter().any(|said| said.contains("stopped")),
++        "{all:?}"
++    );
++}
++
++#[test]
++fn time_and_changed_facts_take_a_run_on() {
++    let mut w = rules("on played {\n  wait until hp > 2 within 1h\n  wait 5s\n  show \"on\"\n}\n");
++    done(w.event(r#"{name: "played"}"#, 0));
++    w.rest();
++    w.game.hp = 3;
++    let at = now(1_000_000);
++    // SAFETY: as above.
++    assert_eq!(
++        unsafe { cotl_rules_changed(w.rules, &raw const at) },
++        is::DONE
++    );
++    assert!(!w.rest().contains(&"show \"on\"".to_owned()));
++    assert_eq!(w.wake(), Some(6_000_000));
++    let at = now(6_000_000);
++    // SAFETY: as above.
++    assert_eq!(unsafe { cotl_rules_time(w.rules, &raw const at) }, is::DONE);
++    assert!(w.rest().contains(&"show \"on\"".to_owned()));
++    assert_eq!(w.wake(), None);
++}
++
++#[test]
++fn a_host_starts_and_stops_a_run() {
++    let mut w =
++        rules("action work(n: int) {\n  defer { show \"tidy\" }\n  slow n\n  return n\n}\n");
++    let start = |start: &str| {
++        let (mut run, at) = (0_u64, now(0));
++        // SAFETY: as above.
++        let gave = of(|out| unsafe {
++            Ruling::with(json(start), |start| {
++                cotl_rules_start(w.rules, start, &raw const at, &raw mut run, out)
++            })
++        });
++        (gave, run)
++    };
++    let (gave, run) = start(r#"{file: "house.cotl", action: "work", args: {n: 2}, id: "w"}"#);
++    done(gave);
++    assert!(misuse(start(r#"{file: "house.cotl", action: "wrok"}"#).0).contains("wrok"));
++    misuse(start(r#"{action: "work"}"#).0);
++    assert_eq!(
++        w.rest(),
++        [
++            r#"{kind: "began", run: 1, rule: 1, id: "w"}"#,
++            r#"{kind: "call", call: 1, run: 1, do: "slow", with: {n: 2}, file: "house.cotl", line: 3}"#,
++        ]
++    );
++    let at = now(1);
++    // SAFETY: as above.
++    assert_eq!(
++        unsafe { cotl_rules_stop(w.rules, run, &raw const at) },
++        is::DONE
++    );
++    assert_eq!(
++        w.rest(),
++        [
++            r#"{kind: "give_up", call: 1}"#,
++            "show \"tidy\"",
++            r#"{kind: "ended", run: 1, rule: 1, how: "stopped"}"#,
++        ]
++    );
++}
++
++#[test]
++fn the_end_of_the_rules_is_waited_for() {
++    let mut w = rules("on played {\n  defer { slow 1 }\n  wait 1h\n}\n");
++    done(w.event(r#"{name: "played"}"#, 0));
++    w.rest();
++    let at = now(1);
++    // SAFETY: as above.
++    unsafe {
++        assert_eq!(cotl_rules_over(w.rules), 0);
++        assert_eq!(cotl_rules_end(w.rules, 0, &raw const at), is::DONE);
++        let all = w.rest();
++        assert!(
++            all.iter().any(|said| said.contains("deferred: true")),
++            "{all:?}"
++        );
++        assert_eq!(cotl_rules_over(w.rules), 0);
++        assert_eq!(w.answer(1, is::GAVE, Value::None, 2), is::DONE);
++        w.rest();
++        assert_eq!(cotl_rules_over(w.rules), 1);
++    }
++}
++
++#[test]
++fn what_is_wrong_with_the_rules_is_told() {
++    let (gave, _) = ruled("on playd { show 1 }\n", None);
++    assert_eq!(gave.0, is::FINDINGS);
++    assert!(shown(&gave.1).contains("playd"), "{}", shown(&gave.1));
++    let w = rules("on played { hp.add 101 }\n");
++    assert!(misuse(w.event(r#"{name: "playd"}"#, 0)).contains("playd"));
++    assert_eq!(
++        misuse(w.event(r#"{name: "played", rules: [2]}"#, 0)),
++        "`rules` are numbers that `cotl_rules_list` gives"
++    );
++    misuse(w.event("[1]", 0));
++    let (name, len) = c("no.cotl");
++    // SAFETY: as above.
++    unsafe {
++        assert_eq!(cotl_rules_not_kept(w.rules, name, len), is::MISUSE);
++        assert_eq!(cotl_rules_over(null()), 0);
++        assert_eq!(cotl_rules_free(null_mut()), is::DONE);
++        assert_eq!(cotl_rules_time(w.rules, null()), is::MISUSE);
++    }
++}
++
++/// A failure of a rule is told with its step, and one of a condition with its rule.
++#[test]
++fn a_failure_in_a_rule_is_told() {
++    let mut w = rules("on played { hp.add 101 }\non played when 1 / event.n > 0 { show 1 }\n");
++    done(w.event(r#"{name: "played", fields: {n: 0}}"#, 0));
++    let all = w.rest();
++    assert!(
++        all.iter().any(|said| said.contains(
++            r#"how: "failed", failure: {code: "too_much", message: "at most 100 at a time", by: "host", file: "house.cotl", line: 1, final: true}"#
++        )),
++        "{all:?}"
++    );
++    assert!(
++        all.iter().any(|said| said.starts_with(r#"{kind: "condition_failed", rule: 2, failure: {code: "#)),
++        "{all:?}"
++    );
++}
++
++/// What a function of the host is not to do is refused, and ends nothing.
++#[test]
++fn rules_are_not_used_from_their_own_function() {
++    unsafe extern "C" fn uses_them(
++        call: *const cotl_call,
++        _: *const cotl_value,
++        _: usize,
++        _: *mut cotl_value,
++    ) -> c_int {
++        // SAFETY: the test gives the rules as `user`.
++        unsafe {
++            let rules = *call.cast::<*mut cotl_rules>();
++            let at = now(1);
++            assert_eq!(cotl_rules_time(rules, &raw const at), is::MISUSE);
++            assert_eq!(cotl_rules_free(rules), is::MISUSE);
++            let rule = crate::host::cotl_call_rule(call);
++            let run = crate::host::cotl_call_run(call);
++            assert_eq!((rule, run), (1, 1));
++        }
++        is::DONE
++    }
++    let mut functions = FUNCTIONS.to_vec();
++    functions[5] = ("show", uses_them);
++    let host = host_at(TABLE, &[PACK, EVENTS], &functions);
++    let files = json(r#"[{name: "a.cotl", text: "on played { show 1 }"}]"#);
++    let (mut rules, at) = (null_mut(), now(0));
++    // SAFETY: as above.
++    unsafe {
++        done(of(|out| {
++            Ruling::with(files, |files| {
++                let (rules, at) = (&raw mut rules, &raw const at);
++                cotl_rules_new(host, files, None, null_mut(), null(), at, rules, out)
++            })
++        }));
++        done(of(|out| {
++            Ruling::with(json(r#"{name: "played"}"#), |event| {
++                cotl_rules_event(rules, event, &raw const at, out)
++            })
++        }));
++        let mut kinds = 0;
++        while of(|out| cotl_rules_next(rules, rules.cast(), out)).0 == is::DONE {
++            kinds += 1;
++        }
++        assert_eq!(kinds, 2);
++        assert_eq!(cotl_host_free(host), is::MISUSE);
++        assert_eq!(cotl_rules_free(rules), is::DONE);
++        assert_eq!(cotl_host_free(host), is::DONE);
 +    }
 +}
 diff --git c/c/src/tests/runs.rs w/c/src/tests/runs.rs
@@ -5869,10 +6367,10 @@ index 00000000..a6ef491d
 +}
 diff --git c/c/src/tests/values.rs w/c/src/tests/values.rs
 new file mode 100644
-index 00000000..036b646a
+index 00000000..916308d1
 --- /dev/null
 +++ w/c/src/tests/values.rs
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,245 @@
 +use std::mem::{align_of, offset_of, size_of};
 +
 +use super::*;
@@ -5919,8 +6417,9 @@ index 00000000..036b646a
 +    for (value, number, i) in plain {
 +        let is = kind(value.clone());
 +        assert_eq!((is.kind, is.internal, is.i), (number, 0, i));
++        let held = owned(value.clone());
 +        // SAFETY: it holds nothing.
-+        let back = unsafe { read(&raw const owned(value.clone())) }.unwrap();
++        let back = unsafe { read(&raw const held) }.unwrap();
 +        assert_eq!(shown(&back), shown(&value));
 +    }
 +}
@@ -6756,6 +7255,451 @@ index 00000000..ec34217c
 +    failure.result = said.get_str("result").cloned().unwrap_or_default();
 +    Ok(failure)
 +}
+diff --git c/c/tests/program.c w/c/tests/program.c
+new file mode 100644
+index 00000000..633748ef
+--- /dev/null
++++ w/c/tests/program.c
+@@ -0,0 +1,439 @@
++/* A program that has cotl inside, as `cotl.h` says it is used: a game with a host, files, runs
++ * and rules. Each thing that is wrong ends it with the line that found it.
++ *
++ * `cotl run tasks.cotl c_interface` builds it as C and as C++ and runs it. It is a guide as well:
++ * what it does not free, AddressSanitizer and Valgrind tell of. */
++
++#include "cotl.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++typedef char sixteen_bytes[sizeof(cotl_value) == 16 ? 1 : -1];
++typedef char value_at_eight[offsetof(cotl_value, i) == 8 ? 1 : -1];
++
++#define HOLDS(what) holds((what) != 0, #what, __LINE__)
++
++static void holds(int is, const char *what, int line) {
++    if (!is) {
++        fprintf(stderr, "line %d: %s\n", line, what);
++        exit(1);
++    }
++}
++
++/* A text of C with its length. */
++#define OF(text) (text), (sizeof(text) - 1)
++
++/* Gives the value back, and says whether it was this, as JSON writes it. */
++static int was(const cotl_host *host, cotl_value *value, const char *json) {
++    cotl_value written = cotl_none();
++    size_t len = 0;
++    const char *text;
++    int is;
++    HOLDS(cotl_to_json(host, value, &written) == COTL_DONE);
++    text = cotl_text_of(&written, &len);
++    is = len == strlen(json) && memcmp(text, json, len) == 0;
++    if (!is) {
++        fprintf(stderr, "%.*s\nand not\n%s\n", (int)len, text, json);
++    }
++    cotl_drop(&written);
++    cotl_drop(value);
++    return is;
++}
++
++/* ---- The game ------------------------------------------------------------------------ */
++
++typedef struct {
++    int64_t hp;
++    int shown;
++    int64_t won; /* the kept value `won` */
++    int keeps;   /* whether one was kept */
++} game;
++
++static const char PLACE[] =
++    "{\"place\": \"table\", \"level\": 2, \"packs\": [\"game\", \"clock\"], \"keeps\": true,"
++    " \"units\": 1000000, \"calls\": 1000, \"parallel\": 4}";
++
++static const char PACK[] =
++    "{\"pack\": \"game\", \"version\": 1,"
++    " \"facts\": [{\"name\": \"hp\", \"type\": {\"type\": \"integer\"}}],"
++    " \"actions\": ["
++    "  {\"name\": \"hp.add\", \"main\": \"n\", \"params\": {\"type\": \"object\","
++    "   \"properties\": {\"n\": {\"type\": \"integer\"}}, \"required\": [\"n\"]},"
++    "   \"gives\": {\"type\": \"integer\"}},"
++    "  {\"name\": \"show\", \"main\": \"text\", \"params\": {\"type\": \"object\","
++    "   \"properties\": {\"text\": {\"type\": \"string\"}, \"loud\": {\"type\": \"boolean\"}}}},"
++    "  {\"name\": \"pick\", \"main\": \"of\", \"params\": {\"type\": \"object\","
++    "   \"properties\": {\"of\": {\"type\": \"array\"}}}}],"
++    " \"events\": [{\"name\": \"played\", \"fields\": {\"type\": \"object\","
++    "   \"properties\": {\"card\": {\"type\": \"string\"}}}}]}";
++
++static int hp(const cotl_call *call, const cotl_value *args, size_t count, cotl_value *out) {
++    (void)args;
++    (void)count;
++    *out = cotl_int(((game *)call->user)->hp);
++    return COTL_DONE;
++}
++
++static int hp_add(const cotl_call *call, const cotl_value *args, size_t count, cotl_value *out) {
++    game *g = (game *)call->user;
++    HOLDS(count == 1 && args[0].kind == COTL_INT);
++    if (args[0].i > 100) {
++        return cotl_failure(OF("too_much"), OF("at most 100 at a time"), 1, out);
++    }
++    g->hp += args[0].i;
++    *out = cotl_int(g->hp);
++    return COTL_DONE;
++}
++
++static int show(const cotl_call *call, const cotl_value *args, size_t count, cotl_value *out) {
++    game *g = (game *)call->user;
++    size_t len = 0;
++    const char *name = cotl_call_name(call, &len);
++    (void)out;
++    HOLDS(count == 2 && args[0].kind == COTL_TEXT && args[1].kind == COTL_NONE);
++    HOLDS(cotl_call_given(call, 0) && !cotl_call_given(call, 1) && !cotl_call_given(call, 2));
++    HOLDS(len == 4 && memcmp(name, "show", 4) == 0);
++    HOLDS(call->fn_user == (const void *)PLACE && cotl_call_line(call) > 0);
++    HOLDS(cotl_text_of(&args[0], &len) != NULL && len > 0);
++    g->shown += 1;
++    return COTL_DONE;
++}
++
++static int kept(void *user, void *fn_user, const char *file, size_t file_len, const char *name,
++                size_t name_len, cotl_value *out) {
++    game *g = (game *)user;
++    (void)fn_user;
++    HOLDS(file_len == 9 && memcmp(file, "main.cotl", 9) == 0);
++    HOLDS(name_len == 3 && memcmp(name, "won", 3) == 0);
++    if (!g->keeps) {
++        return COTL_NOTHING;
++    }
++    *out = cotl_int(g->won);
++    return COTL_DONE;
++}
++
++static int keep(void *user, void *fn_user, const char *file, size_t file_len, const char *name,
++                size_t name_len, const cotl_value *value, cotl_value *out) {
++    game *g = (game *)user;
++    (void)fn_user, (void)file, (void)file_len, (void)name, (void)name_len, (void)out;
++    g->won = value->i;
++    g->keeps = 1;
++    return COTL_DONE;
++}
++
++static int32_t hour_ahead(void *fn_user, int64_t time_us) {
++    (void)fn_user, (void)time_us;
++    return 3600;
++}
++
++static cotl_host *table(void) {
++    cotl_host *host = NULL;
++    cotl_value out = cotl_none();
++    HOLDS(cotl_host_new(PLACE, sizeof(PLACE) - 1, &host, &out) == COTL_DONE);
++    HOLDS(cotl_host_pack(host, PACK, sizeof(PACK) - 1, &out) == COTL_DONE);
++    HOLDS(cotl_host_fn(host, OF("hp"), hp, NULL, &out) == COTL_DONE);
++    HOLDS(cotl_host_fn(host, OF("hp.add"), hp_add, NULL, &out) == COTL_DONE);
++    HOLDS(cotl_host_fn(host, OF("show"), show, (void *)PLACE, &out) == COTL_DONE);
++    HOLDS(cotl_host_zone(host, hour_ahead, NULL) == COTL_DONE);
++    HOLDS(cotl_host_keeps(host, kept, keep, NULL) == COTL_DONE);
++    HOLDS(cotl_host_ready(host, &out) == COTL_DONE);
++    return host;
++}
++
++/* ---- Values --------------------------------------------------------------------------- */
++
++static void values(const cotl_host *host) {
++    cotl_value list = cotl_none(), record = cotl_none(), text = cotl_none(), out = cotl_none();
++    cotl_value two[2];
++    const char *name = NULL;
++    size_t len = 0;
++    int equal = 7;
++    two[0] = cotl_num(1.5);
++    two[1] = cotl_bool(3);
++    HOLDS(cotl_list(two, 2, &list) == COTL_DONE && cotl_len(&list) == 2);
++    HOLDS(cotl_text(OF("ace"), &text) == COTL_DONE && cotl_len(&text) == 3);
++    HOLDS(cotl_list_add(&list, &text) == COTL_DONE);
++    HOLDS(cotl_record(&record) == COTL_DONE);
++    HOLDS(cotl_record_set(&record, OF("cards"), &list) == COTL_DONE);
++    HOLDS(cotl_record_set(&record, OF("of"), &text) == COTL_DONE);
++    HOLDS(cotl_get(&record, OF("cards"), &out) == COTL_DONE && out.kind == COTL_LIST);
++    HOLDS(cotl_equals(&out, &list, &equal, NULL) == COTL_DONE && equal == 1);
++    HOLDS(cotl_drop(&out) == COTL_DONE && out.kind == COTL_NONE);
++    HOLDS(cotl_drop(&out) == COTL_DONE);
++    HOLDS(cotl_at(&list, 2, &out) == COTL_DONE && cotl_text_of(&out, &len) != NULL);
++    cotl_drop(&out);
++    HOLDS(cotl_at(&list, 3, &out) == COTL_MISUSE && out.kind == COTL_RECORD);
++    cotl_drop(&out);
++    HOLDS(cotl_field(&record, 1, &name, &len, &out) == COTL_DONE);
++    HOLDS(len == 2 && memcmp(name, "of", 2) == 0);
++    cotl_drop(&out);
++    HOLDS(cotl_clone(&record, &out) == COTL_DONE);
++    cotl_drop(&record);
++    cotl_drop(&list);
++    cotl_drop(&text);
++    HOLDS(was(host, &out, "{\"cards\":[1.5,true,\"ace\"],\"of\":\"ace\"}"));
++    HOLDS(cotl_text("\xff", 1, &out) == COTL_MISUSE);
++    cotl_drop(&out);
++    HOLDS(cotl_bytes("\xff", 1, &out) == COTL_DONE && cotl_bytes_of(&out, &len)[0] == 255);
++    cotl_drop(&out);
++    HOLDS(cotl_from_json(host, OF("{\"a\": [1, "), &out) == COTL_FAILED);
++    cotl_drop(&out);
++#ifdef COTL_TRIES_A_FAULT
++    /* A build of the library for this test: it has a defect where it reads this text. */
++    HOLDS(cotl_from_json(host, OF("a defect"), &out) == COTL_FAULT);
++    cotl_drop(&out);
++    HOLDS(cotl_from_json(host, OF("[1]"), &out) == COTL_DONE);
++    cotl_drop(&out);
++#endif
++}
++
++/* ---- A file and its runs ------------------------------------------------------------------ */
++
++static const char LIBRARY[] = "fn twice(n) = n * 2\n";
++
++static int opens(void *user, const char *from, size_t from_len, const char *path, size_t path_len,
++                 cotl_value *out) {
++    cotl_value text = cotl_none();
++    (void)user, (void)from, (void)from_len;
++    if (path_len != 8 || memcmp(path, "lib.cotl", 8) != 0) {
++        return cotl_failure(OF("not_there"), OF("no such file"), 1, out);
++    }
++    HOLDS(cotl_record(out) == COTL_DONE);
++    HOLDS(cotl_text(path, path_len, &text) == COTL_DONE);
++    HOLDS(cotl_record_set(out, OF("name"), &text) == COTL_DONE);
++    cotl_drop(&text);
++    HOLDS(cotl_text(OF(LIBRARY), &text) == COTL_DONE);
++    HOLDS(cotl_record_set(out, OF("text"), &text) == COTL_DONE);
++    cotl_drop(&text);
++    return COTL_DONE;
++}
++
++static const char MAIN[] =
++    "use \"lib.cotl\" as lib\n"
++    "\n"
++    "keep won = 0\n"
++    "\n"
++    "action main(n: int) {\n"
++    "  defer { show \"end\" }\n"
++    "  hp.add lib.twice(n) as now\n"
++    "  pick [\"a\", \"b\"] as card\n"
++    "  wait 2s\n"
++    "  set won += 1\n"
++    "  return {now, card, hp}\n"
++    "}\n"
++    "\n"
++    "action much() {\n"
++    "  hp.add 101 else e { return e.code }\n"
++    "}\n"
++    "\n"
++    "action on_and_on() { for x in range(1_000_000_000) { } }\n"
++    "\n"
++    "let all = hp + 1\n"
++    "\n"
++    "example lib.twice(2) gives 4\n";
++
++/* Takes the run on to its end. */
++static int goes(cotl_run **run, const cotl_file *file, game *g, cotl_value *out) {
++    int is = cotl_run_go(*run, g, 0, COTL_NOTHING, NULL, out);
++    for (;;) {
++        uint32_t id = cotl_need_id(*run);
++        if (is == COTL_NEEDS_CALL) {
++            size_t count = 0, len = 0;
++            const cotl_value *args = cotl_need_args(*run, &count);
++            cotl_value card = cotl_none();
++            HOLDS(memcmp(cotl_need_name(*run, &len), "pick", 4) == 0 && len == 4);
++            HOLDS(count == 1 && cotl_at(&args[0], 1, &card) == COTL_DONE);
++            is = cotl_run_go(*run, g, id, COTL_GAVE, &card, out);
++            cotl_drop(&card);
++        } else if (is == COTL_NEEDS_WAIT) {
++            /* The program ends here, and another goes on with what this one put away. */
++            cotl_value saved = cotl_none();
++            size_t len = 0;
++            const char *text;
++            HOLDS(cotl_need_time(*run) == 2000000);
++            HOLDS(cotl_run_go(*run, g, id + 1, COTL_GO, NULL, out) == COTL_MISUSE);
++            cotl_drop(out);
++            HOLDS(cotl_run_save(*run, &saved) == COTL_DONE);
++            HOLDS(cotl_run_free(*run) == COTL_DONE);
++            *run = NULL;
++            text = cotl_text_of(&saved, &len);
++            HOLDS(cotl_run_resume(file, text, len, run, out) == COTL_NEEDS_WAIT);
++            cotl_drop(&saved);
++            is = cotl_run_go(*run, g, cotl_need_id(*run), COTL_GO, NULL, out);
++        } else {
++            return is;
++        }
++    }
++}
++
++static void runs(const cotl_host *host) {
++    cotl_file *file = NULL;
++    cotl_run *run = NULL;
++    cotl_stop *stop = NULL, *other = NULL;
++    cotl_value out = cotl_none(), args = cotl_none(), three = cotl_int(3);
++    game g = {0, 0, 0, 0};
++
++    HOLDS(cotl_file_load(host, OF("main.cotl"), OF("action main() { hp.ad 1 }\n"), NULL, NULL,
++                         &file, &out) == COTL_FINDINGS);
++    HOLDS(file == NULL && out.kind == COTL_LIST && cotl_len(&out) == 1);
++    cotl_drop(&out);
++    HOLDS(cotl_file_load(host, OF("main.cotl"), OF(MAIN), opens, NULL, &file, &out) == COTL_DONE);
++    cotl_drop(&out);
++    HOLDS(cotl_file_examples(file, &out) == COTL_DONE);
++    cotl_drop(&out);
++    HOLDS(cotl_file_effects(file, &out) == COTL_DONE && cotl_len(&out) > 0);
++    cotl_drop(&out);
++    g.hp = 4;
++    HOLDS(cotl_file_compute(file, OF("all"), &g, NULL, &out) == COTL_DONE && out.i == 5);
++    g.hp = 0;
++
++    HOLDS(cotl_record(&args) == COTL_DONE);
++    HOLDS(cotl_record_set(&args, OF("n"), &three) == COTL_DONE);
++    HOLDS(cotl_run_start(file, OF("main"), &args, &run, &out) == COTL_DONE);
++    cotl_drop(&args);
++    HOLDS(goes(&run, file, &g, &out) == COTL_DONE);
++    HOLDS(was(host, &out, "{\"now\":6,\"card\":\"b\",\"hp\":6}"));
++    HOLDS(g.hp == 6 && g.shown == 1 && g.won == 1);
++    HOLDS(cotl_run_calls(run) >= 1 && cotl_run_units(run) > 0);
++    HOLDS(cotl_run_free(run) == COTL_DONE);
++
++    HOLDS(cotl_run_start(file, OF("much"), NULL, &run, &out) == COTL_DONE);
++    HOLDS(goes(&run, file, &g, &out) == COTL_DONE);
++    HOLDS(was(host, &out, "\"too_much\""));
++    HOLDS(cotl_run_free(run) == COTL_DONE);
++
++    /* A run that is ended by the host does its deferred steps. */
++    HOLDS(cotl_run_start(file, OF("main"), NULL, &run, &out) == COTL_DONE);
++    HOLDS(cotl_run_go(run, &g, 0, COTL_NOTHING, NULL, &out) == COTL_FAILED);
++    cotl_drop(&out);
++    HOLDS(cotl_run_free(run) == COTL_DONE);
++
++    /* A word that stands when a run is asked to go on: another thread says it as well. */
++    HOLDS(cotl_stop_new(&stop) == COTL_DONE && cotl_stop_share(stop, &other) == COTL_DONE);
++    HOLDS(cotl_run_start(file, OF("on_and_on"), NULL, &run, &out) == COTL_DONE);
++    HOLDS(cotl_run_stop_at(run, stop) == COTL_DONE && cotl_stop_free(stop) == COTL_DONE);
++    HOLDS(cotl_stop_set(other) == COTL_DONE && cotl_stop_free(other) == COTL_DONE);
++    HOLDS(cotl_run_go(run, &g, 0, COTL_NOTHING, NULL, &out) == COTL_FAILED);
++    cotl_drop(&out);
++
++    HOLDS(cotl_host_free((cotl_host *)host) == COTL_MISUSE);
++    HOLDS(cotl_file_free(file) == COTL_DONE);
++    HOLDS(cotl_run_free(run) == COTL_DONE);
++}
++
++/* ---- Rules ------------------------------------------------------------------------------ */
++
++static const char RULES[] =
++    "keep n = 0\n"
++    "\n"
++    "on played {\n"
++    "  hp.add 1\n"
++    "  set n += 1\n"
++    "  pick [event.card, f\"{n}\"] as what\n"
++    "  show what\n"
++    "}\n";
++
++/* Whether this field of a record is this text. */
++static int is_text(const cotl_value *record, const char *field, const char *text) {
++    cotl_value value = cotl_none();
++    size_t len = 0;
++    const char *held;
++    int is;
++    HOLDS(cotl_get(record, field, strlen(field), &value) == COTL_DONE);
++    held = cotl_text_of(&value, &len);
++    is = held != NULL && len == strlen(text) && memcmp(held, text, len) == 0;
++    cotl_drop(&value);
++    return is;
++}
++
++static cotl_value files_with(const cotl_value *state) {
++    cotl_value files = cotl_none(), file = cotl_none(), text = cotl_none();
++    HOLDS(cotl_record(&file) == COTL_DONE && cotl_text(OF("house.cotl"), &text) == COTL_DONE);
++    HOLDS(cotl_record_set(&file, OF("name"), &text) == COTL_DONE);
++    cotl_drop(&text);
++    HOLDS(cotl_text(OF(RULES), &text) == COTL_DONE);
++    HOLDS(cotl_record_set(&file, OF("text"), &text) == COTL_DONE);
++    cotl_drop(&text);
++    HOLDS(cotl_record_set(&file, OF("state"), state) == COTL_DONE);
++    HOLDS(cotl_list(&file, 1, &files) == COTL_DONE);
++    cotl_drop(&file);
++    return files;
++}
++
++/* Plays one card, and keeps the state that comes of it. */
++static void plays(cotl_rules *rules, const cotl_host *host, game *g, cotl_value *state) {
++    cotl_now now = {1000000, 1777622400000000};
++    cotl_value event = cotl_none(), out = cotl_none();
++    int ended = 0, is;
++    HOLDS(cotl_from_json(host, OF("{\"name\": \"played\", \"fields\": {\"card\": \"ace\"}}"),
++                         &event) == COTL_DONE);
++    HOLDS(cotl_rules_event(rules, &event, &now, &out) == COTL_DONE && out.i == 0);
++    cotl_drop(&event);
++    while ((is = cotl_rules_next(rules, g, &out)) == COTL_DONE) {
++        if (is_text(&out, "kind", "keep")) {
++            cotl_drop(state);
++            HOLDS(cotl_get(&out, OF("state"), state) == COTL_DONE && state->kind == COTL_BYTES);
++        } else if (is_text(&out, "kind", "call")) {
++            cotl_value number = cotl_none(), with = cotl_none(), of = cotl_none(),
++                       last = cotl_none();
++            HOLDS(is_text(&out, "do", "pick"));
++            HOLDS(cotl_get(&out, OF("call"), &number) == COTL_DONE);
++            HOLDS(cotl_get(&out, OF("with"), &with) == COTL_DONE);
++            HOLDS(cotl_get(&with, OF("of"), &of) == COTL_DONE);
++            HOLDS(cotl_at(&of, 1, &last) == COTL_DONE);
++            HOLDS(cotl_rules_answer(rules, (uint64_t)number.i, COTL_GAVE, &last, &now) ==
++                  COTL_DONE);
++            cotl_drop(&with);
++            cotl_drop(&of);
++            cotl_drop(&last);
++        } else if (is_text(&out, "kind", "ended")) {
++            HOLDS(is_text(&out, "how", "done"));
++            ended += 1;
++        } else {
++            HOLDS(is_text(&out, "kind", "began"));
++        }
++        cotl_drop(&out);
++    }
++    HOLDS(is == COTL_NOTHING && ended == 1);
++}
++
++static void house(const cotl_host *host) {
++    cotl_now now = {0, 1777622400000000};
++    cotl_value out = cotl_none(), state = cotl_none();
++    game g = {0, 0, 0, 0};
++    int start;
++    for (start = 1; start <= 2; start++) {
++        cotl_rules *rules = NULL;
++        cotl_value files = files_with(&state);
++        int64_t at = 0;
++        HOLDS(cotl_rules_new(host, &files, NULL, NULL, NULL, &now, &rules, &out) == COTL_DONE);
++        cotl_drop(&files);
++        HOLDS(cotl_rules_list(rules, &out) == COTL_DONE && cotl_len(&out) == 1);
++        cotl_drop(&out);
++        plays(rules, host, &g, &state);
++        HOLDS(g.hp == start && g.shown == start);
++        HOLDS(cotl_rules_wake(rules, &at) == 0);
++        HOLDS(cotl_rules_end(rules, 1, &now) == COTL_DONE);
++        HOLDS(cotl_rules_next(rules, &g, &out) == COTL_NOTHING && cotl_rules_over(rules) == 1);
++        HOLDS(cotl_rules_free(rules) == COTL_DONE);
++    }
++    cotl_drop(&state);
++}
++
++int main(void) {
++    cotl_host *host = table();
++    values(host);
++    runs(host);
++    house(host);
++    HOLDS(cotl_host_free(host) == COTL_DONE);
++    printf("cotl %s in %s\n", cotl_version(),
++#ifdef __cplusplus
++           "C++"
++#else
++           "C"
++#endif
++    );
++    return 0;
++}
 diff --git c/cli/guide/language.md w/cli/guide/language.md
 index 8de761a3..f1352078 100644
 --- c/cli/guide/language.md
@@ -6852,6 +7796,44 @@ index ff065c09..37c1a120 100644
          }
          if !action.uses.is_empty() && !action.fails.is_empty() {
              let from = tools::sources_as_value(&action.fails, &|place| texts.column(place));
+diff --git c/cli/src/since.rs w/cli/src/since.rs
+index a302bd2b..5c3dee89 100644
+--- c/cli/src/since.rs
++++ w/cli/src/since.rs
+@@ -847,6 +847,7 @@ mod tests {
+                 let mut marked = Vec::new();
+                 for change in &given.uses {
+                     let line = use_as_json(change.listed, &host, of(change.since));
++                    let line = line.expect("no use here is as long as a list may be");
+                     uses.push(with_since(change.since, &line));
+                     if change.since == cotl_core::Since::Other {
+                         marked.extend(others(change));
+diff --git c/cli/tests/rules.rs w/cli/tests/rules.rs
+index a5254525..5a4dc6d3 100644
+--- c/cli/tests/rules.rs
++++ w/cli/tests/rules.rs
+@@ -656,7 +656,7 @@ fn the_examples_of_a_rule_are_worked_out_when_its_file_is_read() {
+     let said = out(&checked);
+     assert!(
+         said.contains(
+-            ":10:1: error bad_example: the rule is not set off, and the example was to use [\"proc.run\"]"
++            ":10:1: error bad_example: the rule is not set off, since its condition fails with `not_there`: the record has no field `x-hook-token`, and the example was to use [\"proc.run\"]"
+         ),
+         "{said}"
+     );
+diff --git c/cli/tests/run.rs w/cli/tests/run.rs
+index d711d70f..002db7da 100644
+--- c/cli/tests/run.rs
++++ w/cli/tests/run.rs
+@@ -2030,7 +2030,7 @@ fn the_examples_of_an_action_are_worked_out() {
+         format!(
+             "{bad}:12:1: error bad_example: the example gives {{version: \"v1.2\", to: \"web1\"}}, and not {{version: \"v9\"}}\n\
+              {bad}:13:1: error bad_example: the example uses [\"proc.read\", \"proc.run\", \"out.print\"], and not [\"proc.read\"]\n\
+-             {bad}:14:1: error bad_example: the example fails with `failed`: no version, and was to give {{version: \"v1\"}}\n\
++             {bad}:14:1: error bad_example: the example fails at line 3 with `failed`: no version, and was to give {{version: \"v1\"}}\n\
+              1 file: 3 errors, 0 warnings\n"
+         )
+     );
 diff --git c/core/src/check.rs w/core/src/check.rs
 index 1de2a035..8e015e9c 100644
 --- c/core/src/check.rs
@@ -7031,7 +8013,7 @@ index 6be0c33f..0ca801c2 100644
              step,
              args: first,
 diff --git c/core/src/engine/run.rs w/core/src/engine/run.rs
-index 1c57c722..cda5b6af 100644
+index 1c57c722..51a56c88 100644
 --- c/core/src/engine/run.rs
 +++ w/core/src/engine/run.rs
 @@ -27,10 +27,12 @@ use super::code::{
@@ -7044,7 +8026,7 @@ index 1c57c722..cda5b6af 100644
  use crate::ops::{self, Stars};
 -use crate::reference::Facts;
 +use crate::reference::steps::handed_at_once;
-+use crate::reference::{Act, Facts, looked_at};
++use crate::reference::{Act, Facts, UsedBy, looked_at};
 +use crate::run::{Counts, Needs};
  use crate::time::Zone;
  use crate::value::{self, Record, Text, Truth, Value, same};
@@ -7105,7 +8087,7 @@ index 1c57c722..cda5b6af 100644
                      Op::EndStep => {
                          count!();
                          return Ok(doing.end_step(ins, pc - 1));
-@@ -743,23 +762,80 @@ impl Doing<'_> {
+@@ -743,23 +762,78 @@ impl Doing<'_> {
          }
      }
  
@@ -7152,9 +8134,7 @@ index 1c57c722..cda5b6af 100644
 +            action,
 +            names,
 +            values: places,
-+            form,
-+            call,
-+            at,
++            by: UsedBy::Step { form, call, at },
 +            deferred,
 +        });
 +        let Some(gave) = gave else {
@@ -7587,9 +8567,51 @@ index 3190547d..60ffa7a0 100644
  }
  
 diff --git c/core/src/examples/failing/tests.rs w/core/src/examples/failing/tests.rs
-index 607a8b15..e8e5f61c 100644
+index 607a8b15..0590e11b 100644
 --- c/core/src/examples/failing/tests.rs
 +++ w/core/src/examples/failing/tests.rs
+@@ -90,19 +90,19 @@ fn a_failure_that_comes_as_it_is_said_holds() {
+ fn another_failure_is_told_with_both() {
+     tells(
+         r#"example half(3) fails "even""#,
+-        r#"the example fails with `failed`: odd, and was to fail with "even""#,
++        r#"the example fails at line 3 with `failed`: odd, and was to fail with "even""#,
+     );
+     tells(
+         r#"example half(3) fails {code: "bad_port"}"#,
+-        r#"the example fails with `failed`: odd, and was to fail with {code: "bad_port"}"#,
++        r#"the example fails at line 3 with `failed`: odd, and was to fail with {code: "bad_port"}"#,
+     );
+     tells(
+         r#"example half(3) fails {code: "failed", final: true}"#,
+-        r#"the example fails with `failed`: odd {final: false}, and was to fail with {code: "failed", final: true}"#,
++        r#"the example fails at line 3 with `failed`: odd {final: false}, and was to fail with {code: "failed", final: true}"#,
+     );
+     tells(
+         r#"example port("x") fails {result: {given: "y"}}"#,
+-        r#"the example fails with `bad_port`: no port: x {result: {given: "x", seen: [1, {a: 2, b: 3}]}}, and was to fail with {result: {given: "y"}}"#,
++        r#"the example fails at line 8 with `bad_port`: no port: x {result: {given: "x", seen: [1, {a: 2, b: 3}]}}, and was to fail with {result: {given: "y"}}"#,
+     );
+     // Its message says it, and the code is another one than that of `fail "…"`.
+     let all = found(
+@@ -111,7 +111,7 @@ example f() fails "odd""#,
+     );
+     assert_eq!(
+         all,
+-        [r#"the example fails with `own`: odd, and was to fail with "odd""#]
++        [r#"the example fails at line 16 with `own`: odd, and was to fail with "odd""#]
+     );
+ }
+ 
+@@ -142,7 +142,7 @@ fn a_run_that_must_fail_is_held_to_its_failure() {
+     let leaves = found("action go() { leave }\nexample {} fails {code: \"no_such\"}");
+     assert_eq!(leaves.len(), 1);
+     assert!(
+-        leaves[0].starts_with("the example fails with `"),
++        leaves[0].starts_with("the example fails at line 16 with `"),
+         "{leaves:?}"
+     );
+ }
 @@ -156,9 +156,10 @@ fn a_rule_that_is_not_set_off_has_not_failed() {
          "on came when event.n > 1 { fail \"many\" }\nexample {event: {n: 1}} fails {code: \"not_there\"}",
          message,
@@ -7598,10 +8620,19 @@ index 607a8b15..e8e5f61c 100644
      tells(
          "on came when [1][event.n] == 1 { say \"x\" }\nexample {event: {n: 7}} fails {code: \"not_there\"}",
 -        message,
-+        r#"the rule is not set off, since its condition fails with `not_there`: the list has no element 7, and the example was to fail with {code: "not_there"}"#,
++        r#"the rule is not set off, since its condition fails with `not_there`: the list has 1 elements, and none at 7, and the example was to fail with {code: "not_there"}"#,
      );
  }
  
+@@ -168,7 +169,7 @@ fn a_limit_is_no_failure_that_an_example_says() {
+     let all = found("example long(100000) fails {final: true}");
+     assert_eq!(all.len(), 1);
+     assert!(
+-        all[0].starts_with("the example fails with `limit`: "),
++        all[0].starts_with("the example fails at line 13 with `limit`: "),
+         "{all:?}"
+     );
+     tells(
 @@ -272,3 +273,87 @@ fn a_result_that_holds_more_than_can_be_gone_through_is_not_compared() {
          "{all:?}"
      );
@@ -7655,7 +8686,7 @@ index 607a8b15..e8e5f61c 100644
 +            let held = path == "held.cotl";
 +            let wrong = "example {n: 1} gives [\"say\", \"say\"]\n";
 +            let text = format!(
-+                "action loud(n: any) {{\n  say \"a\"\n  say n\n}}\n{}",
++                "action loud(n: int) {{\n  say \"a\"\n  say n\n}}\n{}",
 +                if held { "" } else { wrong }
 +            );
 +            Ok(Used {
@@ -7681,7 +8712,7 @@ index 607a8b15..e8e5f61c 100644
 +        "{}",
 +        all[0].message
 +    );
-+    let source = "use \"wrong.cotl\" as lib\non came { lib.loud \"x\" }\n";
++    let source = "use \"wrong.cotl\" as lib\non came { lib.loud 1 }\n";
 +    let all = check_file("a.cotl", source, &host, &mut Lib);
 +    assert_eq!(all.len(), 1, "{all:?}");
 +    let failure = all[0].failure.as_ref().expect("that of the example");
@@ -8004,7 +9035,7 @@ index f926ccfd..d5846bbf 100644
          let before = run::Before {
              units: count("units")?,
 diff --git c/core/src/reference.rs w/core/src/reference.rs
-index ab1e250f..929f8161 100644
+index ab1e250f..a98fc72e 100644
 --- c/core/src/reference.rs
 +++ w/core/src/reference.rs
 @@ -13,6 +13,7 @@
@@ -8032,7 +9063,7 @@ index ab1e250f..929f8161 100644
  use crate::time::Zone;
  use crate::tree::{Operator, Quantity};
  use crate::value::{self, List, Names, Record, Text, Value};
-@@ -104,6 +107,89 @@ pub trait Facts {
+@@ -104,6 +107,102 @@ pub trait Facts {
          let _ = stream;
          None
      }
@@ -8064,10 +9095,20 @@ index ab1e250f..929f8161 100644
 +    pub(crate) action: &'a PackAction,
 +    pub(crate) names: &'a Rc<Names>,
 +    pub(crate) values: &'a [Value],
-+    pub(crate) form: &'a Form,
-+    pub(crate) call: &'a Call,
-+    pub(crate) at: (BlockAt, u32),
++    pub(crate) by: UsedBy<'a>,
 +    pub(crate) deferred: bool,
++}
++
++/// The step that uses an action.
++#[derive(Clone, Copy)]
++pub(crate) enum UsedBy<'a> {
++    Step {
++        form: &'a Form,
++        call: &'a Call,
++        at: (BlockAt, u32),
++    },
++    /// The run has stopped at it, and said where it stands.
++    Told(&'a Origin),
 +}
 +
 +impl fmt::Debug for Act<'_> {
@@ -8110,7 +9151,10 @@ index ab1e250f..929f8161 100644
 +    /// The step that uses the action.
 +    #[must_use]
 +    pub fn at(&self) -> Origin {
-+        self.form.origin_of(self.call, self.at)
++        match self.by {
++            UsedBy::Step { form, call, at } => form.origin_of(call, at),
++            UsedBy::Told(at) => at.clone(),
++        }
 +    }
 +
 +    /// Whether a step that was put off makes the use, as `deferred` of
@@ -8122,7 +9166,7 @@ index ab1e250f..929f8161 100644
  }
  
  /// The rows of the engine, for a run that is done with them: the steps of the run
-@@ -152,6 +238,34 @@ fn not_built(at: At) -> Box<Failure> {
+@@ -152,6 +251,34 @@ fn not_built(at: At) -> Box<Failure> {
      )
  }
  
@@ -8157,7 +9201,7 @@ index ab1e250f..929f8161 100644
  /// The name of a field, where a key in round brackets gives one: a text.
  fn key_of(key: Value) -> Fallible<Text> {
      match key {
-@@ -176,6 +290,7 @@ impl Reference<'_> {
+@@ -176,6 +303,7 @@ impl Reference<'_> {
              facts: &mut *self.facts,
              zone: self.zone,
              work: &mut *self.work,
@@ -8165,7 +9209,7 @@ index ab1e250f..929f8161 100644
          };
          Some((engine, &mut *rows.files))
      }
-@@ -252,7 +367,7 @@ impl Reference<'_> {
+@@ -252,7 +380,7 @@ impl Reference<'_> {
              Gave::Val(value) | Gave::Step(_, value) => Ok(value),
              Gave::Plain(plain) => Ok(Value::Int(plain)),
              // The row of a value stops for nothing.
@@ -8174,7 +9218,7 @@ index ab1e250f..929f8161 100644
          }
      }
  
-@@ -272,7 +387,7 @@ impl Reference<'_> {
+@@ -272,7 +400,7 @@ impl Reference<'_> {
              Ok(Gave::Step(flow, value)) => Ok((flow, value)),
              Ok(Gave::Val(value)) => Ok((Flow::Next, value)),
              // A step that is done as a whole stops for nothing.
@@ -8183,7 +9227,7 @@ index ab1e250f..929f8161 100644
              Err(failure) => Err(failure),
          })
      }
-@@ -284,10 +399,17 @@ impl Reference<'_> {
+@@ -284,10 +412,17 @@ impl Reference<'_> {
      }
  
      /// Goes on with a row that stops for its host, from one of its instructions.
@@ -8203,7 +9247,7 @@ index ab1e250f..929f8161 100644
              None => Err(not_built(entry)),
          }
      }
-@@ -411,38 +533,12 @@ impl Reference<'_> {
+@@ -411,38 +546,12 @@ impl Reference<'_> {
          (args, fits): (&[(Text, At)], &Cell<Fits>),
          values: Vec<Value>,
      ) -> Fallible<Record> {
@@ -8248,7 +9292,7 @@ index ab1e250f..929f8161 100644
  
      /// Computes a value.
 diff --git c/core/src/reference/steps.rs w/core/src/reference/steps.rs
-index 38c1835e..b25068b8 100644
+index 38c1835e..460faf64 100644
 --- c/core/src/reference/steps.rs
 +++ w/core/src/reference/steps.rs
 @@ -16,7 +16,7 @@ mod written;
@@ -8256,7 +9300,7 @@ index 38c1835e..b25068b8 100644
  pub(crate) use written::stands;
  
 -use super::{Reference, Rows, wrong_kind};
-+use super::{Act, Reference, Rows, wrong_kind};
++use super::{Act, Reference, Rows, UsedBy, wrong_kind};
  use crate::about::Spot;
  use crate::engine::{Flow, Gave, NOTHING, Places, RowAt, actions_too_deep};
  use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -8407,7 +9451,7 @@ index 38c1835e..b25068b8 100644
                  if let Err(failure) = counts.call() {
                      return self.use_failed(cx, counts, failure);
                  }
-@@ -2029,16 +2024,31 @@ impl Machine {
+@@ -2029,16 +2024,29 @@ impl Machine {
                      return self.use_failed(cx, counts, failure);
                  }
                  let id = counts.ask();
@@ -8421,9 +9465,7 @@ index 38c1835e..b25068b8 100644
 +                    action,
 +                    names,
 +                    values: args.values_held(),
-+                    form,
-+                    call,
-+                    at,
++                    by: UsedBy::Step { form, call, at },
 +                    deferred,
 +                }) {
 +                    let gave = handed_at_once(gave, cx.work);
@@ -8446,7 +9488,7 @@ index 38c1835e..b25068b8 100644
              }
              (
 diff --git c/core/src/reference/steps/beside.rs w/core/src/reference/steps/beside.rs
-index de35c779..be7ee364 100644
+index de35c779..35c328d0 100644
 --- c/core/src/reference/steps/beside.rs
 +++ w/core/src/reference/steps/beside.rs
 @@ -13,13 +13,13 @@
@@ -8462,7 +9504,7 @@ index de35c779..be7ee364 100644
  use crate::failure::{Failure, FailureCode, Fallible};
  use crate::form::{Call, Callee, Each, Form, Step};
 -use crate::reference::{Reference, wrong_kind};
-+use crate::reference::{Act, Reference, wrong_kind};
++use crate::reference::{Act, Reference, UsedBy, wrong_kind};
  use crate::run::{Counts, Needs, Reply};
  use crate::value::{self, Value};
  
@@ -8574,7 +9616,7 @@ index de35c779..be7ee364 100644
                  if let Err(failure) = counts.call() {
                      return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
                  }
-@@ -483,9 +522,22 @@ impl Beside {
+@@ -483,9 +522,24 @@ impl Beside {
                      return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
                  }
                  let id = counts.ask();
@@ -8583,9 +9625,11 @@ index de35c779..be7ee364 100644
 +                    action,
 +                    names,
 +                    values: args.values_held(),
-+                    form: around.form,
-+                    call: around.call,
-+                    at: around.at,
++                    by: UsedBy::Step {
++                        form: around.form,
++                        call: around.call,
++                        at: around.at,
++                    },
 +                    deferred: around.deferred,
 +                }) {
 +                    let gave = handed_at_once(gave, cx.work).map_err(Fell::Failed);
@@ -8598,7 +9642,7 @@ index de35c779..be7ee364 100644
                      args: args.clone(),
                      at: around.form.origin_of(around.call, around.at),
                      apart: around.each.apart,
-@@ -585,8 +637,15 @@ impl Beside {
+@@ -585,8 +639,15 @@ impl Beside {
                  self.ended(around, cx, counts, at, outcome)
              }
              Going::Pausing { rests, .. } => {
@@ -8616,7 +9660,7 @@ index de35c779..be7ee364 100644
                  }
                  if *rests {
                      counts.rested(cx.work);
-@@ -695,7 +754,7 @@ impl Beside {
+@@ -695,7 +756,7 @@ impl Beside {
              {
                  one.tries -= 1;
                  let Some(wait) = around.call.retry.as_ref().and_then(|retry| retry.wait) else {
@@ -8687,32 +9731,57 @@ index 85ece76a..7c70eec8 100644
              stopped: false,
              stopped_at: Vec::new(),
 diff --git c/core/src/tools.rs w/core/src/tools.rs
-index c3f8fd1e..826002fe 100644
+index c3f8fd1e..e1ede857 100644
 --- c/core/src/tools.rs
 +++ w/core/src/tools.rs
-@@ -12,9 +12,9 @@
+@@ -11,10 +11,11 @@
+ //! here stays as it is while the version begins with `0.2`.
  
  use crate::host::Mounted;
++use crate::reference::UsedBy;
  use crate::{
 -    Effect, Entry, Event, Failure, Files, Finding, Host, Loaded, Needs, Pack, Place, Record, Reply,
 -    RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried, Value, Zone, examples, loaded, rules,
 -    token, uses,
-+    Act, Effect, Entry, Event, Failure, Files, Finding, Host, ListedUse, Loaded, Needs, Pack,
-+    Place, Record, Reply, RuleHead, Run, Schema, Shape, Source, SourcePlace, Text, Tried, Value,
-+    Zone, examples, loaded, rules, token, uses,
++    Act, Effect, Entry, Event, Failure, Files, Finding, Host, ListedUse, Loaded, Needs, Origin,
++    Pack, Place, Record, Reply, RuleHead, Run, Schema, Shape, Source, SourcePlace, Text, Tried,
++    Value, Zone, examples, loaded, rules, token, uses,
  };
  
  pub use crate::assumed::{Assumed, name_and_value};
-@@ -392,3 +392,62 @@ pub fn sources_as_value(sources: &[Source], column: &dyn Fn(&SourcePlace) -> u32
+@@ -392,3 +393,85 @@ pub fn sources_as_value(sources: &[Source], column: &dyn Fn(&SourcePlace) -> u32
  pub fn failure_of(value: &Value) -> Box<Failure> {
      Failure::from_value(value)
  }
 +
++/// Asks a host for a use of an action at which its run has stopped already, as
++/// [`Needs::Call`] says the use. `None` where the place has no such action.
++pub fn asked_again<T>(
++    host: &Host,
++    (action, args): (&str, &Record),
++    (at, deferred): (&Origin, bool),
++    ask: impl FnOnce(&Act<'_>) -> T,
++) -> Option<T> {
++    let Mounted::Here(action) = host.action(action) else {
++        return None;
++    };
++    Some(ask(&Act {
++        action,
++        names: &args.names(),
++        values: args.values_held(),
++        by: UsedBy::Told(at),
++        deferred,
++    }))
++}
++
 +/// Which step makes the use of an action, as a number: it is the same for each use that one step
 +/// makes, whose arguments have the same names in the same order, and no other step has it for
-+/// as long as the file is loaded.
-+pub fn step_of(act: &Act<'_>) -> usize {
-+    std::ptr::from_ref(act.call).addr()
++/// as long as the file is loaded. `None` of a use that [`asked_again`] asks for.
++pub fn step_of(act: &Act<'_>) -> Option<usize> {
++    match act.by {
++        UsedBy::Step { call, .. } => Some(std::ptr::from_ref(call).addr()),
++        UsedBy::Told(_) => None,
++    }
 +}
 +
 +/// The values of the arguments of the use, in the order of [`Act::iter`].
@@ -8767,7 +9836,7 @@ index c3f8fd1e..826002fe 100644
 +    said
 +}
 diff --git c/core/src/value.rs w/core/src/value.rs
-index 20256955..6204c55d 100644
+index 20256955..df815ccd 100644
 --- c/core/src/value.rs
 +++ w/core/src/value.rs
 @@ -1648,6 +1648,11 @@ impl Names {
@@ -8782,7 +9851,15 @@ index 20256955..6204c55d 100644
      /// Puts a name at the end that is not among them.
      pub(crate) fn add(&mut self, name: Text) {
          let at = self.all.len();
-@@ -1801,6 +1806,17 @@ impl Record {
+@@ -1794,13 +1799,24 @@ impl Record {
+     }
+ 
+     /// Its names, for others to hold.
+-    fn names(&self) -> Rc<Names> {
++    pub(crate) fn names(&self) -> Rc<Names> {
+         match &self.0.names {
+             Held::Together(names) => names.clone(),
+             Held::Alone(names) => Rc::new(names.clone()),
          }
      }
  
@@ -9876,7 +10953,7 @@ index ceb37223..ac508070 100644
  `place.json` 中的挂载点把一次运行限制在 100,000 步。下面是 `build.cotl`，第二个示例是预期中最长的输出，用表达式生成，不必写出全文：
  
 diff --git c/docs/zh/reference/cli.md w/docs/zh/reference/cli.md
-index 0d85132a..d41a8dd8 100644
+index 0d85132a..b5e18b47 100644
 --- c/docs/zh/reference/cli.md
 +++ w/docs/zh/reference/cli.md
 @@ -378,7 +378,7 @@ used 160 of 10,000,000 units, 2 of 10,000 calls
@@ -9884,7 +10961,7 @@ index 0d85132a..d41a8dd8 100644
  | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行）；动作另有 `schema`，即其参数的 JSON Schema，上限同 `record` |
  | `record` | `describe FILE` | `file`、`line`、`name`、`description`；`fields`，每个字段含 `name`、`type`、`optional`、`default` 与 `description`；带 `=` 的声明另有 `one_of`，即 `=` 之后写出的各个名称；`schema`，对应的 JSON Schema，超出[上限](limits.md)时为 `null` |
 -| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
-+| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略）、`failure`（例子不成立，且运行、求值或规则的条件以失败告终时的那个失败：`code`、`message`、`by`，有内容时另有 `about`、`file` 与 `line`，与 `failure` 行相同），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
++| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略）、`failure`（示例不成立，且运行、求值或规则的条件以失败告终时的那个失败：`code`、`message`、`by`，有内容时另有 `about`、`file` 与 `line`，与 `failure` 行相同），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
  | `not_read` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（字段所在位置，如 `facts[0].gives`）；`field`（字段名）；有相近的字段名时另有 `near` |
  | `not_held` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（关键字所在位置，如 `actions[0].params.properties.width`）；`word`（关键字） |
  | `no_effect` | 只检查能力包的 `check` | `file`（能力包文件）；`name`（没有声明 `effect` 的动作） |
@@ -9992,7 +11069,7 @@ index 394c1c62..32237042 100644
  - **第 1 级** 仅开放纯值求值；用于解析完整文件时，仅允许顶层 `let`、`fn`、`example` 以及使用 `=>` 且不带修饰符的纯表达式规则，出现其他任何结构在加载时一律报 `not_here` 错误。
  - **第 2 级** 进一步开放全部执行步骤与完整规则，仅禁止第 3 级专属特性。
 diff --git c/docs/zh/releases/_index.md w/docs/zh/releases/_index.md
-index 6811e43a..d281e79d 100644
+index 6811e43a..1b34d323 100644
 --- c/docs/zh/releases/_index.md
 +++ w/docs/zh/releases/_index.md
 @@ -7,6 +7,46 @@ description: "cotl 各版本的变化。"
@@ -10013,7 +11090,7 @@ index 6811e43a..d281e79d 100644
 +
 +### 变更
 +
-+- **例子不成立时，说明运行为什么失败**（见[文件](../reference/files.md#内联示例断言example)）。此前只说使用的动作与例子写的不同。现在会在后面写出失败的原因和行号，步骤在别的文件里时还有文件名；规则的条件求值失败时也会说明。在 `cotl check --json` 的输出中，以及嵌入 cotl 的程序使用的 `Finding` 中，它单独列在 `failure` 字段里。
++- **示例不成立时，说明运行为什么失败**（见[文件](../reference/files.md#内联示例断言example)）。此前只说使用的动作与示例写的不同。现在会在后面写出失败的原因和行号，步骤在别的文件里时还有文件名；规则的条件求值失败时也会说明。在 `cotl check --json` 的输出中，以及嵌入 cotl 的程序使用的 `Finding` 中，它单独列在 `failure` 字段里。
 +
 +## 0.2.3-alpha.8
 +
@@ -10043,7 +11120,7 @@ index 6811e43a..d281e79d 100644
  
  2027 年 1 月 1 日。
 diff --git c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
-index ecf2ae1f..723fded1 100644
+index ecf2ae1f..91601250 100644
 --- c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
 +++ w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
 @@ -849,7 +849,7 @@ fn inline_code(line) {
@@ -10078,7 +11155,7 @@ index ecf2ae1f..723fded1 100644
  - 2027-01-01：能力包的事实可以声明 `of_file`（见[能力包](#能力包pack规范)），RFC 0018 的 `script.here` 使用它。维护者已于 2027-01-01 确认本次修订。
  - 2027-01-01：新增函数 `re.places`，给出匹配的位置（见[内置函数](#内置函数)）。此前同样的文本匹配多次时，无法知道每次匹配在哪里。没有给 `re.all` 的结果增加字段，因为已有的示例会因此不再成立。维护者已于 2027-01-01 确认本次修订。
 +- 2027-01-01：挂载点的 `limits` 各项都可以调低或调高（见[资源与执行上限](#资源与执行上限)）。此前的文字只允许调高字符串、列表与持久化容量，源码文件与 `depth` 只能调低；而实现从第一版起就接受两个方向，文字也没有说明为什么要区别对待。此前还把 `depth` 写成语法嵌套的上限，那一项其实是固定的；`depth` 限制的是函数、动作与顶层 `let` 的调用嵌套。维护者已于 2027-01-01 确认本次修订。
-+- 2027-01-01：例子不成立时，如果运行或条件以失败告终，一并说明这个失败（见[内联示例断言](#内联示例断言example)）。此前只说使用的动作不同，作者会在规则里找错误。
++- 2027-01-01：示例不成立时，如果运行或条件以失败告终，一并说明这个失败（见[内联示例断言](#内联示例断言example)）。此前只说使用的动作不同，作者会在规则里找错误。
 diff --git c/rules/Cargo.toml w/rules/Cargo.toml
 index 520ee2eb..7a332d84 100644
 --- c/rules/Cargo.toml
@@ -10093,12 +11170,15 @@ index 520ee2eb..7a332d84 100644
  [dev-dependencies]
  # The tests run with a language that checks itself.
 diff --git c/rules/src/rules.rs w/rules/src/rules.rs
-index aaabaa93..1c48ff61 100644
+index aaabaa93..4fd9c978 100644
 --- c/rules/src/rules.rs
 +++ w/rules/src/rules.rs
-@@ -11,7 +11,7 @@ use std::sync::Arc;
+@@ -9,9 +9,9 @@ use std::ops::Range;
+ use std::rc::Rc;
+ use std::sync::Arc;
  
- use cotl_core::tools::{Gathered, Noting};
+-use cotl_core::tools::{Gathered, Noting};
++use cotl_core::tools::{Gathered, Noting, asked_again};
  use cotl_core::{
 -    Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
 +    Act, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
@@ -10114,8 +11194,8 @@ index aaabaa93..1c48ff61 100644
 +    /// method. A call that outlasts the host is never done at once.
 +    ///
 +    /// Before an action is done the host has the state of what was set by then, and of a run
-+    /// that it wrote down. So where a state is to be given, the host is not asked here: the
-+    /// state comes as [`Output::Keep`], and the use behind it as [`Output::Call`].
++    /// that it wrote down. So where a state is to be given, it comes first, as
++    /// [`Output::Keep`]: the host is asked when it takes what comes behind that.
 +    fn act(&mut self, by: Asker, act: &Act<'_>) -> Option<Fallible<Value>> {
 +        let _ = (by, act);
 +        None
@@ -10135,7 +11215,7 @@ index aaabaa93..1c48ff61 100644
  }
  
  /// The facts of the host, with the kept values that are held here.
-@@ -821,6 +837,11 @@ struct Desk<'a> {
+@@ -821,6 +837,13 @@ struct Desk<'a> {
      facts: &'a mut dyn RuleFacts,
      stores: &'a mut [Store],
      most: u64,
@@ -10144,18 +11224,20 @@ index aaabaa93..1c48ff61 100644
 +    is_kept: bool,
 +    /// Whether the host is given states at all.
 +    gives_states: bool,
++    /// Whether a call stands there for which the host is asked when it takes it.
++    asks_later: bool,
  }
  
  impl Facts for Desk<'_> {
-@@ -832,6 +853,16 @@ impl Facts for Desk<'_> {
+@@ -832,6 +855,16 @@ impl Facts for Desk<'_> {
          self.facts.fact_of_file(self.by, file, name)
      }
  
 +    /// A state that has changed is the host's before an action is done: the run stops for
-+    /// that one, and the state stands before the call.
++    /// that one, and the host is asked behind the state, [`Rules::next_output`]. A call that
++    /// stands behind it, as of the next element, is asked for behind it too.
 +    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
-+        let changed = self.is_kept || self.stores.iter().any(|store| store.kept.changed);
-+        if changed && self.gives_states {
++        if self.asks_later || self.gives_states && state_changed(self.is_kept, self.stores) {
 +            return None;
 +        }
 +        self.facts.act(self.by, act)
@@ -10164,26 +11246,152 @@ index aaabaa93..1c48ff61 100644
      fn kept(&mut self, file: &str, name: &str) -> Option<Value> {
          store(self.stores, file)?.kept.value(name)
      }
-@@ -2199,6 +2230,8 @@ impl Rules {
+@@ -851,6 +884,12 @@ impl Facts for Desk<'_> {
+     }
+ }
+ 
++/// Whether the host is to be given a state before the next action of a run is done: one that
++/// it has the run in still, or one in which a value was set.
++fn state_changed(is_kept: bool, stores: &[Store]) -> bool {
++    is_kept || stores.iter().any(|store| store.kept.changed)
++}
++
+ fn store<'s>(stores: &'s mut [Store], file: &str) -> Option<&'s mut Store> {
+     stores.iter_mut().find(|store| *store.file == *file)
+ }
+@@ -909,6 +948,8 @@ pub struct Rules {
+     /// The waits that are to look again at what they wait for since a kept value changed,
+     /// by the run and the number that it gave each. [`Todo::Looks`] stands first for them.
+     looks: VecDeque<(u64, u32)>,
++    /// The calls for which the host is asked when it takes them, [`Desk::act`].
++    asks_later: Vec<u64>,
+     /// The runs that the event which is looked at ends, for a `restart`.
+     restarts: Vec<u64>,
+     /// How the host ends, once it does.
+@@ -965,6 +1006,7 @@ impl Rules {
+             todo: VecDeque::new(),
+             first: 0,
+             looks: VecDeque::new(),
++            asks_later: Vec::new(),
+             restarts: Vec::new(),
+             ending: None,
+             spent: Spent::default(),
+@@ -1350,9 +1392,16 @@ impl Rules {
+     pub fn next_output(&mut self, facts: &mut dyn RuleFacts) -> Option<Output> {
+         self.first = 0;
+         loop {
+-            if let Some(output) = self.out.pop_front() {
+-                return Some(output);
++            while let Some(output) = self.out.pop_front() {
++                if self.asks_later.is_empty() {
++                    return Some(output);
++                }
++                let Some((number, reply)) = self.done_at_once(&output, facts) else {
++                    return Some(output);
++                };
++                self.answers(is_call(number), reply);
+             }
++            self.asks_later.clear();
+             match self.todo.pop_front() {
+                 Some(todo) => self.works_through(todo, facts),
+                 None if self.is_at_rest() => return None,
+@@ -1361,6 +1410,29 @@ impl Rules {
+         }
+     }
+ 
++    /// Asks the host for a call that stood behind a state, now that it has the state.
++    fn done_at_once(&self, output: &Output, facts: &mut dyn RuleFacts) -> Option<(u64, Reply)> {
++        let Output::Call {
++            number,
++            run,
++            action,
++            args,
++            at,
++            deferred,
++            ..
++        } = output
++        else {
++            return None;
++        };
++        if !self.asks_later.contains(number) {
++            return None;
++        }
++        let by = self.going.iter().find(|going| going.id == *run)?.asker();
++        let ask = |act: &Act<'_>| facts.act(by, act);
++        let gave = asked_again(&self.host, (action, args), (at, *deferred), ask);
++        Some((*number, reply_of(gave??)))
++    }
++
+     /// A run went on, and may have set kept values to something else: each wait for a value
+     /// looks again then, before anything else is worked through. A rule that an event sets
+     /// off finds the runs over that a rule before it ended.
+@@ -1683,11 +1755,7 @@ impl Rules {
+     /// The call under this number has ended, with what the action gave or with its
+     /// failure. A number that no run waits for is passed over.
+     pub fn call_ended(&mut self, number: u64, how: Fallible<Value>, now: Now) {
+-        let reply = match how {
+-            Ok(gave) => Reply::Gave(gave),
+-            Err(failure) => Reply::Failed(failure),
+-        };
+-        self.host_answers(is_call(number), reply, now);
++        self.host_answers(is_call(number), reply_of(how), now);
+     }
+ 
+     /// The next element of a stream, which was asked for under this number, or `None`
+@@ -2199,6 +2267,9 @@ impl Rules {
              facts,
              stores: &mut self.stores,
              most: self.most,
 +            is_kept: false,
 +            gives_states: !self.worked_out,
++            asks_later: !self.asks_later.is_empty(),
          };
          let loaded = &self.files[file].loaded;
          let (name, zone) = (Some(event.name.as_str()), &*self.zone);
-@@ -2512,6 +2545,8 @@ impl Rules {
+@@ -2512,6 +2583,9 @@ impl Rules {
              facts,
              stores: &mut self.stores,
              most: self.most,
 +            is_kept: going.kept,
 +            gives_states: !self.worked_out,
++            asks_later: !self.asks_later.is_empty(),
          };
          (&mut going.run, desk)
      }
+@@ -2581,6 +2655,9 @@ impl Rules {
+             needs,
+             Needs::Wait { .. } | Needs::Until { .. } | Needs::Answers
+         );
++        // The host was not asked for a call then, as `Desk::act` says.
++        let asks_later = !self.asks_later.is_empty()
++            || !self.worked_out && state_changed(going.kept, &self.stores);
+         if !waits {
+             self.is_kept_no_longer(going);
+         }
+@@ -2604,6 +2681,9 @@ impl Rules {
+                     waits: Waits::Call { number, deferred },
+                 });
+                 self.gives_states();
++                if asks_later && ticket.is_none() {
++                    self.asks_later.push(number);
++                }
+                 self.out.push_back(Output::Call {
+                     number,
+                     run: going.id,
+@@ -2976,6 +3056,11 @@ fn more_of(most: &mut Spent, run: Spent) {
+     most.calls = most.calls.max(run.calls);
+ }
+ 
++/// What an action gave, or its failure, as a run takes it.
++fn reply_of(how: Fallible<Value>) -> Reply {
++    how.map_or_else(Reply::Failed, Reply::Gave)
++}
++
+ /// Takes back a call that the host has not taken yet.
+ fn is_not_said(out: &mut VecDeque<Output>, number: u64) {
+     out.retain(|output| !matches!(output, Output::Call { number: of, .. } if *of == number));
 diff --git c/rules/tests/rules.rs w/rules/tests/rules.rs
-index 9f39db80..1affcaa0 100644
+index 9f39db80..b521aa43 100644
 --- c/rules/tests/rules.rs
 +++ w/rules/tests/rules.rs
 @@ -8,10 +8,10 @@ mod started;
@@ -10199,7 +11407,7 @@ index 9f39db80..1affcaa0 100644
  use world::{Made, World, occurrence, world};
  
  fn failed(message: &str) -> Box<Failure> {
-@@ -1096,6 +1096,119 @@ fn a_fact_of_a_file_is_read_with_its_name() {
+@@ -1096,6 +1096,141 @@ fn a_fact_of_a_file_is_read_with_its_name() {
      assert_eq!(notes(&mut starts(), &mut Plain), ["\"in folder\""]);
  }
  
@@ -10283,8 +11491,8 @@ index 9f39db80..1affcaa0 100644
 +}
 +
 +/// The host has the state of what was set before an action is done, as where each action is a
-+/// call: for that one the run stops. So it does for the first action behind a wait that the
-+/// host wrote down.
++/// call. So it has for the first action behind a wait that the host wrote down. It is asked
++/// for those actions as for the others.
 +#[test]
 +fn a_state_stands_before_an_action_that_is_done_at_once() {
 +    let mut w = world(
@@ -10298,7 +11506,7 @@ index 9f39db80..1affcaa0 100644
 +            "1: begins",
 +            "1: rule 0, line 3 does a",
 +            "keep",
-+            "1: call \"b\"",
++            "1: rule 0, line 5 does b",
 +            "1: rule 0, line 6 does c",
 +            "keep",
 +        ]
@@ -10309,8 +11517,30 @@ index 9f39db80..1affcaa0 100644
 +        host.rest(&mut w.rules, now),
 +        [
 +            "keep",
-+            "1: call \"d\"",
++            "1: rule 0, line 8 does d",
 +            "1: rule 0, line 9 does e",
++            "1: ended",
++        ]
++    );
++}
++
++/// Behind a state the host is asked for each call in the order in which they stand, and what is
++/// done later is a call as elsewhere.
++#[test]
++fn calls_side_by_side_behind_a_state_are_asked_for_in_order() {
++    let mut w = world(
++        "keep n = 0\non came {\n  set n += 1\n  note x each x in [\"a\", \"later\", \"b\"] concurrent 3\n  note \"c\"\n}",
++    );
++    let now = w.made.now();
++    assert_eq!(
++        AtOnce::default().event(&mut w.rules, now),
++        [
++            "1: begins",
++            "keep",
++            "1: rule 0, line 4 does a",
++            "1: call \"later\"",
++            "1: rule 0, line 4 does b",
++            "1: rule 0, line 5 does c",
 +            "1: ended",
 +        ]
 +    );
@@ -10341,3 +11571,50 @@ index 91849d07..8a74419f 100644
  
  [lints]
  workspace = true
+diff --git c/tasks.cotl w/tasks.cotl
+index 0b96fa6c..b4d2bdd4 100644
+--- c/tasks.cotl
++++ w/tasks.cotl
+@@ -39,6 +39,42 @@ action test_builds() {
+   _cargo ["test", "--locked", "-p", "cotl-compat"]
+ }
+ 
++# Builds the library of the C interface as a release has it, and a program in C with it, as C and as
++# C++: `c/tests/program.c`, with the shared and the static one. It is run as it is, with the sanitizers
++# of the compiler, and with Valgrind where there is one. The library has one defect for it, to see that
++# a defect does not go on into C.
++action c_interface() {
++  let folder = path.join([script.dir, "target", "c"])
++  _cargo ["build", "--locked", "--release", "-p", "cotl-c", "--target-dir", folder]
++    set_env={RUSTFLAGS: "--cfg cotl_fault"}
++  let built = path.join(folder, "release")
++  let strict = ["-DCOTL_TRIES_A_FAULT", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-g", "-I", "c/include"]
++  let archive = [path.join(built, "libcotl.a")] + (if script.os == "linux" then ["-lm", "-lpthread", "-ldl"] else [])
++  let shared = ["-L", built, "-lcotl", f"-Wl,-rpath,{built}"]
++  let program = path.join(folder, "program")
++  for name in ["gcc", "clang"] where proc.which(name) != none {
++    let plus = if name == "gcc" then "g++" else "clang++"
++    for words in [[name, "-std=c11"], [name, "-std=c2x"], [plus, "-x", "c++", "-std=c++11"], [plus, "-x", "c++", "-std=c++20"]] {
++      let source = words + strict + ["c/tests/program.c", "-x", "none"]
++      _c_program source + shared + ["-o", program] run=[program]
++      _c_program source + ["-DCOTL_STATIC"] + archive + ["-o", program] run=[program]
++    }
++    let checked = [name, "-std=c11", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"] + strict
++    _c_program checked + ["-DCOTL_STATIC", "c/tests/program.c"] + archive + ["-o", program] run=[program]
++  }
++  if proc.which("valgrind") != none {
++    let source = ["gcc", "-std=c11"] + strict + ["c/tests/program.c"]
++    let watched = ["valgrind", "--quiet", "--error-exitcode=9", "--leak-check=full", "--errors-for-leak-kinds=definite,indirect,possible"]
++    _c_program source + shared + ["-o", program] run=watched + [program]
++  }
++}
++
++# Compiles a program, and runs it.
++action _c_program(compile: list, run: list) {
++  proc.run compile folder=script.dir
++  proc.run run folder=script.dir
++}
++
+ # Holds what is built for other systems than this one: lints what only macOS has of the workspace, lints the tool for FreeBSD, and runs its tests on Linux without glibc. Needs the three targets, as `rustup target add` gives them.
+ action others() {
+   _cargo ["clippy", "--locked", "--target", "aarch64-apple-darwin", "-p", "cotl-run", "-p", "cotl", "--all-targets", "--", "-D", "warnings"]

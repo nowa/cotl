@@ -1,5 +1,5 @@
 diff --git c/Cargo.lock w/Cargo.lock
-index dae1d7af..4ec9d9c3 100644
+index dae1d7af..9b55d5d1 100644
 --- c/Cargo.lock
 +++ w/Cargo.lock
 @@ -4,7 +4,7 @@ version = 4
@@ -7,7 +7,7 @@ index dae1d7af..4ec9d9c3 100644
  [[package]]
  name = "cotl"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  dependencies = [
   "cotl-core",
   "cotl-lsp",
@@ -16,7 +16,7 @@ index dae1d7af..4ec9d9c3 100644
  [[package]]
  name = "cotl-bench"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  dependencies = [
   "cotl-core",
   "cotl-lsp",
@@ -25,7 +25,7 @@ index dae1d7af..4ec9d9c3 100644
  [[package]]
  name = "cotl-compat"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  dependencies = [
   "cotl-core",
   "cotl-rules",
@@ -34,7 +34,7 @@ index dae1d7af..4ec9d9c3 100644
  [[package]]
  name = "cotl-core"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  dependencies = [
   "cotl-core",
   "cotl-made",
@@ -43,7 +43,7 @@ index dae1d7af..4ec9d9c3 100644
  [[package]]
  name = "cotl-lsp"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  dependencies = [
   "cotl-core",
  ]
@@ -51,12 +51,12 @@ index dae1d7af..4ec9d9c3 100644
  [[package]]
  name = "cotl-made"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  
  [[package]]
  name = "cotl-rules"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  dependencies = [
   "cotl-core",
   "cotl-std",
@@ -65,7 +65,7 @@ index dae1d7af..4ec9d9c3 100644
  [[package]]
  name = "cotl-run"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  dependencies = [
   "cotl-core",
   "cotl-rules",
@@ -74,7 +74,7 @@ index dae1d7af..4ec9d9c3 100644
  [[package]]
  name = "cotl-std"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  dependencies = [
   "cotl-core",
  ]
@@ -82,12 +82,12 @@ index dae1d7af..4ec9d9c3 100644
  [[package]]
  name = "cotl-wasm"
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  dependencies = [
   "cotl-core",
   "cotl-lsp",
 diff --git c/Cargo.toml w/Cargo.toml
-index 32c64e86..2d8be6f9 100644
+index 32c64e86..d042988e 100644
 --- c/Cargo.toml
 +++ w/Cargo.toml
 @@ -6,7 +6,7 @@ members = ["core", "std", "rules", "run", "lsp", "cli", "made", "wasm", "bench",
@@ -95,7 +95,7 @@ index 32c64e86..2d8be6f9 100644
  
  [workspace.package]
 -version = "0.2.3-alpha.5"
-+version = "0.2.3-alpha.9"
++version = "0.2.3-alpha.10"
  edition = "2024"
  # The version with which GitHub builds and tests every commit.
  rust-version = "1.100"
@@ -108,19 +108,40 @@ index 32c64e86..2d8be6f9 100644
 -cotl-rules = { path = "rules", version = "=0.2.3-alpha.5" }
 -cotl-run = { path = "run", version = "=0.2.3-alpha.5" }
 -cotl-std = { path = "std", version = "=0.2.3-alpha.5" }
-+cotl-core = { path = "core", version = "=0.2.3-alpha.9" }
-+cotl-lsp = { path = "lsp", version = "=0.2.3-alpha.9" }
-+cotl-rules = { path = "rules", version = "=0.2.3-alpha.9" }
-+cotl-run = { path = "run", version = "=0.2.3-alpha.9" }
-+cotl-std = { path = "std", version = "=0.2.3-alpha.9" }
++cotl-core = { path = "core", version = "=0.2.3-alpha.10" }
++cotl-lsp = { path = "lsp", version = "=0.2.3-alpha.10" }
++cotl-rules = { path = "rules", version = "=0.2.3-alpha.10" }
++cotl-run = { path = "run", version = "=0.2.3-alpha.10" }
++cotl-std = { path = "std", version = "=0.2.3-alpha.10" }
  
  [workspace.lints.rust]
  unsafe_op_in_unsafe_fn = "deny"
 diff --git c/cli/guide/language.md w/cli/guide/language.md
-index 8de761a3..1bd0a9a6 100644
+index 8de761a3..f1352078 100644
 --- c/cli/guide/language.md
 +++ w/cli/guide/language.md
-@@ -730,7 +730,8 @@ of this page is there. Whether a place has events and whether it keeps is its ow
+@@ -589,6 +589,20 @@ example release(json.parse("[1, 2]")) ?? none gives none
+ - A record cannot contain itself, and has no methods. What it says of numbers is their kind:
+   ask for a range with an `if` and `fail`.
+ 
++Data that is a list as a whole goes into a record with a field for it. What is no list then
++fails with `bad_input` too, and a `??` takes it. `[review(r) for r in json.parse(out)]` fails
++with `wrong_kind` there, which no `??` takes:
++
++```cotl
++record review { number: int, state: text }
++record answer { reviews: [review] }
++
++fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
++
++example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
++example reviews_of('{"message": "Not Found"}') ?? none gives none
++```
++
+ Where a value is one of several kinds, declare each, and name them behind a `=`:
+ 
+ ```cotl
+@@ -730,7 +744,8 @@ of this page is there. Whether a place has events and whether it keeps is its ow
  has neither, so a rule and a `keep` are errors there. At level 2, which `cotl serve` has
  unless its place says 3, every run ends by its form: there is no `while`, no `for` over a
  stream, and no function or action that reaches itself, by any chain. A host may also set
@@ -130,6 +151,32 @@ index 8de761a3..1bd0a9a6 100644
  
  ## Words of other languages
  
+diff --git c/cli/tests/rules.rs w/cli/tests/rules.rs
+index a5254525..5a4dc6d3 100644
+--- c/cli/tests/rules.rs
++++ w/cli/tests/rules.rs
+@@ -656,7 +656,7 @@ fn the_examples_of_a_rule_are_worked_out_when_its_file_is_read() {
+     let said = out(&checked);
+     assert!(
+         said.contains(
+-            ":10:1: error bad_example: the rule is not set off, and the example was to use [\"proc.run\"]"
++            ":10:1: error bad_example: the rule is not set off, since its condition fails with `not_there`: the record has no field `x-hook-token`, and the example was to use [\"proc.run\"]"
+         ),
+         "{said}"
+     );
+diff --git c/cli/tests/run.rs w/cli/tests/run.rs
+index d711d70f..002db7da 100644
+--- c/cli/tests/run.rs
++++ w/cli/tests/run.rs
+@@ -2030,7 +2030,7 @@ fn the_examples_of_an_action_are_worked_out() {
+         format!(
+             "{bad}:12:1: error bad_example: the example gives {{version: \"v1.2\", to: \"web1\"}}, and not {{version: \"v9\"}}\n\
+              {bad}:13:1: error bad_example: the example uses [\"proc.read\", \"proc.run\", \"out.print\"], and not [\"proc.read\"]\n\
+-             {bad}:14:1: error bad_example: the example fails with `failed`: no version, and was to give {{version: \"v1\"}}\n\
++             {bad}:14:1: error bad_example: the example fails at line 3 with `failed`: no version, and was to give {{version: \"v1\"}}\n\
+              1 file: 3 errors, 0 warnings\n"
+         )
+     );
 diff --git c/core/src/effects.rs w/core/src/effects.rs
 index 4b023172..8f80e17a 100644
 --- c/core/src/effects.rs
@@ -531,9 +578,51 @@ index 3190547d..60ffa7a0 100644
  }
  
 diff --git c/core/src/examples/failing/tests.rs w/core/src/examples/failing/tests.rs
-index 607a8b15..e8e5f61c 100644
+index 607a8b15..0590e11b 100644
 --- c/core/src/examples/failing/tests.rs
 +++ w/core/src/examples/failing/tests.rs
+@@ -90,19 +90,19 @@ fn a_failure_that_comes_as_it_is_said_holds() {
+ fn another_failure_is_told_with_both() {
+     tells(
+         r#"example half(3) fails "even""#,
+-        r#"the example fails with `failed`: odd, and was to fail with "even""#,
++        r#"the example fails at line 3 with `failed`: odd, and was to fail with "even""#,
+     );
+     tells(
+         r#"example half(3) fails {code: "bad_port"}"#,
+-        r#"the example fails with `failed`: odd, and was to fail with {code: "bad_port"}"#,
++        r#"the example fails at line 3 with `failed`: odd, and was to fail with {code: "bad_port"}"#,
+     );
+     tells(
+         r#"example half(3) fails {code: "failed", final: true}"#,
+-        r#"the example fails with `failed`: odd {final: false}, and was to fail with {code: "failed", final: true}"#,
++        r#"the example fails at line 3 with `failed`: odd {final: false}, and was to fail with {code: "failed", final: true}"#,
+     );
+     tells(
+         r#"example port("x") fails {result: {given: "y"}}"#,
+-        r#"the example fails with `bad_port`: no port: x {result: {given: "x", seen: [1, {a: 2, b: 3}]}}, and was to fail with {result: {given: "y"}}"#,
++        r#"the example fails at line 8 with `bad_port`: no port: x {result: {given: "x", seen: [1, {a: 2, b: 3}]}}, and was to fail with {result: {given: "y"}}"#,
+     );
+     // Its message says it, and the code is another one than that of `fail "…"`.
+     let all = found(
+@@ -111,7 +111,7 @@ example f() fails "odd""#,
+     );
+     assert_eq!(
+         all,
+-        [r#"the example fails with `own`: odd, and was to fail with "odd""#]
++        [r#"the example fails at line 16 with `own`: odd, and was to fail with "odd""#]
+     );
+ }
+ 
+@@ -142,7 +142,7 @@ fn a_run_that_must_fail_is_held_to_its_failure() {
+     let leaves = found("action go() { leave }\nexample {} fails {code: \"no_such\"}");
+     assert_eq!(leaves.len(), 1);
+     assert!(
+-        leaves[0].starts_with("the example fails with `"),
++        leaves[0].starts_with("the example fails at line 16 with `"),
+         "{leaves:?}"
+     );
+ }
 @@ -156,9 +156,10 @@ fn a_rule_that_is_not_set_off_has_not_failed() {
          "on came when event.n > 1 { fail \"many\" }\nexample {event: {n: 1}} fails {code: \"not_there\"}",
          message,
@@ -542,10 +631,19 @@ index 607a8b15..e8e5f61c 100644
      tells(
          "on came when [1][event.n] == 1 { say \"x\" }\nexample {event: {n: 7}} fails {code: \"not_there\"}",
 -        message,
-+        r#"the rule is not set off, since its condition fails with `not_there`: the list has no element 7, and the example was to fail with {code: "not_there"}"#,
++        r#"the rule is not set off, since its condition fails with `not_there`: the list has 1 elements, and none at 7, and the example was to fail with {code: "not_there"}"#,
      );
  }
  
+@@ -168,7 +169,7 @@ fn a_limit_is_no_failure_that_an_example_says() {
+     let all = found("example long(100000) fails {final: true}");
+     assert_eq!(all.len(), 1);
+     assert!(
+-        all[0].starts_with("the example fails with `limit`: "),
++        all[0].starts_with("the example fails at line 13 with `limit`: "),
+         "{all:?}"
+     );
+     tells(
 @@ -272,3 +273,87 @@ fn a_result_that_holds_more_than_can_be_gone_through_is_not_compared() {
          "{all:?}"
      );
@@ -599,7 +697,7 @@ index 607a8b15..e8e5f61c 100644
 +            let held = path == "held.cotl";
 +            let wrong = "example {n: 1} gives [\"say\", \"say\"]\n";
 +            let text = format!(
-+                "action loud(n: any) {{\n  say \"a\"\n  say n\n}}\n{}",
++                "action loud(n: int) {{\n  say \"a\"\n  say n\n}}\n{}",
 +                if held { "" } else { wrong }
 +            );
 +            Ok(Used {
@@ -625,7 +723,7 @@ index 607a8b15..e8e5f61c 100644
 +        "{}",
 +        all[0].message
 +    );
-+    let source = "use \"wrong.cotl\" as lib\non came { lib.loud \"x\" }\n";
++    let source = "use \"wrong.cotl\" as lib\non came { lib.loud 1 }\n";
 +    let all = check_file("a.cotl", source, &host, &mut Lib);
 +    assert_eq!(all.len(), 1, "{all:?}");
 +    let failure = all[0].failure.as_ref().expect("that of the example");
@@ -1117,6 +1215,31 @@ index 74362585..85dcfb7a 100644
  - **Units measure work, and not time.** For a condition that is computed at each key, decide how long it may take, measure on the slowest machine that you support how many units that is, and set `units` by it.
  - **Take the limits of actions from real data.** Record the events of some time, play them with `cotl try --events`, and leave room for several times the most that one run used.
  - **Set `calls` by itself.** It limits what is done outside, as how many messages a rule may send. `cotl effects` says already how often most calls are made at most.
+diff --git c/docs/en/guide/language.md w/docs/en/guide/language.md
+index 0cf51108..c03cda0a 100644
+--- c/docs/en/guide/language.md
++++ w/docs/en/guide/language.md
+@@ -281,6 +281,20 @@ example release(json.parse("[1, 2]")) ?? none gives none
+ 
+ A field that is left out has the value after `=`, one that is not declared is dropped, and what does not fit fails with `bad_input`. `cotl check` knows the fields then, so `r.tagname` is an error before anything runs, also where a `??` stands behind it ([Checks before a run](../reference/types.md)). How a declaration is written and read: [Records that a file declares](../reference/records.md). Where such a value is one of several kinds, `record change = added | removed` reads it as the one that its text `kind` names, and `match c { added => c.path; removed => none }` has a part for each: `cotl check` says which one is missing ([One of several records](../reference/records.md#one-of-several-records)).
+ 
++Where the data is a list as a whole, as the answers of many services are, put it into a record with a field for the list, and read that:
++
++```cotl
++record review { number: int, state: text }
++record answer { reviews: [review] }
++
++fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
++
++example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
++example reviews_of('{"message": "Not Found"}') ?? none gives none
++```
++
++A service that fails often gives a record that says why, and no list. Read in this way, data that is no list and an element that does not fit both fail with `bad_input`, which says where, and a `??` behind it takes either. `[review(r) for r in json.parse(out)]` is another matter: where it has no list to go through it fails with `wrong_kind`, which no `??` takes.
++
+ Action and rule examples verify control-flow traces without executing external commands:
+ 
+ ```cotl
 diff --git c/docs/en/guide/testing.md w/docs/en/guide/testing.md
 index 2b6dcb93..7ae0d49b 100644
 --- c/docs/en/guide/testing.md
@@ -1247,13 +1370,21 @@ index 141d5b1d..9dd8d6a7 100644
  - **Level 1** takes a value. Of a file it takes `let`, `fn`, `example`, and the rules that have `=>` and no modifier. Anything else is an error when the file is read, `not_here`.
  - **Level 2** takes steps as well: everything but what is of level 3.
 diff --git c/docs/en/releases/_index.md w/docs/en/releases/_index.md
-index 848c8446..ede6fc7a 100644
+index 848c8446..c4ee46b0 100644
 --- c/docs/en/releases/_index.md
 +++ w/docs/en/releases/_index.md
-@@ -7,6 +7,38 @@ description: "What changed in cotl, version by version."
+@@ -7,6 +7,46 @@ description: "What changed in cotl, version by version."
  
  Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
  
++## 0.2.3-alpha.10
++
++1 January 2027.
++
++### Changed
++
++- **The guide says how to read data that is a list as a whole** ([cotl on one page](../guide/language.md)): inside a record with a field for the list, so that an answer that is no list fails with `bad_input`, which `??` takes.
++
 +## 0.2.3-alpha.9
 +
 +1 January 2027.
@@ -1339,6 +1470,31 @@ index 36b99a5a..898a7416 100644
  - **步数衡量工作量，不是时间。** 每次按键都要求值的条件，先定下可以接受的时间，在你支持的最慢的机器上量出它相当于多少步，再据此设 `units`。
  - **动作的限额从真实数据来。** 录下一段时间的事件，用 `cotl try --events` 播放，在单次运行最多的用量之上留出几倍余量。
  - **`calls` 单独设。** 它限制的是对外的影响，例如一条规则最多发出多少条消息；`cotl effects` 已经写明大多数调用最多执行几次。
+diff --git c/docs/zh/guide/language.md w/docs/zh/guide/language.md
+index ff4b11fe..286815c6 100644
+--- c/docs/zh/guide/language.md
++++ w/docs/zh/guide/language.md
+@@ -281,6 +281,20 @@ example release(json.parse("[1, 2]")) ?? none gives none
+ 
+ 调用方省略的字段取 `=` 之后的值，没有声明的字段会被去掉，不符合声明的数据以 `bad_input` 失败。此后 `cotl check` 知道有哪些字段，写成 `r.tagname` 在运行之前就会报错，后面跟着 `??` 也一样（见[运行前的类型检查](../reference/types.md)）。声明的写法与读取规则见[用 record 声明记录的字段](../reference/records.md)。数据是几种情形之一时，`record change = added | removed` 会按 `kind` 的文本选用对应的声明来读取，`match c { added => c.path; removed => none }` 为每一种各写一支，漏写时 `cotl check` 会指出（见[几种记录之一与 match](../reference/records.md#几种记录之一与-match)）。
+ 
++数据的最外层是列表时（许多服务的应答是这样），把它放进一个有列表字段的记录，再按声明读取：
++
++```cotl
++record review { number: int, state: text }
++record answer { reviews: [review] }
++
++fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
++
++example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
++example reviews_of('{"message": "Not Found"}') ?? none gives none
++```
++
++服务出错时，往往用一个记录说明原因，而不是返回列表。这样读取时，无论整个数据不是列表，还是其中某一项不符合声明，都以 `bad_input` 失败并指出位置，后面的 `??` 接得住。`[review(r) for r in json.parse(out)]` 则不同：要遍历的不是列表时以 `wrong_kind` 失败，`??` 不处理这种失败。
++
+ 紧跟在动作或规则之后的 `example` 在读取文件时即自动校验控制流轨迹，不启动任何真实外部命令：
+ 
+ ```cotl
 diff --git c/docs/zh/guide/testing.md w/docs/zh/guide/testing.md
 index ceb37223..ac508070 100644
 --- c/docs/zh/guide/testing.md
@@ -1353,7 +1509,7 @@ index ceb37223..ac508070 100644
  `place.json` 中的挂载点把一次运行限制在 100,000 步。下面是 `build.cotl`，第二个示例是预期中最长的输出，用表达式生成，不必写出全文：
  
 diff --git c/docs/zh/reference/cli.md w/docs/zh/reference/cli.md
-index 0d85132a..d41a8dd8 100644
+index 0d85132a..b5e18b47 100644
 --- c/docs/zh/reference/cli.md
 +++ w/docs/zh/reference/cli.md
 @@ -378,7 +378,7 @@ used 160 of 10,000,000 units, 2 of 10,000 calls
@@ -1361,7 +1517,7 @@ index 0d85132a..d41a8dd8 100644
  | `action`、`function`、`let` | `describe FILE` | `file`、`line`（名称所在行）、`name`；`params`（`let` 没有此项），其中每个参数含 `name`、`optional`、`type`（函数中未标注类型的参数没有此项）与 `default`（`=` 之后的值，按源码写法）；`gives`（可能返回的值类型，例如 `int or num`；不返回值的动作为 `none`，给正则命名的 `let` 为 `pattern`，无法从源码判断时为 `any`，每次都会失败时省略）；`description`（紧邻其上方的注释行）；动作另有 `schema`，即其参数的 JSON Schema，上限同 `record` |
  | `record` | `describe FILE` | `file`、`line`、`name`、`description`；`fields`，每个字段含 `name`、`type`、`optional`、`default` 与 `description`；带 `=` 的声明另有 `one_of`，即 `=` 之后写出的各个名称；`schema`，对应的 JSON Schema，超出[上限](limits.md)时为 `null` |
 -| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
-+| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略）、`failure`（例子不成立，且运行、求值或规则的条件以失败告终时的那个失败：`code`、`message`、`by`，有内容时另有 `about`、`file` 与 `line`，与 `failure` 行相同），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
++| `finding` | `check` | `file`、`line`、`column`、`end_line`、`end_column`、`level`（`"error"` 或 `"warning"`）、`code`、`message`、`hint`、`nearest`（未找到符号时最多给出 3 个最相近的可用候选名）、`fix`（可机械修复时的替换文本）、`about`（[错误涉及的内容](#错误涉及的内容)，没有内容时省略）、`failure`（示例不成立，且运行、求值或规则的条件以失败告终时的那个失败：`code`、`message`、`by`，有内容时另有 `about`、`file` 与 `line`，与 `failure` 行相同），以及 `--fix` 实际已写回修改时的 `"fixed": true` |
  | `not_read` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（字段所在位置，如 `facts[0].gives`）；`field`（字段名）；有相近的字段名时另有 `near` |
  | `not_held` | 只检查能力包的 `check` | `file`（能力包文件）；`at`（关键字所在位置，如 `actions[0].params.properties.width`）；`word`（关键字） |
  | `no_effect` | 只检查能力包的 `check` | `file`（能力包文件）；`name`（没有声明 `effect` 的动作） |
@@ -1469,20 +1625,28 @@ index 394c1c62..32237042 100644
  - **第 1 级** 仅开放纯值求值；用于解析完整文件时，仅允许顶层 `let`、`fn`、`example` 以及使用 `=>` 且不带修饰符的纯表达式规则，出现其他任何结构在加载时一律报 `not_here` 错误。
  - **第 2 级** 进一步开放全部执行步骤与完整规则，仅禁止第 3 级专属特性。
 diff --git c/docs/zh/releases/_index.md w/docs/zh/releases/_index.md
-index 6811e43a..dc3f8fa2 100644
+index 6811e43a..1b34d323 100644
 --- c/docs/zh/releases/_index.md
 +++ w/docs/zh/releases/_index.md
-@@ -7,6 +7,38 @@ description: "cotl 各版本的变化。"
+@@ -7,6 +7,46 @@ description: "cotl 各版本的变化。"
  
  每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
  
++## 0.2.3-alpha.10
++
++2027 年 1 月 1 日。
++
++### 变更
++
++- **指南写明了怎样读取最外层是列表的数据**（见[一页读完 cotl](../guide/language.md)）：把它放进一个有列表字段的记录再读取。这样应答不是列表时也以 `bad_input` 失败，`??` 接得住。
++
 +## 0.2.3-alpha.9
 +
 +2027 年 1 月 1 日。
 +
 +### 变更
 +
-+- **例子不成立时，说明运行为什么失败**（见[文件](../reference/files.md#内联示例断言example)）。此前只说使用的动作与例子写的不同。现在会在后面写出失败的原因和行号，步骤在别的文件里时还有文件名；规则的条件求值失败时也会说明。在 `cotl check --json` 的输出中，以及嵌入 cotl 的程序使用的 `Finding` 中，它单独列在 `failure` 字段里。
++- **示例不成立时，说明运行为什么失败**（见[文件](../reference/files.md#内联示例断言example)）。此前只说使用的动作与示例写的不同。现在会在后面写出失败的原因和行号，步骤在别的文件里时还有文件名；规则的条件求值失败时也会说明。在 `cotl check --json` 的输出中，以及嵌入 cotl 的程序使用的 `Finding` 中，它单独列在 `failure` 字段里。
 +
 +## 0.2.3-alpha.8
 +
@@ -1512,7 +1676,7 @@ index 6811e43a..dc3f8fa2 100644
  
  2027 年 1 月 1 日。
 diff --git c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
-index ecf2ae1f..723fded1 100644
+index ecf2ae1f..91601250 100644
 --- c/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
 +++ w/docs/zh/rfcs/0017-a-language-for-rules-and-steps.md
 @@ -849,7 +849,7 @@ fn inline_code(line) {
@@ -1547,9 +1711,9 @@ index ecf2ae1f..723fded1 100644
  - 2027-01-01：能力包的事实可以声明 `of_file`（见[能力包](#能力包pack规范)），RFC 0018 的 `script.here` 使用它。维护者已于 2027-01-01 确认本次修订。
  - 2027-01-01：新增函数 `re.places`，给出匹配的位置（见[内置函数](#内置函数)）。此前同样的文本匹配多次时，无法知道每次匹配在哪里。没有给 `re.all` 的结果增加字段，因为已有的示例会因此不再成立。维护者已于 2027-01-01 确认本次修订。
 +- 2027-01-01：挂载点的 `limits` 各项都可以调低或调高（见[资源与执行上限](#资源与执行上限)）。此前的文字只允许调高字符串、列表与持久化容量，源码文件与 `depth` 只能调低；而实现从第一版起就接受两个方向，文字也没有说明为什么要区别对待。此前还把 `depth` 写成语法嵌套的上限，那一项其实是固定的；`depth` 限制的是函数、动作与顶层 `let` 的调用嵌套。维护者已于 2027-01-01 确认本次修订。
-+- 2027-01-01：例子不成立时，如果运行或条件以失败告终，一并说明这个失败（见[内联示例断言](#内联示例断言example)）。此前只说使用的动作不同，作者会在规则里找错误。
++- 2027-01-01：示例不成立时，如果运行或条件以失败告终，一并说明这个失败（见[内联示例断言](#内联示例断言example)）。此前只说使用的动作不同，作者会在规则里找错误。
 diff --git c/rules/Cargo.toml w/rules/Cargo.toml
-index 520ee2eb..a9a964bf 100644
+index 520ee2eb..051f71b3 100644
 --- c/rules/Cargo.toml
 +++ w/rules/Cargo.toml
 @@ -14,7 +14,7 @@ categories = ["date-and-time", "development-tools"]
@@ -1557,12 +1721,12 @@ index 520ee2eb..a9a964bf 100644
  
  [dependencies]
 -cotl-core = { path = "../core", version = "0.2.3-alpha.5" }
-+cotl-core = { path = "../core", version = "0.2.3-alpha.9" }
++cotl-core = { path = "../core", version = "0.2.3-alpha.10" }
  
  [dev-dependencies]
  # The tests run with a language that checks itself.
 diff --git c/std/Cargo.toml w/std/Cargo.toml
-index 91849d07..95fcc2d5 100644
+index 91849d07..49ec0b7d 100644
 --- c/std/Cargo.toml
 +++ w/std/Cargo.toml
 @@ -14,7 +14,7 @@ categories = ["compilers"]
@@ -1570,7 +1734,7 @@ index 91849d07..95fcc2d5 100644
  
  [dependencies]
 -cotl-core = { path = "../core", version = "0.2.3-alpha.5" }
-+cotl-core = { path = "../core", version = "0.2.3-alpha.9" }
++cotl-core = { path = "../core", version = "0.2.3-alpha.10" }
  
  [dev-dependencies]
  # The tests run with a language that checks itself.
@@ -1579,7 +1743,7 @@ index 91849d07..95fcc2d5 100644
  [build-dependencies]
  # The build script reads the packs of this crate and writes the Rust that makes them.
 -cotl-core = { path = "../core", version = "0.2.3-alpha.5" }
-+cotl-core = { path = "../core", version = "0.2.3-alpha.9" }
++cotl-core = { path = "../core", version = "0.2.3-alpha.10" }
  
  [lints]
  workspace = true

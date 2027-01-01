@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        piece: [example-failed, act-at-once, c-interface]
+        piece: [guide-lists, act-at-once, c-interface]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -29,4 +29,8 @@ jobs:
           rustup run "$RUST" cargo fmt --all
           diff -rq --exclude=.git "$RUNNER_TEMP/before" . | sed 's/^/UNFORMATTED /' || true
           rustup run "$RUST" cargo clippy --locked --workspace --all-targets -- -D warnings || echo "CLIPPY FAILED"
+          if [ -d c ]; then
+            sudo apt-get install -y -qq valgrind > /dev/null
+            rustup run "$RUST" cargo build --locked -p cotl --bin cotl && ./target/debug/cotl run tasks.cotl c_interface || echo "C INTERFACE FAILED"
+          fi
           rustup run "$RUST" cargo test --locked --workspace --no-fail-fast
