@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::about::{About, By};
 use crate::functions::KindSet;
 use crate::pack::Limits;
+use crate::purse::{Purse, Reached, Spent};
 use crate::span::Origin;
 use crate::value::{Record, Text, Value};
 
@@ -193,6 +194,13 @@ impl Failure {
         Self::by_language(FailureCode::Limit, message).about(About::limit(name, most))
     }
 
+    /// The failure of a run that makes more calls than its place gives it.
+    #[cold]
+    pub(crate) fn of_calls(most: u64) -> Box<Self> {
+        let message = format!("the run passed the limit of {most} calls");
+        Self::of_limit("calls", most, message)
+    }
+
     /// A failure that the language has where a step or a value fails.
     pub(crate) fn by_language(code: FailureCode, message: impl Into<String>) -> Box<Self> {
         let mut failure = Self::new(code, message);
@@ -298,8 +306,8 @@ pub struct Work {
     /// The most units, where the place sets them.
     most: u64,
     limits: Limits,
-    /// The word of the host, where it gave one.
-    stop: Option<StopWord>,
+    /// What few works have from outside.
+    outside: Outside,
     /// The units with which the work ends as at that word, where a host said so.
     ends_at: u64,
     /// Whether it made bytes that are a part of others, and are not their own.
@@ -307,6 +315,108 @@ pub struct Work {
     /// The `return` of a step that was done as a whole, which that step does not say. It is
     /// kept where parts of bytes were made: what the run gives may pass a limit there.
     returned: Option<(u32, u32)>,
+}
+
+/// What the work of a run has from its host, and from the run that it is a use of. It is one
+/// field, and the two kinds of a [`StopWord`] stand in it side by side: a value, whose work has
+/// nothing of it, then asks once where it ends whether anything is to be let go.
+#[derive(Clone, Debug)]
+enum Outside {
+    Nothing,
+    /// The word of the host.
+    Lasting(&'static AtomicBool),
+    Shared(Arc<AtomicBool>),
+    /// What the run has together with its uses in other threads, and the part of it that this
+    /// work has drawn: `most` ends with that part, and a count that passes it draws the next.
+    Purse(Box<Drawn>),
+}
+
+impl Outside {
+    fn of(stop: Option<StopWord>) -> Self {
+        match stop {
+            None => Self::Nothing,
+            Some(StopWord(Flag::Lasting(word))) => Self::Lasting(word),
+            Some(StopWord(Flag::Shared(word))) => Self::Shared(word),
+        }
+    }
+
+    /// The word of the host, where it gave one.
+    fn stop(&self) -> Option<StopWord> {
+        match self {
+            Self::Nothing => None,
+            Self::Lasting(word) => Some(StopWord(Flag::Lasting(word))),
+            Self::Shared(word) => Some(StopWord(Flag::Shared(Arc::clone(word)))),
+            Self::Purse(drawn) => drawn.stop.clone(),
+        }
+    }
+
+    /// The flag of that word.
+    fn word(&self) -> Option<&AtomicBool> {
+        match self {
+            Self::Nothing => None,
+            Self::Lasting(word) => Some(word),
+            Self::Shared(word) => Some(word),
+            Self::Purse(drawn) => drawn.stop.as_ref().map(StopWord::word),
+        }
+    }
+
+    fn drawn(&self) -> Option<&Drawn> {
+        match self {
+            Self::Purse(drawn) => Some(drawn),
+            _ => None,
+        }
+    }
+
+    fn drawn_mut(&mut self) -> Option<&mut Drawn> {
+        match self {
+            Self::Purse(drawn) => Some(drawn),
+            _ => None,
+        }
+    }
+}
+
+/// The part of a purse that the work of a run has.
+#[derive(Debug)]
+struct Drawn {
+    purse: Purse,
+    /// The word of the host, where it gave one.
+    stop: Option<StopWord>,
+    /// Whether it is of the tenth of the deferred steps.
+    deferred: bool,
+    /// Whether what is counted now is of deferred steps. Once another use has reached a limit,
+    /// these go on with the tenth, as they would in turns.
+    put_off: bool,
+    /// How many units were drawn last, and were not given back.
+    part: u64,
+}
+
+impl Drawn {
+    fn gives_back(&mut self, left: u64) {
+        let part = std::mem::take(&mut self.part);
+        if part > 0 {
+            self.purse.give_back(self.deferred, part, left);
+        }
+    }
+}
+
+impl Clone for Drawn {
+    /// Another work on the same purse, which has drawn nothing of it yet.
+    fn clone(&self) -> Self {
+        Self {
+            purse: self.purse.clone(),
+            stop: self.stop.clone(),
+            deferred: self.deferred,
+            put_off: self.put_off,
+            part: 0,
+        }
+    }
+}
+
+impl Drop for Drawn {
+    /// Work that is let go in the middle has spent its part, so that nobody waits for it.
+    fn drop(&mut self) {
+        self.gives_back(0);
+    }
 }
 
 /// The word by which a host ends a run that computes and asks it for nothing, set from
@@ -331,6 +441,10 @@ impl StopWord {
             Flag::Lasting(word) => word,
             Flag::Shared(word) => word,
         }
+    }
+
+    pub(crate) fn is_set(&self) -> bool {
+        self.word().load(Ordering::Relaxed)
     }
 }
 
@@ -359,11 +473,88 @@ impl Work {
             bound: most,
             most,
             limits,
-            stop: None,
+            outside: Outside::Nothing,
             ends_at: u64::MAX,
             parts: false,
             returned: None,
         }
+    }
+
+    /// The work draws what it counts from here on out of a purse, in which there is what it
+    /// may still count.
+    pub(crate) fn draws_on(&mut self, purse: Purse, deferred: bool) {
+        self.most = self.units;
+        self.bound = self.units;
+        let stop = self.outside.stop();
+        self.outside = Outside::Purse(Box::new(Drawn {
+            purse,
+            stop,
+            deferred,
+            put_off: false,
+            part: 0,
+        }));
+    }
+
+    /// Says whether what is counted from here on is of deferred steps, which matters to work
+    /// with a purse alone.
+    #[inline]
+    pub(crate) fn puts_off(&mut self, put_off: bool) {
+        if let Some(drawn) = self.outside.drawn_mut() {
+            drawn.put_off = put_off;
+        }
+    }
+
+    pub(crate) fn has_purse(&self) -> bool {
+        self.outside.drawn().is_some()
+    }
+
+    /// Whether the work draws on the tenth of the deferred steps.
+    pub(crate) fn is_of_the_tenth(&self) -> bool {
+        self.outside.drawn().is_some_and(|drawn| drawn.deferred)
+    }
+
+    /// Draws a call out of the purse, where the work has one.
+    pub(crate) fn draws_a_call(&self) -> bool {
+        (self.outside.drawn()).is_some_and(|drawn| drawn.purse.call(drawn.deferred, drawn.put_off))
+    }
+
+    /// The failure of a call that was not drawn, where the place gives the run so many: of the
+    /// units, where another use has spent the last of these and the run is over by that.
+    pub(crate) fn has_no_call(&self, most: u64) -> Box<Failure> {
+        let is_over = |drawn: &Drawn| {
+            let is_of_the_steps = !drawn.deferred && !drawn.put_off;
+            is_of_the_steps && drawn.purse.reached() == Some(Reached::Units)
+        };
+        if self.outside.drawn().is_some_and(is_over) {
+            return self.spent();
+        }
+        Failure::of_calls(most)
+    }
+
+    /// The units that it may still count.
+    pub(crate) fn left(&self) -> u64 {
+        self.most.saturating_sub(self.units)
+    }
+
+    /// Gives back what it has drawn and not counted. The next count draws anew.
+    pub(crate) fn gives_back(&mut self) {
+        if let Some(drawn) = self.outside.drawn_mut() {
+            let left = self.most.saturating_sub(self.units);
+            self.most -= left;
+            self.bound = self.bound.min(self.most);
+            drawn.gives_back(left);
+        }
+    }
+
+    /// The work is without its purse from here on: with the units that the run and its uses
+    /// have counted together, of the most that they may count.
+    pub(crate) fn settles(&mut self, units: u64, most: u64) {
+        self.gives_back();
+        self.outside = Outside::of(self.outside.stop());
+        self.units = units;
+        self.most = most;
+        // The next count looks where the next look at the word of the host is.
+        self.bound = self.units.min(most);
     }
 
     /// Whether bytes were made that may still be a part of others: these are looked for in
@@ -401,11 +592,14 @@ impl Work {
     /// that has passed its units fails. The word stays set until the run takes it,
     /// with [`Work::take_stopped`].
     pub(crate) fn watching(mut self, stop: Option<StopWord>) -> Self {
-        self.stop = stop;
-        self.bound = match self.stop {
+        self.bound = match stop {
             Some(_) => self.most.min(self.units.saturating_add(SLICE)),
             None => self.most,
         };
+        match &mut self.outside {
+            Outside::Purse(drawn) => drawn.stop = stop,
+            outside => *outside = Outside::of(stop),
+        }
         self
     }
 
@@ -426,8 +620,8 @@ impl Work {
         if at_units {
             self.ends_at = u64::MAX;
         }
-        let word = self.stop.as_ref();
-        word.is_some_and(|stop| stop.word().swap(false, Ordering::Relaxed)) || at_units
+        let word = self.outside.word();
+        word.is_some_and(|word| word.swap(false, Ordering::Relaxed)) || at_units
     }
 
     /// The units that were counted.
@@ -463,6 +657,7 @@ impl Work {
     /// Whether so many units more are within the limit of the place.
     pub(crate) fn has_room(&self, units: u64) -> bool {
         self.units.saturating_add(units) <= self.most
+            || (self.outside.drawn()).is_some_and(|drawn| drawn.purse.has(drawn.deferred, units))
     }
 
     /// A count has passed what it is held against: the limit of the place, or only
@@ -471,9 +666,40 @@ impl Work {
     #[inline(never)]
     fn at_bound(&mut self) -> Fallible<()> {
         if self.units > self.most {
-            return Err(self.spent());
+            return self.draw();
         }
         self.look()
+    }
+
+    /// A count has passed the units that are at hand. Work with a purse draws more of them, and
+    /// has passed the limit of the place where nothing is left.
+    #[cold]
+    #[inline(never)]
+    fn draw(&mut self) -> Fallible<()> {
+        let Some(drawn) = self.outside.drawn_mut() else {
+            return Err(self.spent());
+        };
+        let mut part = std::mem::take(&mut drawn.part);
+        let need = self.units - self.most;
+        let stop = drawn.stop.as_ref();
+        let drew = loop {
+            match drawn.purse.draw(drawn.deferred, part, need, stop) {
+                Err(Spent::Before) if drawn.put_off => {
+                    drawn.deferred = true;
+                    part = 0;
+                }
+                drew => break drew,
+            }
+        };
+        match drew {
+            Ok(part) => {
+                drawn.part = part;
+                self.most = self.most.saturating_add(part);
+                self.look()
+            }
+            Err(Spent::All | Spent::Before) => Err(self.spent()),
+            Err(Spent::Stopped) => Err(self.limit("the host ended the run".to_owned())),
+        }
     }
 
     /// Looks at the word of the host. With the word set, the work fails with `limit`,
@@ -482,10 +708,8 @@ impl Work {
     #[cold]
     #[inline(never)]
     fn look(&mut self) -> Fallible<()> {
-        let word = self.stop.as_ref();
-        if word.is_some_and(|stop| stop.word().load(Ordering::Relaxed))
-            || self.units >= self.ends_at
-        {
+        let word = self.outside.word();
+        if word.is_some_and(|word| word.load(Ordering::Relaxed)) || self.units >= self.ends_at {
             return Err(self.limit("the host ended the run".to_owned()));
         }
         let next = self.units.saturating_add(SLICE);
@@ -503,8 +727,16 @@ impl Work {
     #[cold]
     #[inline(never)]
     fn spent(&self) -> Box<Failure> {
-        self.limit(format!("the work passed the limit of {} units", self.most))
-            .about(About::limit("units", self.most))
+        let most = match self.outside.drawn() {
+            // Another use has made the last call, and this one is over with the run.
+            Some(drawn) if !drawn.deferred && drawn.purse.reached() == Some(Reached::Calls) => {
+                return Failure::of_calls(drawn.purse.most_calls());
+            }
+            Some(drawn) => drawn.purse.most_units(drawn.deferred),
+            None => self.most,
+        };
+        self.limit(format!("the work passed the limit of {most} units"))
+            .about(About::limit("units", most))
     }
 
     #[cold]
@@ -545,6 +777,9 @@ impl Work {
     #[inline(never)]
     fn entered_at_bound(&mut self, before: u64) -> Fallible<()> {
         if self.units > self.most {
+            if self.has_purse() {
+                return self.draw();
+            }
             return Err(self.passed(before));
         }
         self.look()

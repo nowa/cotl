@@ -85,6 +85,8 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 
 文件始终是创建 `Rules` 时传入的那些。程序运行期间收到新的程序时，为它另建一个 `Rules`，文件名不要与其他文件重复；把文件的文本与状态一起保存，等它的运行全部结束后，再一并丢弃。
 
+带 `parallel` 的调用默认在所属的运行内轮流执行，你的程序也可以把它们放到其他线程上。用 `Setup::apart` 说明一次运行最多同时执行多少次这样的调用，之后 `Output::Use` 会逐个交出：把其中的 `of` 传给一条已在同一挂载点加载了同一文件的线程，用 `Loaded::start_apart` 在那里建立运行，并像其他运行一样执行到结束，再用 `use_ended` 告知结果；值以 `Sent` 的形式在线程之间传递。`Output::EndUse` 表示所属的运行正在终止，这次调用也要结束。所有这些调用的用量一并计入所属运行的限额。不使用 `cotl-rules` 的程序，用 `Run::apart_within_limits` 说明同样的事，并收到 `Needs::Use`。
+
 求值条件或表达式时，它会向你查询所需的事实。传入你的 `Facts` 即可；如果同一个事实对不同的规则有不同的值，就实现 `RuleFacts`，它会告诉你是哪条规则、哪次运行在查询。
 
 时钟事件 `clock.at` 与 `clock.tick` 由该 crate 自己触发，挂载能力包 `cotl_rules::clock()` 即可使用。`cotl_std::clock()` 还带有事实 `clock.now`，它的值要由你的 `Facts` 提供，可以借助 [`cotl-std`](https://crates.io/crates/cotl-std) 的 `Standard::fact`。

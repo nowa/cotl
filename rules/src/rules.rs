@@ -12,7 +12,7 @@ use std::sync::Arc;
 use cotl_core::tools::{Gathered, Noting, asked_again};
 use cotl_core::{
     Act, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
-    Record, Reply, RuleHead, Run, Spent, StopWord, Time, Value, Waiting, Zone, answer_of,
+    Record, Reply, RuleHead, Run, Spent, StopWord, Time, UseApart, Value, Waiting, Zone, answer_of,
 };
 
 use crate::asked::{Asked, Missed, Why};
@@ -56,6 +56,7 @@ pub struct Setup<'a> {
     stop: Option<StopWord>,
     worked_out: bool,
     says_why_not: bool,
+    apart: u32,
 }
 
 impl<'a> Setup<'a> {
@@ -85,6 +86,7 @@ impl<'a> Setup<'a> {
             stop: None,
             worked_out: false,
             says_why_not: false,
+            apart: 0,
         }
     }
 
@@ -99,7 +101,10 @@ impl<'a> Setup<'a> {
     /// A word that the host sets, from another thread or at a signal, to end a run that
     /// computes and asks for nothing ([`Run::stop_at`]): a `&'static AtomicBool` or an
     /// `Arc<AtomicBool>`. The run puts it back, leaves its blocks with their deferred
-    /// steps, and has ended as stopped.
+    /// steps, and has ended as stopped. A host that ends the run by [`Rules::stop`] or
+    /// [`Rules::end`] instead puts the word back first: a run that finds it once more does no
+    /// further deferred step. What a use computes that the host does apart is no business of
+    /// this word: its run has one of its own.
     #[must_use]
     pub fn stop_at(mut self, word: impl Into<StopWord>) -> Self {
         self.stop = Some(word.into());
@@ -125,6 +130,16 @@ impl<'a> Setup<'a> {
         self.says_why_not = says;
         self
     }
+
+    /// The most uses of calls with `parallel` that the host does apart from each run at a
+    /// time, in other threads of this process ([`Run::apart_within_limits`]). The rules then
+    /// say [`Output::Use`] for each of them. Without this, and with 0, such uses take turns in
+    /// their run.
+    #[must_use]
+    pub fn apart(mut self, most: u32) -> Self {
+        self.apart = most;
+        self
+    }
 }
 
 impl fmt::Debug for Setup<'_> {
@@ -133,6 +148,7 @@ impl fmt::Debug for Setup<'_> {
             .field("look_every", &self.look_every)
             .field("worked_out", &self.worked_out)
             .field("says_why_not", &self.says_why_not)
+            .field("apart", &self.apart)
             .finish_non_exhaustive()
     }
 }
@@ -309,6 +325,27 @@ pub enum Output {
         /// nothing is to be read in it.
         ticket: Option<String>,
     },
+    /// A use of an action of the file by a call with `parallel`, which the host does apart
+    /// from the run: in another thread, where the file of the rule is loaded once more at the
+    /// same place ([`Loaded::start_apart`]). Once it has ended, the host says how with
+    /// [`Rules::use_ended`]. Said only where [`Setup::apart`] has a number for it.
+    #[non_exhaustive]
+    Use {
+        /// The number under which the host says how it ended.
+        number: u64,
+        /// The run that asks for it.
+        run: u64,
+        /// The action, and what it is given.
+        of: UseApart,
+    },
+    /// The use with this number is to end: its run is being ended. The host ends the run of
+    /// it with its deferred steps, as [`Run::end`] and [`Run::stop_at`] do, and says with
+    /// [`Rules::use_ended`] that it has ended. The run that asked for it waits for that.
+    #[non_exhaustive]
+    EndUse {
+        /// The number that [`Output::Use`] has.
+        number: u64,
+    },
     /// A call that a host before this one was given with [`Output::Call`], or was about
     /// to be, and that its run waits for still. The host looks it up by its ticket: it
     /// begins a call that was not begun, waits for one that goes on, and hands over an
@@ -368,7 +405,7 @@ pub enum Output {
     /// ended. The host ends it or lets it go on; what it says of it is passed over.
     #[non_exhaustive]
     GiveUp {
-        /// The number of the call, or of the element that was asked for.
+        /// The number of the call, of the use, or of the element that was asked for.
         number: u64,
     },
     /// The answer to an event that is awaited. Each such event has one, unless it takes
@@ -510,6 +547,8 @@ pub enum Awaited {
     Call(u64),
     /// The next element of the stream with this number, [`Output::Open`].
     Element(u64),
+    /// The end of the use apart with this number, [`Output::Use`].
+    Use(u64),
 }
 
 /// Why an event did not set off a rule, or did not yet.
@@ -704,6 +743,9 @@ enum Waits {
     Call { number: u64, deferred: bool },
     /// The next element of a stream, under this number of the host's.
     Element { number: u64, stream: u64 },
+    /// The end of a use apart, under this number of the host's. A run that is ended awaits
+    /// it.
+    Use { number: u64 },
 }
 
 impl Ask {
@@ -712,14 +754,16 @@ impl Ask {
         match self.waits {
             Waits::Time { at } => Some(at),
             Waits::Until { limit, look } => Some(look.unwrap_or(limit).min(limit)),
-            Waits::Call { .. } | Waits::Element { .. } => None,
+            Waits::Call { .. } | Waits::Element { .. } | Waits::Use { .. } => None,
         }
     }
 
     /// The number under which the host answers it.
     fn number(&self) -> Option<u64> {
         match self.waits {
-            Waits::Call { number, .. } | Waits::Element { number, .. } => Some(number),
+            Waits::Call { number, .. } | Waits::Element { number, .. } | Waits::Use { number } => {
+                Some(number)
+            }
             Waits::Time { .. } | Waits::Until { .. } => None,
         }
     }
@@ -937,6 +981,8 @@ pub struct Rules {
     stop: Option<StopWord>,
     worked_out: bool,
     says_why_not: bool,
+    /// The most uses that the host does apart from a run at a time.
+    apart: u32,
     /// What is still to be worked through, and how many of the first the host told since
     /// it last took an output: those stand before the others, in the order in which they
     /// were told.
@@ -1001,6 +1047,7 @@ impl Rules {
             stop: setup.stop,
             worked_out: setup.worked_out,
             says_why_not: setup.says_why_not,
+            apart: setup.apart,
             todo: VecDeque::new(),
             first: 0,
             looks: VecDeque::new(),
@@ -1201,6 +1248,9 @@ impl Rules {
         let mut run = run.map_err(|why| (line, why.to_string()))?;
         if let Some(word) = &self.stop {
             run.stop_at(word.clone());
+        }
+        if self.apart > 0 {
+            run.apart_within_limits(self.apart);
         }
         // The place of an action in the list is made once its run is taken up for sure.
         let rule = match run.rule() {
@@ -1520,6 +1570,7 @@ impl Rules {
                     Waits::Until { limit, .. } => Awaited::Until(Duration(limit)),
                     Waits::Call { number, .. } => Awaited::Call(number),
                     Waits::Element { stream, .. } => Awaited::Element(stream),
+                    Waits::Use { number } => Awaited::Use(number),
                 };
                 (going.id, awaited)
             })
@@ -1761,6 +1812,16 @@ impl Rules {
         self.host_answers(is_call(number), reply_of(how), now);
     }
 
+    /// The use apart under this number has ended: with [`Reply::Gave`] and what it gave, with
+    /// [`Reply::Failed`], with [`Reply::Stopped`] where it ended with `stop`, which ends the
+    /// run, or with [`Reply::Ended`] where the host ended it ([`Output::EndUse`]). What
+    /// comes from another thread is written out for that, as [`Sent`](cotl_core::Sent). A
+    /// number that no run waits for is passed over.
+    pub fn use_ended(&mut self, number: u64, how: Reply, now: Now) {
+        let is_it = |waits: &Waits| matches!(waits, Waits::Use { number: of } if *of == number);
+        self.host_answers(is_it, how, now);
+    }
+
     /// The next element of a stream, which was asked for under this number, or `None`
     /// where the stream has ended. After that, and after a failure, the stream is over.
     /// A number that no run waits for is passed over.
@@ -2000,7 +2061,10 @@ impl Rules {
         }
         let out = &mut self.out;
         going.asks.retain(|ask| {
-            let stays = matches!(ask.waits, Waits::Call { deferred: true, .. });
+            let stays = is_awaited_at_the_end(&ask.waits);
+            if let Waits::Use { number } = ask.waits {
+                out.push_back(Output::EndUse { number });
+            }
             if let Some(number) = ask.number().filter(|_| !stays) {
                 gives_up(out, number);
             }
@@ -2231,7 +2295,7 @@ impl Rules {
             let goes = Todo::Goes {
                 run,
                 answer: Some((ask.id, reply)),
-                deferred: matches!(ask.waits, Waits::Call { deferred: true, .. }),
+                deferred: is_awaited_at_the_end(&ask.waits),
             };
             // The run goes on before what the host has not come to yet. One that was
             // ended is told so before it has an answer, and what it set lets others look.
@@ -2576,6 +2640,9 @@ impl Rules {
         if let Some(word) = &self.stop {
             going.run.stop_at(word.clone());
         }
+        if self.apart > 0 {
+            going.run.apart_within_limits(self.apart);
+        }
         self.going.push(going);
         id
     }
@@ -2788,13 +2855,19 @@ impl Rules {
                 }
                 Next::Goes(Some((id, Reply::Go)))
             }
-            // No run is told that its uses are done apart, so none asks for it.
-            Needs::Use { id, .. } => {
-                let failure = Failure::new(
-                    FailureCode::Refused,
-                    "this host does no use apart from the run",
-                );
-                Next::Goes(Some((id, Reply::Failed(failure))))
+            Needs::Use { id, of, .. } => {
+                let number = self.next_number();
+                going.asks.push(Ask {
+                    id,
+                    waits: Waits::Use { number },
+                });
+                self.gives_states();
+                self.out.push_back(Output::Use {
+                    number,
+                    run: going.id,
+                    of,
+                });
+                Next::Asked
             }
             Needs::Answers => match self.is_kept(going) {
                 Ok(()) => Next::Waits,
@@ -2816,6 +2889,12 @@ impl Rules {
         let mut goes = Vec::new();
         for ask in std::mem::take(&mut going.asks) {
             let reply = match ask.waits {
+                // The host ends it, and the run awaits that.
+                Waits::Use { number } => {
+                    self.out.push_back(Output::EndUse { number });
+                    going.asks.push(ask);
+                    continue;
+                }
                 Waits::Time { .. } => Reply::Go,
                 Waits::Until { .. } => Reply::AtLimit,
                 Waits::Element { stream, .. } => {
@@ -2864,7 +2943,7 @@ impl Rules {
         let ends = match ask.waits {
             Waits::Time { at } => at,
             Waits::Until { limit, .. } => limit,
-            Waits::Call { .. } | Waits::Element { .. } => return Ok(()),
+            Waits::Call { .. } | Waits::Element { .. } | Waits::Use { .. } => return Ok(()),
         };
         if going.holds {
             return Ok(());
@@ -2936,8 +3015,10 @@ impl Rules {
     /// answer to the event.
     fn has_ended(&mut self, mut going: Box<Going>, how: Ended, gave: Value) {
         more_of(&mut self.spent, going.run.spent());
-        for number in going.asks.drain(..).filter_map(|ask| ask.number()) {
-            if matches!(how, Ended::Stands) {
+        for ask in going.asks.drain(..) {
+            let Some(number) = ask.number() else { continue };
+            // A use apart is of no other host, whatever becomes of the run.
+            if matches!(how, Ended::Stands) && !matches!(ask.waits, Waits::Use { .. }) {
                 // The next host begins what this one has not taken yet.
                 is_not_said(&mut self.out, number);
             } else {
@@ -3064,6 +3145,15 @@ fn gives(file: &Read, action: &str) -> bool {
     file.loaded.actions().any(|name| name == action)
 }
 
+/// Whether a run awaits this after it was told to end: a call of a deferred step that it is in,
+/// and a use apart, which the host ends and says so.
+fn is_awaited_at_the_end(waits: &Waits) -> bool {
+    matches!(
+        waits,
+        Waits::Call { deferred: true, .. } | Waits::Use { .. }
+    )
+}
+
 fn is_call(number: u64) -> impl Fn(&Waits) -> bool {
     move |waits| matches!(waits, Waits::Call { number: of, .. } if *of == number)
 }
@@ -3090,6 +3180,7 @@ fn gives_up(out: &mut VecDeque<Output>, number: u64) {
     let is_it = |output: &Output| match output {
         Output::Call { number: of, .. }
         | Output::Awaits { number: of, .. }
+        | Output::Use { number: of, .. }
         | Output::Next { number: of, .. } => *of == number,
         _ => false,
     };

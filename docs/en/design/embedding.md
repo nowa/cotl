@@ -85,6 +85,8 @@ To show a person what their rules make of events, ask with `Setup::says_why_not`
 
 The files stay those that `Rules::new` was given. For a program that comes while yours runs, make `Rules` of its own, under a name for its file that no other has. Keep the text of the file beside its state, and let both go once its runs have ended.
 
+The uses of a call with `parallel` take turns in their run, unless your program does them in other threads. Say with `Setup::apart` how many of one run it does at a time. `Output::Use` then hands you each of them: pass its `of` to a thread that has loaded the same file at the same place, make the run there with `Loaded::start_apart`, and bring it to its end as any other. Tell how it ended with `use_ended`; a value goes back between the threads as a `Sent`. `Output::EndUse` says that a use is to end, since its run is being ended. All of them count toward the limits of their run together. A program that has runs without `cotl-rules` says the same with `Run::apart_within_limits`, and is handed `Needs::Use`.
+
 Facts are asked of you while a condition or a value is computed. Give your `Facts`, or a `RuleFacts` where a fact differs from rule to rule: it is told which rule asks, and which run.
 
 For the events of the clock, `clock.at` and `clock.tick`, mount the pack `cotl_rules::clock()`: the crate sets them off itself. The pack `cotl_std::clock()` has the fact `clock.now` beside them, which your `Facts` has to give, as [`cotl-std`](https://crates.io/crates/cotl-std) does with `Standard::fact`.

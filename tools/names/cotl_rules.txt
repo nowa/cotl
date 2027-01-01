@@ -9,6 +9,7 @@ cotl_rules::Awaited: Call(u64)
 cotl_rules::Awaited: Element(u64)
 cotl_rules::Awaited: Time(Duration)
 cotl_rules::Awaited: Until(Duration)
+cotl_rules::Awaited: Use(u64)
 cotl_rules::Awaited: enum, may grow
 cotl_rules::Awaited: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
 cotl_rules::End: All
@@ -64,6 +65,7 @@ cotl_rules::Output: Call { number: u64, run: u64, action: Arc<str>, args: Record
 cotl_rules::Output: Circles { rule: usize, elements: Value }
 cotl_rules::Output: Close { stream: u64 }
 cotl_rules::Output: ConditionFailed { rule: usize, event: Value, failure: Box<Failure> }
+cotl_rules::Output: EndUse { number: u64 }
 cotl_rules::Output: Ended { run: u64, rule: usize, how: Ended, gave: Value }
 cotl_rules::Output: GiveUp { number: u64 }
 cotl_rules::Output: Keep { file: Arc<str>, state: State }
@@ -72,6 +74,7 @@ cotl_rules::Output: Next { number: u64, stream: u64 }
 cotl_rules::Output: NotSetOff { rule: usize, event: Value, why: WhyNot }
 cotl_rules::Output: Open { stream: u64, run: u64, fact: String, args: Vec<Value> }
 cotl_rules::Output: Overfull { rule: usize, most: u64 }
+cotl_rules::Output: Use { number: u64, run: u64, of: UseApart }
 cotl_rules::Output: enum, may grow
 cotl_rules::Output: is Debug
 cotl_rules::Rule: action: Option<Arc<str>>
@@ -107,9 +110,11 @@ cotl_rules::Rules: fn rules(&self) -> &[Rule]
 cotl_rules::Rules: fn start(&mut self, start: Start, now: Now) -> Result<u64, NotStarted>
 cotl_rules::Rules: fn stop(&mut self, run: u64, now: Now)
 cotl_rules::Rules: fn time_passed(&mut self, now: Now)
+cotl_rules::Rules: fn use_ended(&mut self, number: u64, how: Reply, now: Now)
 cotl_rules::Rules: fn wake_at(&self) -> Option<Duration>
 cotl_rules::Rules: impl fmt::Debug for Rules
 cotl_rules::Rules: struct
+cotl_rules::Setup: fn apart(mut self, most: u32) -> Self
 cotl_rules::Setup: fn look_every(mut self, every: Duration) -> Self
 cotl_rules::Setup: fn new(host: Host, zone: impl Zone + 'static, files: &'a mut dyn Files, states: &'a mut dyn FnMut(&str) -> Stored) -> Self
 cotl_rules::Setup: fn says_why_not(mut self, says: bool) -> Self

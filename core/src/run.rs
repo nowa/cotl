@@ -15,6 +15,7 @@ use crate::engine::{Files, Places, Program};
 use crate::failure::{Failure, FailureCode, Fallible, StopWord, Work};
 use crate::form::{Form, Rule};
 use crate::pack::Limits;
+use crate::purse::{self, Left, Purse};
 use crate::reference::steps::{self, Waiting};
 use crate::reference::{Facts, Reference, Rows, steps::Machine};
 use crate::rules;
@@ -210,12 +211,36 @@ pub(crate) struct Counts {
     stop: Option<StopWord>,
     /// Whether the host has ended the run by that word.
     stopped: bool,
+    /// Whether a use found that word while others beside it go on: the run has it from then on,
+    /// and [`Counts::tenth`] takes it once they are over.
+    found: bool,
     /// The units that the run had counted each time that it found that word.
     pub(crate) stopped_at: Vec<u64>,
     /// The units at which the host has the run end, as at that word.
     pub(crate) ends_at: Vec<u64>,
     /// How long the last wait for a time was to be, where it is known.
     pub(crate) waited: Option<Duration>,
+    /// What only a run with limits has whose host does uses apart in this process, and such a
+    /// use: [`Run::apart_within_limits`].
+    shared: Option<Box<Shared>>,
+}
+
+/// What a run with limits and its uses in other threads have with one another.
+#[derive(Debug, Default)]
+struct Shared {
+    /// What they may still count, while one of them goes on. `calls_left` is 0 then, so that
+    /// each call asks the purse.
+    purse: Option<Purse>,
+    /// Whether the run hands out such uses, which one of them does not.
+    hands_out: bool,
+    /// The units that the work of the run had counted before it did.
+    before: u64,
+    /// What the uses had of the tenth, where one of them found that the run has reached a
+    /// limit. [`Counts::tenth`] takes it.
+    reached: Option<Left>,
+    /// What it took to write out what the uses are given and give, in units. It is none of
+    /// what the run counts.
+    copied: u64,
 }
 
 impl Counts {
@@ -246,9 +271,11 @@ impl Counts {
             deferred: false,
             stop: None,
             stopped: false,
+            found: false,
             stopped_at: Vec::new(),
             ends_at: Vec::new(),
             waited: None,
+            shared: None,
         }
     }
 
@@ -273,15 +300,109 @@ impl Counts {
         self.ask()
     }
 
+    /// Whether the units or the calls of the run have a limit.
+    pub(crate) fn is_limited(&self) -> bool {
+        self.most_units.is_some() || self.most_calls.is_some()
+    }
+
+    /// What the run has together with its uses in other threads, while some of them go on.
+    fn purse(&self) -> Option<&Purse> {
+        self.shared.as_ref()?.purse.as_ref()
+    }
+
+    /// The run hands out a use of its own to another thread: what it has left is in a purse
+    /// from here on, until [`Counts::settles`]. `None` where it has no limit.
+    pub(crate) fn shares(&mut self, work: &mut Work) -> Option<Purse> {
+        let shared = self.shared.as_mut()?;
+        if shared.purse.is_none() {
+            let left = (work.left(), std::mem::take(&mut self.calls_left));
+            let purse = Purse::new((self.most_units, self.most_calls), left);
+            shared.before = work.units();
+            work.draws_on(purse.clone(), false);
+            shared.purse = Some(purse);
+        }
+        shared.purse.clone()
+    }
+
+    /// Whether uses that the run handed out have a part of what it may count.
+    pub(crate) fn is_shared(&self) -> bool {
+        self.apart > 0 && self.purse().is_some()
+    }
+
+    /// Whether a run with limits hands out a further use. What goes to a use in another thread
+    /// and comes back is copied, which the run does not count: in turns nothing would be. Once
+    /// that took as much as all that the run may count, its uses take turns.
+    pub(crate) fn shares_more(&self) -> bool {
+        let most = self.most_units.unwrap_or(u64::MAX);
+        let shared = self.shared.as_ref();
+        shared.is_some_and(|shared| shared.hands_out && shared.copied <= most)
+    }
+
+    /// So much was copied for a use in another thread.
+    pub(crate) fn copied(&mut self, units: u64) {
+        if let Some(shared) = &mut self.shared {
+            shared.copied = shared.copied.saturating_add(units);
+        }
+    }
+
+    /// No use goes on in another thread any more: the run has alone what is left.
+    pub(crate) fn settles(&mut self, work: &mut Work) {
+        let Some(shared) = &mut self.shared else {
+            return;
+        };
+        let Some(purse) = shared.purse.take() else {
+            return;
+        };
+        work.gives_back();
+        let (steps, deferred) = purse.settled();
+        let units = shared.before.saturating_add(steps.counted);
+        work.settles(units, self.most_units.unwrap_or(u64::MAX));
+        self.calls += steps.called;
+        self.calls_left = steps.calls;
+        shared.reached = deferred;
+    }
+
+    /// The counts of a use that another run handed out, which draw on what that one has.
+    pub(crate) fn of_use(mut self, purse: Option<Purse>) -> Self {
+        if purse.is_some() {
+            self.calls_left = 0;
+            self.shared = Some(Box::new(Shared {
+                purse,
+                ..Shared::default()
+            }));
+        }
+        self
+    }
+
+    /// The work of a run with these counts, as it begins.
+    fn work(&self) -> Work {
+        let mut work = Work::new(self.most_units, self.limits);
+        if let Some(purse) = self.purse() {
+            work.draws_on(purse.clone(), false);
+        }
+        work
+    }
+
     /// Counts one use of an action of a pack.
-    pub(crate) fn call(&mut self) -> Fallible<()> {
+    #[inline]
+    pub(crate) fn call(&mut self, work: &mut Work) -> Fallible<()> {
         if self.calls_left == 0 {
-            self.refused = true;
-            let most = self.most_calls.unwrap_or(u64::MAX);
-            let message = format!("the run passed the limit of {most} calls");
-            return Err(Failure::of_limit("calls", most, message));
+            return self.call_of_the_last(work);
         }
         self.calls_left -= 1;
+        self.calls += 1;
+        Ok(())
+    }
+
+    /// A call where the run has none left by itself: it draws one where it has a purse. The
+    /// host may take long for it, so what was drawn and not counted goes back first.
+    #[cold]
+    fn call_of_the_last(&mut self, work: &mut Work) -> Fallible<()> {
+        work.gives_back();
+        if !work.draws_a_call() {
+            self.refused = true;
+            return Err(work.has_no_call(self.most_calls.unwrap_or(u64::MAX)));
+        }
         self.calls += 1;
         Ok(())
     }
@@ -333,15 +454,16 @@ impl Counts {
         }
     }
 
-    /// A failure with `limit` has come. Where the run has spent its units or its calls
-    /// for the first time, its deferred steps get a tenth of each beside them, and
-    /// `true` is given. Where it has spent that tenth as well, `false`: the deferred
-    /// steps that are left are not done.
-    ///
-    /// The word of a host that ends the run is such a limit: the first time the run
-    /// is over, as it is past its units, and the second time the deferred steps that
-    /// are left are not done.
-    pub(crate) fn tenth(&mut self, work: &mut Work) -> bool {
+    /// A use has failed with `limit`, and its run awaits those beside it before it leaves its
+    /// blocks. Where it was the word of the host, the run takes it now: the host may put it back
+    /// before they are over, as one does that ends the run by [`Run::end`] then.
+    pub(crate) fn finds_the_word(&mut self, work: &mut Work) {
+        self.found |= self.takes_the_word(work);
+    }
+
+    /// Whether the word of the host is set, which is put back with this, and where the run
+    /// found it is written down.
+    fn takes_the_word(&mut self, work: &mut Work) -> bool {
         let stopped = work.take_stopped();
         if stopped {
             let at = self.units + work.units();
@@ -353,24 +475,58 @@ impl Counts {
                 self.ends_at.remove(first);
             }
         }
+        stopped
+    }
+
+    /// A failure with `limit` has come. Where the run has spent its units or its calls
+    /// for the first time, its deferred steps get a tenth of each beside them, and
+    /// `true` is given. Where it has spent that tenth as well, `false`: the deferred
+    /// steps that are left are not done.
+    ///
+    /// The word of a host that ends the run is such a limit: the first time the run
+    /// is over, as it is past its units, and the second time the deferred steps that
+    /// are left are not done.
+    pub(crate) fn tenth(&mut self, work: &mut Work) -> bool {
+        let stopped = std::mem::take(&mut self.found) || self.takes_the_word(work);
         self.stopped |= stopped;
-        let spent = stopped || work.is_spent() || std::mem::take(&mut self.refused);
+        let shared = self.shared.as_mut();
+        let reached = shared.and_then(|shared| shared.reached.take());
+        let refused = std::mem::take(&mut self.refused);
+        let spent = stopped || work.is_spent() || refused || reached.is_some();
         if !spent {
             return true;
         }
-        if self.over {
+        if self.over || work.is_of_the_tenth() {
+            self.over = true;
             self.dropped = true;
             return false;
         }
         self.most_spent = self.spent(work);
         self.over = true;
         self.units += work.units();
-        // A tenth, and a whole one where the tenth is a part of one: a place that
-        // lets a run make any call lets its deferred steps make one.
-        let tenth = Work::new(self.most_units.map(|units| units.div_ceil(10)), self.limits)
-            .watching(self.stop.clone());
+        if let Some(purse) = self.purse() {
+            // The run is a use in another thread: the deferred steps of all have one tenth. Where
+            // it is only ended by its host, it goes on with what all of them have, as a use does
+            // that is ended by [`Run::end`]: the others have reached no limit by that.
+            work.gives_back();
+            let mut tenth = Work::new(None, self.limits);
+            tenth.draws_on(purse.clone(), purse.is_over());
+            let tenth = tenth.watching(self.stop.clone());
+            *work = self.ending(tenth).in_place_of(work);
+            return true;
+        }
+        let tenth = Work::new(purse::tenth(self.most_units), self.limits);
+        let mut calls = purse::tenth(self.most_calls).unwrap_or(u64::MAX);
+        let mut counted = 0;
+        // Uses in other threads, which have ended, had some of it.
+        if let Some(had) = reached {
+            counted = had.counted;
+            calls = had.calls;
+            self.calls += had.called;
+        }
+        let tenth = tenth.counted(counted).watching(self.stop.clone());
         *work = self.ending(tenth).in_place_of(work);
-        self.calls_left = self.most_calls.map_or(u64::MAX, |calls| calls.div_ceil(10));
+        self.calls_left = calls;
         true
     }
 }
@@ -418,8 +574,8 @@ impl Going {
     /// The work with what the host said last of where the run is to end: at its word, and by
     /// units. Whichever of the two was said first, both hold.
     fn looks_anew(&mut self) {
-        let watching = self.work.clone().watching(self.counts.stop.clone());
-        self.work = self.counts.ending(watching);
+        let work = std::mem::replace(&mut self.work, Work::new(None, self.counts.limits));
+        self.work = (self.counts).ending(work.watching(self.counts.stop.clone()));
     }
 
     /// The steps of a use that another run handed to its host.
@@ -428,12 +584,16 @@ impl Going {
         let mut slots = value::places(action.slots as usize);
         for (slot, given) in slots.iter_mut().zip(&of.given) {
             *slot = given.clone().into_value();
+            // A run with limits says so of what it hands to a use, and counts by it.
+            if counts.is_limited() {
+                slot.hand_over();
+            }
         }
         Self {
             begins: None,
             // The action stands as deep as it stood in the run that asked.
             machine: Machine::new(of.form, action.block, slots, of.depth),
-            work: Work::new(counts.most_units, counts.limits),
+            work: counts.work(),
             counts,
             ended: false,
         }
@@ -491,6 +651,24 @@ impl Going {
         }
         let needs = self.machine.go(&mut reference, &mut self.counts, answer);
         self.ended = matches!(needs, Needs::Done(_) | Needs::Failed(_) | Needs::Stopped);
+        needs
+    }
+
+    /// The same for a run that shares what it may count with uses in other threads, and for such
+    /// a use. It asks its host for something after that, or has ended: what it drew and did not
+    /// count is there for the others meanwhile.
+    #[cold]
+    #[inline(never)]
+    fn goes_shared(
+        &mut self,
+        (forms, action): (&[Form], u32),
+        rows: Option<Rows<'_>>,
+        answer: Option<(u32, Reply)>,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> Needs {
+        let needs = self.go(forms, action, rows, answer, facts, zone);
+        self.work.gives_back();
         needs
     }
 
@@ -693,7 +871,7 @@ impl Run {
     pub(crate) fn of_use(held: Held, of: UseApart, counts: Counts, beside: Option<Counts>) -> Self {
         let forms = held.forms();
         let beside = beside.map(|counts| Box::new(Going::of_use(forms, &of, counts)));
-        let going = Going::of_use(forms, &of, counts);
+        let going = Going::of_use(forms, &of, counts.of_use(of.purse.clone()));
         Self {
             held,
             files: Files::default(),
@@ -920,6 +1098,10 @@ impl Run {
             files: &mut self.files,
         });
         let Some(beside) = &mut self.beside else {
+            if self.going.counts.shared.is_some() {
+                let of = (forms, action);
+                return self.going.goes_shared(of, rows, answer, facts, zone);
+            }
             return self.going.go(forms, action, rows, answer, facts, zone);
         };
         // The reference does the same turn, with the same answer of the host and with
@@ -927,7 +1109,7 @@ impl Run {
         let same_answer = answer.clone();
         let mut told = check::Told::new(facts);
         let needs = self.going.go(forms, action, rows, answer, &mut told, zone);
-        if self.going.counts.stopped {
+        if self.going.counts.stopped || self.going.counts.found {
             // The host ended the run where it computed. The reference counts in
             // other pieces and would be ended elsewhere, so it is let go.
             self.beside = None;
@@ -1050,8 +1232,9 @@ impl Run {
     ///
     /// A run that is held to `units` or to `calls` hands out nothing, since both are
     /// counted in one run: [`crate::Loaded::may_hand_out`] says whether a place sets
-    /// either. Neither does a run after it has reached a limit, or after its host
-    /// has ended it: what it does then are deferred steps.
+    /// either, and [`Run::apart_within_limits`] lets such a run do it. Neither does a run
+    /// after it has reached a limit, or after its host has ended it: what it does then are
+    /// deferred steps.
     ///
     /// The `parallel` of the place holds for the run with the uses that it hands
     /// out. A use apart counts as one of it where its action has no call with
@@ -1063,13 +1246,41 @@ impl Run {
     /// text and the place, and from the host only where it does fewer at a time than
     /// the call says.
     pub fn apart(&mut self, most: u32) {
-        let counts = &self.going.counts;
-        let limited = counts.most_units.is_some() || counts.most_calls.is_some();
-        let most = if limited {
-            0
-        } else {
-            most.min(counts.most_going)
-        };
+        let limited = self.going.counts.is_limited();
+        let most = if limited { 0 } else { most };
+        self.hands_out(most);
+    }
+
+    /// Says what [`Run::apart`] says, of a run that is held to `units` or to `calls` too. Its
+    /// uses apart are done in other threads of this process, where they count together what
+    /// the place gives the run.
+    ///
+    /// Such a run hands out the uses of a call that its own steps make, one after another: of
+    /// a call inside a use of another call they take turns, and so they do in a use that was
+    /// handed out, which may be told this too. They take turns as well where the call has a
+    /// `retry` with a `wait`, and where its action waits for a time or for a change, or reaches
+    /// one that does: the units begin anew then for the whole run.
+    ///
+    /// A use waits in its thread while another one may still give back units that it does not
+    /// need. So each use that the host was handed has a thread of its own to go on in, or goes
+    /// on after those that were handed to it before have ended or have asked for something.
+    ///
+    /// While such uses go on, [`Run::counted`], [`Run::units`] and [`Run::calls`] say what each
+    /// run has counted itself; with the answer to the last of them the run has what they
+    /// counted. [`Run::counts_on`] is not for a use that was handed out so.
+    pub fn apart_within_limits(&mut self, most: u32) {
+        if self.going.counts.is_limited() {
+            // The reference beside it would count a second time.
+            self.beside = None;
+            let shared = self.going.counts.shared.get_or_insert_default();
+            // A use has the purse of the run that handed it out, and makes none of its own.
+            shared.hands_out |= shared.purse.is_none();
+        }
+        self.hands_out(most);
+    }
+
+    fn hands_out(&mut self, most: u32) {
+        let most = most.min(self.going.counts.most_going);
         let twin = self.beside.as_mut().map(|beside| &mut beside.counts);
         for counts in std::iter::once(&mut self.going.counts).chain(twin) {
             counts.most_apart = most;

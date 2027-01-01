@@ -112,8 +112,12 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   that comes meanwhile is answered with nothing, so a rule that denies something lets it
   through. So is one beyond the 64. `busy` in the answer counts the rules that passed it over:
   who asks before it acts takes any count but 0 as undecided, not as leave.
-- A run that computes long holds the others up, and `parallel` in a rule takes turns. Let the
-  rule start a script for it: `proc.read [script.tool, "run", f"{script.dir}/heavy.cotl"] as said`.
+- A run that computes long holds the others up. Write what computes as an action of the file
+  and use it with `each X in LIST parallel N`, also for one element: such uses are done on
+  other threads, and the other runs go on. They have the units and the calls of their run
+  together. An action that has a `wait`, or uses an action of the source, takes turns in the
+  run. For more than the units of a run, let the rule start a script:
+  `proc.read [script.tool, "run", f"{script.dir}/heavy.cotl"] as said`.
   Where the rules fill one core, start several hosts, each with a `--state` of its own, and
   send all events of one key to the same host. A rule of the clock runs in each of them.
 - A program that a run began with `proc.start` is ended when that run ends. A program that a

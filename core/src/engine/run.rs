@@ -784,7 +784,7 @@ impl Doing<'_> {
         if !ask.fits.get() {
             looks_at(self.forms, ask, places)?;
         }
-        counts.call()?;
+        counts.call(self.work)?;
         if self.work.has_parts() || places.iter().any(Value::is_shared) {
             value::hand_out(places.iter(), self.work)?;
         }

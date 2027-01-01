@@ -61,7 +61,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 - With `--lines NAME`, the pack of the source is one event of that name, with any fields, that is asked for nothing and takes no answer. The name is words of small letters, digits and `_`, each beginning with a letter, with dots between them.
 - With `--state`, `keeps` is true.
 - `script.path` and `script.dir` are of the file in which the rule stands, and `script.here` is the folder of the file in which it is written.
-- At this place the uses of a call with `parallel` take turns in the run: a place that sets `units` or `calls` counts them in the one run.
+- The uses of an action of the file by a call with `parallel` are done by other threads of the host, which goes on with other events meanwhile: 64 at a time for all its runs together, and what is more waits for a thread. [The language: steps](steps.md) says how they are held to the limits of their run, and when they take turns in it. A host that records (`--record`), one that works its runs out (`--dry-run`) and the replay of a recording have all such uses in turns, so that they come to the same each time. Where a run is ended, its uses end first, each with its deferred steps, and then the deferred steps of the run are done; where the host gives deferred steps a time, those of the uses are within it.
 - The numbers of this place, and the times that the host waits, are provisional.
 
 ## The source

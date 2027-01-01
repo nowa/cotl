@@ -706,6 +706,7 @@ pub fn action(
         effect,
         of_run,
         waits: true,
+        is_asked_for: false,
     }
 }
 

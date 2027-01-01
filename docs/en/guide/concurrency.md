@@ -12,7 +12,8 @@ A run does one step at a time, and two runs never touch the same value at the sa
 | A script that waits for programs, files or times | A call with `each X in LIST concurrent N` | The uses take turns in the run, and what they wait for goes on side by side. |
 | A script that computes much itself | An action of the file, called with `each X in LIST parallel N` | Each use is a run of its own, on a core of its own. |
 | Rules that wait for programs or calls | `mode parallel N` or `mode queue N` | The runs take turns on one thread, and what they wait for goes on side by side. |
-| A rule with one long computation | A script that the rule starts | The rule waits, and the script may use several cores. |
+| A rule with a long computation | An action of the file, called with `each X in LIST parallel N` | The uses are done on other cores, and the other runs go on meanwhile. |
+| A computation above the step limit of a rule | A script that the rule starts | The rule waits, and the script has no such limit. |
 | Rules that together fill one core | Several `cotl serve`, each with its part of the events | Each has a core of its own. |
 
 ## In a script
@@ -74,7 +75,22 @@ on http.get "/send" mode parallel 64 {
 }
 ```
 
-**Keep long computations off the thread.** A run that computes holds up every other run until it waits or ends. The step limit of the place bounds how long that is, and `parallel` does not shorten it: in a rule, such uses take turns. Start a script instead, which has cores of its own while the rule waits:
+**Keep long computations off the thread.** A run that computes holds up every other run until it waits or ends. The step limit of the place bounds how long that is. Write what computes much as an action of the file and call it with `parallel`, also for a single element. Its uses are done on other threads, and the other runs go on meanwhile:
+
+```cotl
+place serve pack "hooks.json"
+
+on http.get "/sizes" mode parallel 4 {
+  _lines f each f in file.glob(path.join(event.folder, "*.log")) parallel 8 as counts
+  return respond(200, text=f"{sum(counts)} lines")
+}
+
+action _lines(f: text) {
+  return len(lines(file.read(f)))
+}
+```
+
+The uses and their run have the one step limit together, so this makes an answer come sooner and allows no longer computation. What takes more than the limit belongs in a script that the rule starts:
 
 ```cotl
 place serve pack "hooks.json"
@@ -119,6 +135,6 @@ A Rust program that sets off rules with `cotl-rules` divides them in the same wa
 
 ## What stays on one core
 
-Two things are not made faster by more cores: the steps of one run, and all events that read and change the same kept value. That is what makes a rule simple to reason about, and what lets a recording play again exactly.
+Two things are not made faster by more cores: the steps of one run, but for the uses of a call with `parallel`, and all events that read and change the same kept value. That is what makes a rule simple to reason about, and what lets a recording play again exactly.
 
 Where one value has to take more changes than one core can make, as a limit on all requests together or the order book of an exchange, do not keep it in a rule. Give it to a database, or to a program of your own behind a [pack](../reference/packs.md), and let the rules ask it with an action. The rules then say what is allowed and in which order things happen, and that program does the one thing that needs every core.

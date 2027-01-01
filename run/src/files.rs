@@ -984,6 +984,13 @@ pub(crate) fn rename(from: &str, to: &str) -> Fallible<()> {
     }
 }
 
+/// Removes what a run made for a while, the latest first.
+pub(crate) fn remove_temps(temps: Vec<std::path::PathBuf>) {
+    for path in temps.into_iter().rev() {
+        let _ = remove(&path.to_string_lossy(), true);
+    }
+}
+
 /// `file.remove`: what is not there is no failure, and a folder that holds something
 /// needs `recursive`.
 pub(crate) fn remove(path: &str, recursive: bool) -> Fallible<()> {

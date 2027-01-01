@@ -94,7 +94,7 @@ impl ToProcess {
                 out.push(1);
                 put(&mut out, u64::from(*id));
                 match handed {
-                    Handed::Use(of) => {
+                    Handed::Use { of, .. } => {
                         out.push(0);
                         of.write(&mut out);
                     }
@@ -151,7 +151,10 @@ impl ToProcess {
             1 => {
                 let id = u32::try_from(take(bytes)?).ok()?;
                 let handed = match take_byte(bytes)? {
-                    0 => Handed::Use(UseApart::read(bytes)?),
+                    0 => Handed::Use {
+                        of: UseApart::read(bytes)?,
+                        file: 0,
+                    },
                     1 => Handed::Call {
                         action: take_text(bytes)?.into(),
                         args: Sent::read(bytes)?,

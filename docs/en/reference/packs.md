@@ -130,6 +130,6 @@ A host of cotl must:
 5. take the answers of the rules of an event, join them as the pack says, and act on what is left;
 6. keep, for the person to see, each condition that failed and how each run ended;
 7. where it ends a run, do the run's deferred steps first, within a time that it states;
-8. where it does the uses of a call with `parallel` apart, do each as a run of its own at the same place, with the same files and with nothing of the run that asked but the arguments, give that run what the use gave or its failure, and end each when it ends the run.
+8. where it does the uses of a call with `parallel` apart, do each as a run of its own at the same place, with the same files and with nothing of the run that asked but the arguments, give that run what the use gave or its failure, and end each when it ends the run. At a place that sets `units` or `calls` such a run draws on what the run that asked has left, and gets no amount of its own.
 
 A host that begins actions by their heads, as [`cotl run`](run.md#the-command-line) does from the words of a command line, may give the checker its rule for a head. An action of the file that the host could not begin is then the warning `unfit_head`, or an error of that code where the host says so. It says of the parameter why.

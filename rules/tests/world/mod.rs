@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use cotl_core::{
     Duration, Failure, FailureCode, Fallible, Files, Host, Pack, Place, Record, StopWord, Time,
-    UseError, Used, Value, Zone, read_value,
+    UseApart, UseError, Used, Value, Zone, read_value,
 };
 use cotl_rules::{
     Asker, End, Ended, NotRead, NotStarted, Now, Occurrence, Output, RuleFacts, Rules, Setup,
@@ -108,6 +108,8 @@ pub(crate) struct Made {
     pub(crate) stop: Option<StopWord>,
     pub(crate) worked_out: bool,
     pub(crate) says_why_not: bool,
+    /// The most uses that are done apart from a run at a time.
+    pub(crate) apart: u32,
     /// The bytes of each, or why the host does not read them.
     pub(crate) states: BTreeMap<String, Result<Vec<u8>, String>>,
     /// The time that has passed, in microseconds, and the time of the wall.
@@ -126,6 +128,7 @@ impl Made {
             stop: None,
             worked_out: false,
             says_why_not: false,
+            apart: 0,
             states: BTreeMap::new(),
             passed: 0,
             wall: START * Duration::SECOND,
@@ -139,10 +142,15 @@ impl Made {
         }
     }
 
-    pub(crate) fn starts(self) -> Result<World, NotRead> {
+    /// The host of the place.
+    pub(crate) fn host(&self) -> Host {
         let place = Place::from_json(&self.place).expect("the place");
         let own = Pack::from_json(PACK).expect("the pack");
-        let host = Host::new(place, vec![own, cotl_rules::clock()]).expect("the host");
+        Host::new(place, vec![own, cotl_rules::clock()]).expect("the host")
+    }
+
+    pub(crate) fn starts(self) -> Result<World, NotRead> {
+        let host = self.host();
         let sources = self.files.iter();
         let sources: Vec<Source<'_>> = sources.map(|(name, text)| Source { name, text }).collect();
         let zone = Rc::new(Clocks::default());
@@ -157,7 +165,8 @@ impl Made {
         }
         let setup = setup
             .worked_out(self.worked_out)
-            .says_why_not(self.says_why_not);
+            .says_why_not(self.says_why_not)
+            .apart(self.apart);
         let rules = Rules::new(&sources, setup, self.now())?;
         Ok(World {
             rules,
@@ -168,6 +177,7 @@ impl Made {
             kept: 0,
             awaited: 0,
             opens_at: None,
+            uses: BTreeMap::new(),
         })
     }
 }
@@ -187,6 +197,8 @@ pub(crate) struct World {
     awaited: i64,
     /// The text of the note that opens the door once it is done.
     pub(crate) opens_at: Option<String>,
+    /// The uses that are to be done apart, by their numbers.
+    pub(crate) uses: BTreeMap<u64, UseApart>,
 }
 
 /// Rules that are read, at a place that keeps.
@@ -466,6 +478,13 @@ impl World {
             Output::Next { number, stream, .. } => format!("{number}: next of {stream}"),
             Output::Close { stream, .. } => format!("close {stream}"),
             Output::GiveUp { number, .. } => format!("give up {number}"),
+            Output::Use {
+                number, run, of, ..
+            } => {
+                self.uses.insert(number, of);
+                format!("{number}: use for run {run}")
+            }
+            Output::EndUse { number, .. } => format!("end use {number}"),
             Output::Answer {
                 event,
                 answer,

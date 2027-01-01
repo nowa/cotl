@@ -7,6 +7,19 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.6-alpha.1
+
+2027 年 1 月 2 日。
+
+### 宿主新增
+
+- **`cotl serve` 在其他核心上执行带 `parallel` 的调用**（见[挂载点](../reference/serve.md#挂载点place)），同时继续处理别的事件。此前挂载点限定了每次运行的用量，这些调用只能在该次运行内轮流执行。现在一次运行与它的各次调用共用同一份限额：用量与轮流执行时相同，是否超出上限也相同（见[执行步骤](../reference/steps.md)）。
+- **Rust：** 内嵌 cotl 的程序可以用 `Run::apart_within_limits` 与 `Setup::apart` 做到同样的事（见[嵌入](../design/embedding.md#运行规则)）。不使用它们时没有变化。
+
+### 变更
+
+- 在设有限额的挂载点，带 `parallel` 的调用得到的入参与交回的值，按宿主交给运行的数据计量，轮流执行时也是如此。
+
 ## 0.2.5
 
 2027 年 1 月 2 日。

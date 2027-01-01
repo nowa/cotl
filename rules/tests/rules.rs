@@ -1,6 +1,7 @@
 //! What a program is told that sets rules off with this crate (RFC 0019, "The rules in
 //! a program of one's own"), on a clock that a test moves.
 
+mod apart;
 mod gathered;
 mod judged;
 mod outlasts;

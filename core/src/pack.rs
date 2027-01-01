@@ -186,6 +186,9 @@ pub struct Action {
     /// Whether a run may wait for its host at a use. With `false` in the pack the host
     /// does the action at once.
     pub(crate) waits: bool,
+    /// Whether the host asks a program or the source of its events for it, over a pipe that
+    /// it has alone: a use in another thread could not. [`crate::Host::new`] says so.
+    pub(crate) is_asked_for: bool,
 }
 
 impl Action {
@@ -784,6 +787,7 @@ impl Action {
                 .get("of_run")
                 .map_or(Ok(false), |of_run| of_run.bool())?,
             waits: node.get("waits").map_or(Ok(true), |waits| waits.bool())?,
+            is_asked_for: false,
         })
     }
 }

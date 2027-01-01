@@ -63,7 +63,11 @@ struct Seat {
     stop: AtomicBool,
     /// The signal by which the host told the thread that the run is being ended, or
     /// 0: one that the system sent to no one, as when what read the output has gone.
+    /// Below 0 it is a signal that the system sent to the programs of the thread itself.
     told: AtomicI32,
+    /// Whether the host says when the thread ends what it does: no signal that ends a run
+    /// comes to it then.
+    led: AtomicBool,
     /// A signal that the thread is to take as one that came, or 0: the host of a
     /// process says so when it waits no longer, and so does its end.
     pressed: AtomicI32,
@@ -75,6 +79,7 @@ static SEAT_OF: [Seat; SEATS] = [const {
         not_taken: AtomicI32::new(0),
         stop: AtomicBool::new(false),
         told: AtomicI32::new(0),
+        led: AtomicBool::new(false),
         pressed: AtomicI32::new(0),
     }
 }; SEATS];
@@ -170,7 +175,8 @@ pub(crate) struct Taken {
 }
 
 /// The handler of every signal that the host takes: two bytes into the pipe of each
-/// seat, the signal's number and whether a process sent it.
+/// seat, the signal's number and whether a process sent it. A seat whose thread is led by the
+/// host gets none of [`ENDS`].
 ///
 /// A program that is started is for a moment a copy of the host, with this handler
 /// and the pipes: from when the host is forked until the system starts the program
@@ -220,7 +226,7 @@ extern "C" fn taken(signal: libc::c_int, info: *mut libc::siginfo_t, _: *mut lib
         } else {
             SINCE.store(now, Ordering::Release);
         }
-        for seat in &SEAT_OF[..seated] {
+        for seat in SEAT_OF[..seated].iter().filter(|seat| !is_led(seat)) {
             seat.not_taken.fetch_add(1, Ordering::AcqRel);
             seat.stop.store(true, Ordering::Release);
         }
@@ -242,6 +248,9 @@ extern "C" fn taken(signal: libc::c_int, info: *mut libc::siginfo_t, _: *mut lib
     unsafe {
         let errno = *errno_place();
         for seat in &SEAT_OF[..seated] {
+            if ENDS.contains(&signal) && is_led(seat) {
+                continue;
+            }
             let fd = seat.wake.load(Ordering::Acquire);
             if fd >= 0 {
                 libc::write(fd, bytes.as_ptr().cast(), bytes.len());
@@ -323,11 +332,19 @@ pub(crate) fn nudge(seat: usize) {
     }
 }
 
+/// Whether the host says when the thread of a seat ends what it does.
+fn is_led(seat: &Seat) -> bool {
+    seat.led.load(Ordering::Acquire)
+}
+
 /// Tells the thread of a seat that the run is being ended, as a signal that came to
 /// it would: its word is set, and its loop takes the signal with those that came.
-pub(crate) fn tell(seat: usize, signal: i32) {
+/// `goes_on` says that the programs of the thread are to be sent the signal: not where the
+/// system sent it to them already.
+pub(crate) fn tell(seat: usize, signal: i32, goes_on: bool) {
     let told = &SEAT_OF[seat];
-    told.told.store(signal, Ordering::Release);
+    let said = if goes_on { signal } else { -signal };
+    told.told.store(said, Ordering::Release);
     told.not_taken.fetch_add(1, Ordering::AcqRel);
     told.stop.store(true, Ordering::Release);
     nudge(seat);
@@ -511,8 +528,9 @@ impl Signals {
     /// The signals for a thread that does uses apart from the run: a seat of its
     /// own, which is given back when these signals are let go. The signals were
     /// taken by the loop of the host before. The loop takes the seat, and the thread
-    /// sits down on it with [`Signals::sit`].
-    pub(crate) fn seat_for_a_thread() -> io::Result<Self> {
+    /// sits down on it with [`Signals::sit`]. With `led` no signal that ends a run comes to
+    /// it, and the loop says when the thread ends what it does ([`tell`]).
+    pub(crate) fn seat_for_a_thread(led: bool) -> io::Result<Self> {
         let free = FREE.lock().unwrap_or_else(PoisonError::into_inner).pop();
         if let Some((seat, pipe)) = free {
             let signals = Self {
@@ -521,6 +539,7 @@ impl Signals {
                 half: Cell::new(None),
                 _held: None,
             };
+            SEAT_OF[seat].led.store(led, Ordering::Release);
             // What came for the thread that sat here before is not for the next.
             let _ = signals.came();
             return Ok(signals);
@@ -532,6 +551,7 @@ impl Signals {
             // The pipe was given to no one, and is closed as it goes.
             return Err(io::Error::other("no seat is free for a thread"));
         }
+        SEAT_OF[seat].led.store(led, Ordering::Release);
         Ok(Self {
             pipe: seated(seat, pipe),
             seat,
@@ -617,8 +637,8 @@ impl Signals {
             let told = seat.told.swap(0, Ordering::AcqRel);
             if told != 0 {
                 came.push(Taken {
-                    signal: told,
-                    by_a_process: true,
+                    signal: told.abs(),
+                    by_a_process: told > 0,
                     ends: true,
                     told: true,
                 });
@@ -2626,7 +2646,7 @@ mod tests {
         let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
         // The first seat is that of the loop of a host, with its pipe.
         let first = first_seat().expect("the pipe of the first seat");
-        let signals = Signals::seat_for_a_thread().expect("a seat");
+        let signals = Signals::seat_for_a_thread(false).expect("a seat");
         let seat = signals.seat();
         let pipe = PIPE_OF[seat].get().expect("the seat has a pipe");
         // The signals read one end of that pipe, which is not the pipe of the first
@@ -2659,7 +2679,7 @@ mod tests {
         );
         // Whichever seat the next thread is given, it reads the pipe of that seat.
         drop(signals);
-        let next = Signals::seat_for_a_thread().expect("a seat");
+        let next = Signals::seat_for_a_thread(false).expect("a seat");
         let pipe = PIPE_OF[next.seat()].get().expect("the seat has a pipe");
         assert_eq!(next.fd().as_raw_fd(), pipe.read.as_raw_fd());
     }
@@ -2674,16 +2694,16 @@ mod tests {
         SEATED.fetch_max(1, Ordering::AcqRel);
         for _ in 0..30 {
             let seats: Vec<Signals> = (0..4)
-                .map(|_| Signals::seat_for_a_thread().expect("a seat"))
+                .map(|_| Signals::seat_for_a_thread(false).expect("a seat"))
                 .collect();
             for signals in &seats {
                 assert!(signals.seat() >= 1 && signals.seat() < SEATS);
                 numbers.insert(signals.seat());
-                tell(signals.seat(), TERM);
+                tell(signals.seat(), TERM, true);
             }
             // A seat that was told and is taken again has nothing to take.
             drop(seats);
-            let again = Signals::seat_for_a_thread().expect("a seat");
+            let again = Signals::seat_for_a_thread(false).expect("a seat");
             assert_eq!(came_to(&again), Vec::new());
         }
         assert!(numbers.len() <= 8, "{numbers:?}");

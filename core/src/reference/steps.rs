@@ -1132,6 +1132,7 @@ impl Machine {
             let mut put_off = Open::new(deferred);
             put_off.is_deferred = true;
             frame.doing.push(Doing::Block(put_off));
+            cx.work.puts_off(true);
             return None;
         }
         let Some(Doing::Block(open)) = frame.doing.pop() else {
@@ -1160,6 +1161,9 @@ impl Machine {
             // The host ended the run in the middle of deferred steps, and the
             // `defer` that the run was at is over: the run leaves its blocks from
             // here, as it would have where it was ended.
+            if cx.work.has_purse() {
+                cx.work.puts_off(self.is_put_off());
+            }
             if self.ends_after && !self.is_put_off() {
                 self.ends_after = false;
                 self.ended_below = self.frames.len();
@@ -2021,7 +2025,7 @@ impl Machine {
         // One try of the use.
         match (&call.action, &calling.given) {
             (Callee::OfPack { action, .. }, Some(Given::OfPack(args))) => {
-                if let Err(failure) = counts.call() {
+                if let Err(failure) = counts.call(cx.work) {
                     return self.use_failed(cx, counts, failure);
                 }
                 if let Err(failure) = args.hand_out(cx.work) {

@@ -611,6 +611,12 @@ pub(crate) struct Action {
     /// with `concurrent` or `parallel` stands in its steps, or in those of an action
     /// that it reaches. [`mark_actions`] says so, once the files are loaded.
     pub(crate) side_by_side: bool,
+    /// Whether a use of it may wait for a time or for a change, and whether it may use an
+    /// action that the host asks a program or its source for: in its steps, or in those of an
+    /// action that it reaches. The one keeps its uses in a run that is held to `units` or to
+    /// `calls`, and the other in every run. [`mark_actions`] says this too.
+    pub(crate) may_rest: bool,
+    pub(crate) asks_outside: bool,
     /// Whether a step uses it as a whole, as a function is used: neither it nor an action
     /// that it uses waits. [`mark_actions`] says this too.
     pub(crate) is_used_whole: bool,
@@ -647,6 +653,8 @@ pub(crate) fn mark_actions(forms: &mut [Form]) {
             let uses = form.uses_of(action.block);
             marks[user].side_by_side = uses.side_by_side;
             marks[user].waits = uses.waits;
+            marks[user].rests = uses.rests;
+            marks[user].asks_outside = uses.asks_outside;
             for (form, action, is_plain) in uses.of_files {
                 let used = &mut marks[firsts[form as usize] + action as usize];
                 let before = used.last_user.replace(users.len() as u32);
@@ -661,6 +669,8 @@ pub(crate) fn mark_actions(forms: &mut [Form]) {
     }
     if !users.is_empty() {
         said_of_users(&mut marks, &users, |of| &mut of.side_by_side);
+        said_of_users(&mut marks, &users, |of| &mut of.rests);
+        said_of_users(&mut marks, &users, |of| &mut of.asks_outside);
     }
     // Most files use no action of theirs so, and nothing is looked at for them.
     if any_plainly {
@@ -669,6 +679,8 @@ pub(crate) fn mark_actions(forms: &mut [Form]) {
     for (form, first) in forms.iter_mut().zip(&firsts) {
         for (action, of) in form.actions.iter_mut().zip(&marks[*first..]) {
             action.side_by_side = of.side_by_side;
+            action.may_rest = of.rests;
+            action.asks_outside = of.asks_outside;
             action.is_used_whole = of.plainly && !of.waits;
         }
         if any_plainly {
@@ -690,6 +702,8 @@ pub(crate) fn mark_actions(forms: &mut [Form]) {
 struct Marks {
     side_by_side: bool,
     waits: bool,
+    rests: bool,
+    asks_outside: bool,
     /// Whether a step uses it plainly.
     plainly: bool,
     /// The last of those that use it, in the list of all uses.
@@ -735,6 +749,10 @@ struct Uses {
     side_by_side: bool,
     /// Whether one of them needs the host, waits, is put off or ends the run.
     waits: bool,
+    /// Whether one of them waits for a time or for a change, the `wait` of a `retry` too.
+    rests: bool,
+    /// Whether one of them uses an action that the host asks a program or its source for.
+    asks_outside: bool,
     /// The actions of files that they use, each with whether that is a plain use.
     of_files: Vec<(u32, u32, bool)>,
 }
@@ -752,6 +770,8 @@ pub(crate) struct PackAction {
     /// made again looks, since its answer may be older than the pack. `None` where any
     /// value will do, as with most actions.
     pub(crate) gives: Option<Box<Schema>>,
+    /// Whether the host asks a program or the source of its events for it.
+    pub(crate) is_asked_for: bool,
 }
 
 /// An event that sets a rule off, with what it is asked for.
@@ -973,20 +993,27 @@ impl Form {
                 uses.side_by_side |= call.each.as_ref().is_some_and(|each| each.most.is_some());
                 let is_plain = call.is_plain();
                 uses.waits |= !is_plain;
+                uses.rests |= call
+                    .retry
+                    .as_ref()
+                    .is_some_and(|retry| retry.wait.is_some());
                 match &call.action {
                     Callee::OfFile { form, action, .. } => {
                         uses.of_files.push((*form, *action, is_plain));
                     }
-                    Callee::OfPack { .. } => uses.waits = true,
+                    Callee::OfPack { action, .. } => {
+                        uses.waits = true;
+                        uses.asks_outside |= self.pack_actions[*action as usize].is_asked_for;
+                    }
                 }
             }
-            Step::Keep { .. }
-            | Step::ForStream { .. }
-            | Step::Wait(_)
-            | Step::Every(_)
-            | Step::WaitUntil { .. }
-            | Step::Defer(_)
-            | Step::Stop => uses.waits = true,
+            Step::Wait(_) | Step::Every(_) | Step::WaitUntil { .. } => {
+                uses.waits = true;
+                uses.rests = true;
+            }
+            Step::Keep { .. } | Step::ForStream { .. } | Step::Defer(_) | Step::Stop => {
+                uses.waits = true
+            }
             Step::Let { .. }
             | Step::Set { .. }
             | Step::Free(_)

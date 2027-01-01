@@ -248,6 +248,53 @@ action _work(n: int) {
     assert!(!asked.iter().any(|line| line.ends_with(" 4")), "{asked:?}");
 }
 
+/// A use finds the word in what it computes before it asks anything, and the run awaits the one
+/// beside it. It has the word by then: a host that puts it back, and ends the run in another
+/// way, has ended the run all the same.
+#[test]
+fn a_word_that_is_put_back_while_a_use_is_awaited_has_ended_the_run() {
+    static WORD: AtomicBool = AtomicBool::new(false);
+    let source = r#"
+action main() {
+  defer { say "left main" }
+  echo spins(n) each n in [1, 2] concurrent 2
+  say "never"
+}
+fn spins(n) {
+  if n == 2 { while true { } }
+  return n
+}
+"#;
+    for ends in [false, true] {
+        let loaded = loaded(source);
+        let mut run = loaded.start("main", Record::default()).expect("main");
+        run.stop_at(&WORD);
+        let mut desk = Desk::new(&WORD);
+        let Needs::Call { id, .. } = run.go(None, &mut desk, &Ahead(0)) else {
+            panic!("the first use asks");
+        };
+        WORD.store(true, Ordering::Relaxed);
+        assert!(matches!(run.go(None, &mut desk, &Ahead(0)), Needs::Answers));
+        assert!(!WORD.load(Ordering::Relaxed), "the run has the word");
+        if ends {
+            let needs = run.end(&mut desk, &Ahead(0));
+            assert!(
+                matches!(needs, Needs::Call { deferred: true, .. }),
+                "{needs:?}"
+            );
+            continue;
+        }
+        let gave = Some((id, Reply::Gave(Value::None)));
+        let Needs::Call { id, deferred, .. } = run.go(gave, &mut desk, &Ahead(0)) else {
+            panic!("the deferred step of the run is done");
+        };
+        assert!(deferred);
+        let over = run.go(Some((id, Reply::Gave(Value::None))), &mut desk, &Ahead(0));
+        assert!(matches!(over, Needs::Failed(_)), "{over:?}");
+        assert!(run.is_stopped());
+    }
+}
+
 #[test]
 fn a_fact_that_fails_with_a_limit_while_the_word_is_set_ends_the_run() {
     static WORD: AtomicBool = AtomicBool::new(false);
