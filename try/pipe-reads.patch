@@ -1,8 +1,8 @@
 diff --git c/cli/tests/run.rs w/cli/tests/run.rs
-index 6426f011..92b269e5 100644
+index 6426f011..016a1b54 100644
 --- c/cli/tests/run.rs
 +++ w/cli/tests/run.rs
-@@ -1239,6 +1239,38 @@ action _reads(n: int) {{
+@@ -1239,6 +1239,93 @@ action _reads(n: int) {{
      }
  }
  
@@ -38,10 +38,65 @@ index 6426f011..92b269e5 100644
 +    assert!(writes.status().success());
 +}
 +
++/// A standard input whose reads do not wait may be read by others too. One that finds nothing
++/// there, as another has taken the line, waits on: that is not the end of the input.
++#[test]
++fn an_input_that_others_read_too_ends_where_it_is_closed() {
++    use std::os::unix::fs::OpenOptionsExt;
++    let scratch = Scratch::new("others");
++    let closed = scratch.0.join("closed");
++    for (at, read) in [
++        "for line in script.lines { out.print line }",
++        "out.print trim(script.input)",
++    ]
++    .into_iter()
++    .enumerate()
++    {
++        let pipe = scratch.0.join(format!("pipe-{at}"));
++        let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
++        assert!(made.success());
++        let mut reads = std::fs::File::options();
++        let reads = reads.read(true).custom_flags(libc::O_NONBLOCK).open(&pipe);
++        let reads = reads.unwrap();
++        let mut writes = std::fs::File::options().write(true).open(&pipe).unwrap();
++        let script = scratch.script(&format!(
++            "{read}\n  out.print f\"closed {{file.exists(\"{}\")}}\"",
++            closed.display()
++        ));
++        let tools: Vec<_> = std::iter::repeat_with(|| {
++            let mut tool = cotl();
++            tool.args(["run", &script])
++                .stdin(reads.try_clone().unwrap())
++                .stdout(Stdio::piped())
++                .stderr(Stdio::piped())
++                .started()
++        })
++        .take(8)
++        .collect();
++        for number in 0..20 {
++            std::thread::sleep(Duration::from_millis(40));
++            writes
++                .write_all(format!("line {number}\n").as_bytes())
++                .unwrap();
++        }
++        std::fs::write(&closed, "").unwrap();
++        drop(writes);
++        let mut given = 0;
++        for tool in tools {
++            let ended = tool.ended();
++            assert_eq!(ended.status.code(), Some(0), "{read}: {}", err(&ended));
++            assert!(out(&ended).ends_with("closed true\n"), "{read}: {ended:?}");
++            given += out(&ended).matches("line ").count();
++        }
++        assert_eq!(given, 20, "{read}");
++        std::fs::remove_file(&closed).unwrap();
++    }
++}
++
  /// A pipe that the script was given by its number is open in the program that gave it too, and
  /// the reads of that program wait as they did.
  #[test]
-@@ -1294,18 +1326,21 @@ fn a_deferred_step_waits_at_a_pipe_until_one_more_signal() {
+@@ -1294,18 +1381,21 @@ fn a_deferred_step_waits_at_a_pipe_until_one_more_signal() {
      let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
      assert!(made.success());
      let pipe = pipe.to_str().unwrap();

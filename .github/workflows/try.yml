@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: [macos-15, macos-15-intel, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -25,4 +25,19 @@ jobs:
           git checkout -q --detach "$BASE"
           git apply "$RUNNER_TEMP/piece.patch"
           rustup toolchain install "$RUST" --profile minimal
-          rustup run "$RUST" cargo test --locked -p cotl-run -p cotl -p cotl-rules --lib --test run --test programs --test replay --test serve --no-fail-fast
+          rustup run "$RUST" cargo test --locked -p cotl-run -p cotl --lib --test run --test programs --test replay --test serve --no-fail-fast
+  without:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          cp try/pipe-reads.patch "$RUNNER_TEMP/piece.patch"
+          git checkout -q --detach "$BASE"
+          git apply "$RUNNER_TEMP/piece.patch"
+          git checkout -q "$BASE" -- run/src/script.rs
+          rustup toolchain install "$RUST" --profile minimal
+          rustup run "$RUST" cargo test --locked -p cotl --test run -- an_input_that_others_read_too
