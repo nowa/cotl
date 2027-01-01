@@ -253,6 +253,7 @@ base64.encode(b, url?)  base64.decode(t, url?)      # url=true has - and _, and 
 hash.sha256(b)  hash.hmac_sha256(b, key)    # 32 bytes, from bytes
 hash.same(a, b)          # whether two signatures are the same; never compare them with ==
 bytes.list(b)  bytes.of(list)      # bytes as a list of ints from 0 to 255, and back
+bytes.part(b, from, count)         # just so many bytes, or bad_input; slice gives what there is
 bytes.int(b, order, signed?)       # 1 to 8 bytes as an int; order is "big" or "little"
 bytes.of_int(n, size, order, signed?)       # and back, as so many bytes
 json.parse(t)  json.text(x, indent?)
@@ -324,7 +325,7 @@ example path.stem("a/b.tar.gz") gives "b.tar"
 example path.ext("a/b.tar.gz") gives "gz"
 example shell.words("git commit -m 'a b'") gives ["git", "commit", "-m", "a b"]
 example hex.encode(hash.sha256(utf8.encode("abc"))) starts "ba7816bf" gives true
-example bytes.int(slice(x"89 00 00 01 02", 1, 5), "big") gives 258
+example bytes.int(bytes.part(x"89 00 00 01 02", 1, 4), "big") gives 258
 example split(x"61 00 62", x"00") gives [x"61", x"62"]
 example json.text({a: [1, none]}) gives "{\"a\": [1, null]}"
 example csv.parse("name,size\n\"a, b\",12\n") gives [{name: "a, b", size: "12"}]

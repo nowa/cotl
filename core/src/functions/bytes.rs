@@ -1,8 +1,8 @@
 //! The functions of bytes: `utf8`, `hex`, `base64`, `hash` and `bytes`, and what `split`,
 //! `join` and `slice` do with bytes.
 
-use super::PARTS;
 use super::given::{Given, push};
+use super::{PART_COUNT, PART_FROM, PARTS};
 use crate::bytes::{Bytes, SHORT, Sought};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::sha256::{HmacSha256, Sha256};
@@ -376,6 +376,29 @@ fn part(bytes: &Bytes, from: usize, to: usize, work: &mut Work) -> Bytes {
 pub(super) fn slice(bytes: &Bytes, from: usize, to: usize, work: &mut Work) -> Fallible<Value> {
     work.count(1)?;
     Ok(Value::Bytes(part(bytes, from, to, work)))
+}
+
+/// `bytes.part`: so many bytes, or a failure. It counts as `slice` does.
+pub(super) fn whole_part(given: &Given<'_>, _: &dyn Zone, work: &mut Work) -> Fallible<Value> {
+    let (bytes, from, count) = (given.bytes(0)?, given.int(1)?, given.int(2)?);
+    work.count(1)?;
+    for (given_as, least) in [(from, PART_FROM), (count, PART_COUNT)] {
+        if given_as < least.number {
+            let message = format!("{}, and this is {given_as}", least.why);
+            return Err(given.fail(FailureCode::BadInput, &message));
+        }
+    }
+    // Two numbers from 0 on: their sum is no number below 0.
+    let end = from as u64 + count as u64;
+    let there = bytes.len();
+    if end > there as u64 {
+        let s = if count == 1 { "" } else { "s" };
+        let message = format!(
+            "to take {count} byte{s} from place {from} there have to be {end}, and there are {there}"
+        );
+        return Err(given.fail(FailureCode::BadInput, &message));
+    }
+    Ok(Value::Bytes(part(bytes, from as usize, end as usize, work)))
 }
 
 /// `split` of bytes, which counts the bytes that it goes through: up to its last cut, or all

@@ -689,7 +689,8 @@ $ sed -n 2,5p last.rec
 | `open(p, "rb").read()`、`open(p, "wb").write(b)` | `file.bytes(path)`、`file.write path text=b` |
 | `sys.stdin.buffer.read()`、`sys.stdout.buffer.write(b)` | `script.bytes`、`out.write b` |
 | `subprocess.check_output([…])`，输出不是文本时 | `proc.bytes […] as b` |
-| `hmac.compare_digest(a, b)`、`int.from_bytes(b[:4], "big")` | `hash.same(a, b)`、`bytes.int(slice(b, 0, 4), order="big")` |
+| `hmac.compare_digest(a, b)`、`int.from_bytes(b[:4], "big")` | `hash.same(a, b)`、`bytes.int(bytes.part(b, 0, 4), order="big")` |
+| `struct.unpack_from(">I", b, 16)` | `bytes.int(bytes.part(b, 16, 4), order="big")` |
 | `class` 类定义，以及把函数赋给变量传递 | 不支持：用 `record` 表示结构化数据，直接调用文件顶层定义的函数 |
 | `requests`、`urllib` | 版本 0 暂未内置网络包：改用 `proc.read ["curl", "-fsS", url]` |
 | `sys.exit(2)`、`parser.error(…)` | `script.fail "why" status=2` |

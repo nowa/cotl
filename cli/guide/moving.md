@@ -187,7 +187,8 @@ action serve(port: int = 8000) {
 | `open(p, "rb").read()`, `open(p, "wb").write(b)` | `file.bytes(log)`, `file.write log text=x"0a"` |
 | `sys.stdin.buffer.read()`, `sys.stdout.buffer.write(b)` | `script.bytes`, `out.write x"0a"` |
 | `subprocess.check_output([…])` of what is no text | `proc.bytes ["cmd"] as b` |
-| `hmac.compare_digest(a, b)`, `int.from_bytes(b[:4], "big")` | `hash.same(x"01", x"02")`, `bytes.int(slice(x"0a", 0, 4), order="big")` |
+| `hmac.compare_digest(a, b)`, `int.from_bytes(b[:4], "big")` | `hash.same(x"01", x"02")`, `bytes.int(bytes.part(x"00 00 01 02", 0, 4), order="big")` |
+| `struct.unpack_from(">I", b, 16)` | `bytes.int(bytes.part(file.bytes("a.png"), 16, 4), order="big")` |
 | `open(p).read()`, `json.load(open(p))` | `file.read(log)`, `json.parse(file.read(log))` |
 | `csv.DictReader(f)`, `csv.reader(f)` | `csv.parse(file.read(log))`, `csv.rows(file.read(log))`; every field is a text. Between tabs: `csv.parse(file.read(log), sep="\t")` |
 | `csv.DictWriter(f, names)` with its rows | `file.write log text=csv.text(xs, columns=["a", "b"])` |

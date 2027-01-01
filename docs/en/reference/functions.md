@@ -47,6 +47,7 @@ description: "Every function of the language, with what it takes, what it gives 
 | `hash.sha256(b)`, `hash.hmac_sha256(b, key)` | SHA-256 and HMAC-SHA-256, each as 32 bytes. Both arguments are bytes, and a text is given as `utf8.encode(t)`. |
 | `hash.same(a, b)` | Whether two sequences of bytes are the same, in a time that depends on their lengths alone and not on where they differ: for comparing signatures. |
 | `bytes.list(b)`, `bytes.of(list)` | The bytes as a list of `int`s from 0 to 255, and back. A number outside fails with `out_of_range`, and `65.0` with `wrong_kind`. |
+| `bytes.part(b, from, count)` | Exactly `count` bytes of `b` from the place `from` on. Where fewer are there it fails with `bad_input`, and `slice` gives what there is. Places are counted from 0, and none from the end. |
 | `bytes.int(b, order, signed?)`, `bytes.of_int(n, size, order, signed?)` | One to eight bytes as an `int`, and back. `order` is `"big"` or `"little"`, and is always given. `signed` is `false` where it is left out, and with `true` the bytes are a two's complement. |
 | `json.parse(t)`, `json.text(x, indent?)` | A value from JSON, and JSON from a value. |
 | `csv.parse(t, sep?)`, `csv.rows(t, sep?)` | The rows of a text of CSV: as records, with the names that the first row has, or as lists, the first row as every other. Every field is a text. |
@@ -87,6 +88,20 @@ example find([[1], []], []) gives 1
   - A number that does not fit fails with `out_of_range`, and nothing is cut off: an `n` that `size` bytes do not hold, which without `signed` is each number below zero; eight bytes whose highest bit is 1 without `signed`, since the greatest `int` is 2^63 − 1; and a count of bytes that is not from 1 to 8.
   - Any other `order` or `invalid` is `bad_arguments` where it is written, and fails with `bad_input` where it is computed.
   - For a file that is larger than a value may be there are `file.sha256(path)`, which gives lower-case hexadecimal digits, as a release page has them, and `file.hmac_sha256(path, key)`, which gives 32 bytes. Both read the file without holding it.
+- **A part of some bytes that has to be there as a whole.** In a binary format the places and the lengths mostly come from the data itself. Where the data is cut off, `slice` gives the few bytes that are left, and `bytes.int` reads them as a number like any other: the result is wrong, and nothing tells of it. `bytes.part` fails there.
+  - Where too few bytes are left it fails with `bad_input`, and the message says how many were to be taken, from which place, and how many there are. A `from + count` that no `int` holds is too many as well, and not `out_of_range`.
+  - A `from` or a `count` below zero is `bad_arguments` where it is written, and fails with `bad_input` where it is computed. `slice` and `file.bytes` count such a `from` from the end. Here it mostly is a length that came out wrong, and would take another part.
+  - With a `count` of 0 it gives `x""` for a `from` from 0 to `len(b)`, and fails with `bad_input` for a greater one.
+
+```cotl
+# A message: the length of its text in two bytes, then the text.
+fn message(b: bytes) = utf8.decode(bytes.part(b, 2, bytes.int(bytes.part(b, 0, 2), "big")))
+
+example message(x"0002 6f6b") gives "ok"
+example message(x"0002 6f") ?? none gives none
+example message(x"00") ?? none gives none
+```
+
 - A function that is not there is an error when the file is read, `no_function`, with `nearest`. A value followed by a dot and a function, as in `cwd.split("/")`, is that error, with the `hint` `split(cwd, "/")`. A name that other languages have for what is written another way here has that way in its finding. Where a function of this language takes what is given and means the same by it, as for `json.stringify(x)`, `parseInt(t, 16)`, `length(xs)` and `strip(t)`, that is the `fix`, which puts its name there; where it does not, the `hint` has its parameters, as for `JSON.stringify(x, 2)`, whose second argument is no `indent`. For `starts_with`, `ends_with`, `contains`, `map`, `filter`, `push` and others of their kind the `hint` writes the form, with what is given where that is short: `t.startsWith("a")` is `t starts "a"`, `contains(xs, x)` is `x in xs`, `xs.map(x => x + 1)` is `[x + 1 for x in xs]`, and `xs.push(x)` is `xs + [x]`, or `set xs += [x]` among the steps. A function of the file, or a fact of the place, that has such a name is that one.
 - A wrong number of arguments, or an argument whose kind is known to be wrong ([The language: kinds known ahead](types.md)), is an error when the file is read, `bad_arguments`.
 - **CSV as it is read.** A row ends with its line, at `\n` or `\r\n`. `sep` is the one character between two fields, a comma where it is left out. A field that begins with `"` goes on to the `"` that closes it, over the ends of lines as well, and two quotes in it are one; a quote at any other place is a character like others. Empty lines are passed over, and so is a byte order mark at the head of the text. No field is taken for a number or a date: `int(row.size)` says where one is meant. What would lose a field without a word fails with `bad_input`, and the message names the line: for `csv.parse`, a row with more or fewer fields than the first, and a name that the first row has twice; for both, a quote that is not closed, and a character behind the quote that closes a field.
