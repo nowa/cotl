@@ -101,7 +101,7 @@ fn a_pattern_is_no_value_under_its_name_either() {
     folder.file("lib.cotl", LIB);
     let no_value = |name: &str| {
         format!(
-            "`{name}` names a pattern, and a pattern is no value: it stands on the right of `matches`, and as an argument of `re.find`, `re.all` and `re.replace`"
+            "`{name}` names a pattern, and a pattern is no value: it stands on the right of `matches`, and as an argument of `re.find`, `re.all`, `re.places` and `re.replace`"
         )
     };
     for (line, at, name) in [

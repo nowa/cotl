@@ -1,6 +1,8 @@
 //! Values that a file computes: its functions, the functions that are given to
 //! functions, the units that are counted, and what a limit does.
 
+use std::time::{Duration, Instant};
+
 use cotl_core::tools::load_of_any_kinds;
 use cotl_core::{
     Ahead, Computed, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded, Place,
@@ -274,6 +276,37 @@ fn a_value_gives_what_it_says() {
         (
             r#"[m.text for m in re.all("a1b22", re"\d+")]"#,
             r#"["1", "22"]"#,
+        ),
+        // The places are those of characters, whatever a character takes in bytes.
+        (
+            r#"re.places("é1 b22", re"\d+")"#,
+            r#"[{text: "1", groups: [], from: 1, to: 2}, {text: "22", groups: [], from: 4, to: 6}]"#,
+        ),
+        (
+            r#"re.places("日本=😀=x", re"(=)(y)?")"#,
+            r#"[{text: "=", groups: ["=", none], from: 2, to: 3}, {text: "=", groups: ["=", none], from: 4, to: 5}]"#,
+        ),
+        // An empty match begins where it ends, and one may stand at the end of the text.
+        (
+            r#"[[m.from, m.to] for m in re.places("éab", re"b?")]"#,
+            "[[0, 0], [1, 1], [2, 3]]",
+        ),
+        (
+            r#"[[m.from, m.to] for m in re.places("é", re"$")]"#,
+            "[[1, 1]]",
+        ),
+        (r#"re.places("", re"a")"#, "[]"),
+        (
+            r#"[[m.from, m.to] for m in re.places("", re"a*")]"#,
+            "[[0, 0]]",
+        ),
+        (
+            r#"(let t = "añ ñb ñ"; all m in re.places(t, re"ñ\w?") where slice(t, m.from, m.to) == m.text)"#,
+            "true",
+        ),
+        (
+            r#"(let t = "añ ñb ñ"; [{text: m.text, groups: m.groups} for m in re.places(t, re"(ñ)")] == re.all(t, re"(ñ)"))"#,
+            "true",
         ),
         ("count x in [1, 2, 3] where x > 1", "2"),
         ("count x in [1, 2, 3]", "3"),
@@ -574,6 +607,32 @@ fn a_value_that_fails_has_its_code() {
         };
         assert_eq!(told, wanted, "{value}");
     }
+}
+
+/// The characters before a match are counted from the match before it: a text of eight times
+/// as many matches takes eight times as long, and not 64 times.
+#[test]
+fn the_places_of_many_matches_are_counted_once() {
+    let took = |many: usize| {
+        let source = format!(
+            "let t = \"{}\"\nlet last = [m.to for m in re.places(t, re\"a\")][-1]\n",
+            "éa".repeat(many)
+        );
+        let begun = Instant::now();
+        let last = &computed(&source, None)[1];
+        let took = begun.elapsed();
+        assert!(
+            last.value
+                .as_ref()
+                .expect("a place")
+                .equals(&Value::Int(2 * many as i64))
+        );
+        took
+    };
+    let least = (0..3).map(|_| took(5_000)).min().unwrap_or_default();
+    let whole = (0..2).map(|_| took(40_000)).min().unwrap_or_default();
+    let most = least * 20 + Duration::from_millis(50);
+    assert!(whole < most, "{least:?}, {whole:?}");
 }
 
 #[test]

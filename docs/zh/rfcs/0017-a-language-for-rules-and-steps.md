@@ -624,6 +624,7 @@ example change(json.parse('{"kind": "copied"}')) fails {code: "bad_input"}
 | `csv.text(list, columns?, sep?)` | 将记录的列表或列表的列表写成 CSV 文本。 |
 | `toml.parse(t)`、`toml.text(record)` | 将 TOML 1.1.0 文本解析为记录，或将记录写成 TOML 文本。 |
 | `re.find(t, pattern)`、`re.all(t, pattern)`、`re.replace(t, pattern, new, exactly?)` | 正则查找与替换：`re.find` 返回首个匹配项的 `{text, groups}`（无匹配时报错失败）；`re.all` 返回全部匹配项列表；`re.replace` 将每处匹配替换为纯字面字符串 `new`（原样插入、不解析 `$1` 等反向引用），或交由内联映射 `m => VALUE`（入参 `m` 为 `{text, groups}`）动态生成替换文本。指定 `exactly` 时，实际处数与它不同就以 `bad_input` 失败。 |
+| `re.places(t, pattern)` | 全部匹配项的列表，每项是 `{text, groups, from, to}`。前两个字段与 `re.all` 相同；后两个是匹配在 `t` 中的起止位置，数法与 `find`、`slice` 相同，因此 `slice(t, m.from, m.to)` 就是 `m.text`。空匹配的 `from` 与 `to` 相等。不给出各分组的位置。 |
 | `time.parse(t)`、`time.text(time)` | 解析 RFC 3339 时间字符串为 `time`，或将 `time` 格式化为 RFC 3339 字符串。 |
 
 - 所有内置函数均为无状态纯函数：不读磁盘文件、不读系统时钟，也不访问任何宿主接口。
@@ -709,7 +710,7 @@ fn inline_code(line) {
 
 - **推导的结果**是一个值可能具有的类型集合。字面量就是它自身的类型；运算符与内置函数的结果类型以各自的表格为准；`clamp` 的结果取三个参数共同的类型，三个都是 `int` 时为 `int`，数值中含有 `num` 时为 `num`，三者之间不可能有大小顺序时报 `bad_arguments`；形参取其声明所接受的类型，函数形参未声明类型时可以是任意类型；文件自定义的函数与动作，结果取各个 `return` 的类型，若步骤可能执行到末尾而没有 `return`，再加上 `none`；事实取能力包声明的类型，能力包动作的返回值取 `gives` 声明的类型。`keep` 保留值可能由旧版文件写入，视为任意类型；类型无从得知的值同样视为任意类型。
 - **能力包声明的类型**对应序列化为该 JSON 类型的 cotl 值类型：`string` 对应 `text` 与 `time`，带 `"format": "date-time"` 时只对应 `time`，带 `"contentEncoding": "base64"` 时只对应 `bytes`；`integer` 对应 `int`；`number` 对应 `int`、`num` 与 `duration`。检查器以声明为准；宿主给出的值与声明不符属于宿主的错误，相应的用法在运行时失败。实现只能把这类声明用于诊断，不得当作已证实的类型去执行文件。
-- **元素与字段的类型。** 字面量列表的元素取所写各个值的类型，`[VALUE for …]` 的元素取 `VALUE` 的类型。`range`、`random.numbers` 与 `bytes.list` 的元素是 `int`；`split` 用于文本时元素是 `text`，用于字节序列时是 `bytes`；`lines`、`keys`、`path.ancestors`、`shell.words`、`shell.options` 的元素是 `text`；`entries`、`group`、`re.all`、`shell.calls`、`shell.seen` 的元素是 `record`；类型为 `words` 的形参，其元素是 `text`；`sort`、`reverse`、`unique`、`slice`、`random.order` 的结果沿用传入列表的元素类型。能力包类型中的 `items` 与 `properties` 分别给出列表元素与记录字段的类型。其余元素与字段一律视为任意类型；用 `set` 修改过名称内部的某个位置之后，该名称的所有元素与字段也都视为任意类型。
+- **元素与字段的类型。** 字面量列表的元素取所写各个值的类型，`[VALUE for …]` 的元素取 `VALUE` 的类型。`range`、`random.numbers` 与 `bytes.list` 的元素是 `int`；`split` 用于文本时元素是 `text`，用于字节序列时是 `bytes`；`lines`、`keys`、`path.ancestors`、`shell.words`、`shell.options` 的元素是 `text`；`entries`、`group`、`re.all`、`re.places`、`shell.calls`、`shell.seen` 的元素是 `record`；类型为 `words` 的形参，其元素是 `text`；`sort`、`reverse`、`unique`、`slice`、`random.order` 的结果沿用传入列表的元素类型。能力包类型中的 `items` 与 `properties` 分别给出列表元素与记录字段的类型。其余元素与字段一律视为任意类型；用 `set` 修改过名称内部的某个位置之后，该名称的所有元素与字段也都视为任意类型。
 - **由声明读取的记录是确定的，** 因为它由语言构造，不来自宿主。`release(x)` 的结果与这种类型的形参都具有声明的全部字段，类型确定且一定存在；`[TYPE]` 的元素在任意深度都具有该类型。名称像携带类型一样携带这些信息。
   - 用 `.` 或方括号中直接写出的名称**读取没有声明的字段**，报错误 `no_field`，附带 `nearest`；有相近的名称时附带 `fix`。之后写有 `??` 时同样报错，否则结果每次都是 `??` 右侧的值，拼错的名称不会被发现。
   - **类型不接受 `none` 的字段之后的 `??`** 报警告 `never_none`，前提是字段名直接写出，且记录是运行中的一个名称（形参，或步骤中由 `let`、`as` 给出的名称），本身不可能是 `none`。`let r = release(x) ?? none` 之后，`r` 可能是 `none`，因此 `r.tag_name ?? "unknown"` 是正确的写法，不报。文件顶层的 `let` 在读取处才求值，可能在那里失败，而 `??` 会接住这个失败，因此读取它的字段时也不报。
@@ -1472,6 +1473,8 @@ example {event: {command: "cargo test > out"}} gives none
 | `path.relative("/srv/app", "/srv/web/api")` | `"../../app"` |
 | `"ſ" matches re"(?i)[s]"` | `true`（忽略大小写时，方括号字符类的等价匹配规则与单字符完全一致） |
 | `re.replace("a1b22", re"\d+", "$1")` | `"a$1b$1"`（字符串替换值原样插入，不解析反向引用） |
+| `re.places("é1 b22", re"\d+")` | `[{text: "1", groups: [], from: 1, to: 2}, {text: "22", groups: [], from: 4, to: 6}]` |
+| `[slice("a,b", m.from) for m in re.places("a,b", re",")]` | `[",b"]` |
 | `[c.program for c in shell.seen("env -S 'git push -f' origin")]` | `["env", "git"]` |
 | `[c.program for c in shell.seen("echo 'git push -f' > f; sh f")]` | `["echo", "sh", "git"]` |
 | `shell.calls("export PATH=~/bin")` | 以 `bad_input` 失败 |
@@ -2012,3 +2015,4 @@ RFC 0016 获批时，[v0.1](https://nowa.im/cotty/zh/versions/v0.1/#版本范围
 - 2027-01-01：插值字符串的花括号内误写 `\"` 时，在该处报错并附带 `fix`（见[语言语法与词法](#语言语法与词法)）。此前只报告文本没有结束，不说原因。维护者已于 2027-01-01 确认本次修订。
 - 2027-01-01：新增文本块 `"""`、`'''`、`f"""`、`f'''` 与单行的 `f'…'`（见[语言语法与词法](#语言语法与词法)）。此前生成 SVG、XML 或配置文件时，只能逐行写进列表再用 `join` 连接，或者让代码的缩进进入文本；带值的文本里，每个双引号都要转义。维护者已于 2027-01-01 确认本次修订。
 - 2027-01-01：能力包的事实可以声明 `of_file`（见[能力包](#能力包pack规范)），RFC 0018 的 `script.here` 使用它。维护者已于 2027-01-01 确认本次修订。
+- 2027-01-01：新增函数 `re.places`，给出匹配的位置（见[内置函数](#内置函数)）。此前同样的文本匹配多次时，无法知道每次匹配在哪里。没有给 `re.all` 的结果增加字段，因为已有的示例会因此不再成立。维护者已于 2027-01-01 确认本次修订。

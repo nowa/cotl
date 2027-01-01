@@ -895,6 +895,9 @@ impl Reference<'_> {
                 match (which, new, each) {
                     (PatternUse::Find, ..) => patterns::find(&text, pattern, self.work),
                     (PatternUse::All, ..) => patterns::all(&text, pattern, self.work),
+                    (PatternUse::Places, ..) => {
+                        patterns::all_with_places(&text, pattern, self.work)
+                    }
                     (PatternUse::Replace, Some(new), _) => {
                         let new = self.value(*new, slots)?;
                         let exactly = self.given_or_none(*exactly, slots)?;

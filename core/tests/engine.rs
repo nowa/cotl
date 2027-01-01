@@ -988,6 +988,7 @@ fn a_match_counts_the_size_of_its_pattern_once_at_least() {
         "re.find(\"hello\", re\"^(?:LONG)?\")",
         "re.all(\"\", re\"(?:LONG)?\")",
         "re.all(\"hello\", re\"(?:LONG)?\")",
+        "re.places(\"hello\", re\"(?:LONG)?\")",
         "re.replace(\"\", re\"(?:LONG)?\", \"-\")",
         "\"\" matches \"LONG\"",
         "\"\" matches lower(\"LONG\")",

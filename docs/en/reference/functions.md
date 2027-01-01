@@ -54,6 +54,7 @@ description: "Every function of the language, with what it takes, what it gives 
 | `csv.text(list, columns?, sep?)` | CSV from a list of records or from a list of lists. |
 | `toml.parse(t)`, `toml.text(record)` | A record from a text of TOML 1.1.0, and TOML from a record. |
 | `re.find(t, pattern)`, `re.all(t, pattern)`, `re.replace(t, pattern, new, exactly?)` | `{text, groups}` of the first match, failing without one, where `re.find(t, pattern) ?? none` gives `none`; a list of them; the text with every match replaced by `new`, which is a text, put in as it is, or `m => VALUE`, which is given each match as `{text, groups}`. With `exactly` it fails with `bad_input` unless there are just so many of them. |
+| `re.places(t, pattern)` | A list of the matches, each as `{text, groups, from, to}`. The first two are those of `re.all`. The others are the places in `t` where the match begins and ends, counted as for `find` and `slice`, so `slice(t, m.from, m.to)` is `m.text`. They are the same for an empty match. The places of the groups are not given. |
 | `time.parse(t)`, `time.text(time)` | A time from a text of RFC 3339, and that text. |
 
 - A function reaches nothing: it reads no file, no clock and nothing of the host.

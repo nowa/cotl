@@ -22,7 +22,7 @@ use std::mem::take;
 
 use super::code::{
     ASKS, BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS,
-    OF_FILE, Op, Program, READS, Unit,
+    OF_FILE, Op, PLACES, Program, READS, Unit,
 };
 use super::make::WHATS;
 use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -1473,6 +1473,9 @@ impl Doing<'_> {
         let text = self.v.get(ins.b);
         let given = match ins.op {
             Op::PatFind => patterns::find(text, pattern, self.work)?,
+            Op::PatAll if ins.ends & PLACES != 0 => {
+                patterns::all_with_places(text, pattern, self.work)?
+            }
             Op::PatAll => patterns::all(text, pattern, self.work)?,
             Op::PatReplace if ins.ends & EXACTLY != 0 => {
                 let (new, exactly) = (self.v.get(ins.c), self.v.get(ins.c + 1));

@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.3-alpha.5
+
+2027 年 1 月 1 日。
+
+### 语言新增
+
+- **新增 `re.places`，给出每个匹配及其位置：** 每项是 `{text, groups, from, to}`，`slice(t, m.from, m.to)` 就是 `m.text`（见[内置函数](../reference/functions.md)）。此前同样的文本匹配多次时，`re.all` 不说明每次匹配在哪里。
+
 ## 0.2.3-alpha.4
 
 2027 年 1 月 1 日。

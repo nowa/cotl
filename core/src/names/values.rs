@@ -22,7 +22,7 @@ use crate::value::Kind;
 const NO_VALUE: &str = "a function is no value: where a function of the language takes one, it is written there, as `by=x => VALUE`";
 
 /// Where a pattern stands, and the name of one.
-const PATTERN_STANDS: &str = "it stands on the right of `matches`, and as an argument of `re.find`, `re.all` and `re.replace`";
+const PATTERN_STANDS: &str = "it stands on the right of `matches`, and as an argument of `re.find`, `re.all`, `re.places` and `re.replace`";
 
 /// The most bytes of a written value that a finding shows as it is written.
 const SHOWN: usize = 40;

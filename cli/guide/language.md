@@ -86,8 +86,8 @@ flat([[[x, y] for y in b] for x in a])  # the pairs of two lists: there is one `
   There is no `r"…"` and no `b"…"`: a text in single quotes is taken as it is.
 - A pattern is RE2's, with the flags `(?i)`, `(?m)` and `(?s)`, and with `\pL`, a letter,
   `\pN`, a number, and `\pZ`, a space of any script, as its classes of Unicode. It is no
-  value: it stands on the right of `matches` or as an argument of `re.find`, `re.all` and
-  `re.replace`, written there or under the name that a `let` of the file gives it. It has no
+  value: it stands on the right of `matches` or as an argument of `re.find`, `re.all`,
+  `re.places` and `re.replace`, written there or under the name that a `let` of the file gives it. It has no
   group that looks ahead or behind, as `(?!…)` and `(?<=…)`, and no `\1`: match more widely
   and test what was found with `where`, or take a part as a group.
 - There is no method on a value: it is `split(t, ",")`, never `t.split(",")`.
@@ -281,6 +281,7 @@ toml.parse(t)  toml.text(record)   # a record from TOML, and back, without its c
 re.find(t, pattern)      # {text, groups} of the first match; it fails when there is none,
                          # and `re.find(t, pattern) ?? none` gives `none`
 re.all(t, pattern)       # a list of those
+re.places(t, pattern)    # the same with from and to, the places that slice(t, m.from, m.to) takes
 re.replace(t, pattern, new, exactly?)   # new is a text, or m => VALUE, with m as {text, groups}
 time.parse(t)  time.text(time)      # a time from a text of RFC 3339, and back
 ```

@@ -1744,11 +1744,7 @@ impl<'a> Lower<'a> {
         }
         let node = match function.run {
             Run::Pattern => {
-                let which = match function.name {
-                    "re.find" => PatternUse::Find,
-                    "re.all" => PatternUse::All,
-                    _ => PatternUse::Replace,
-                };
+                let which = PatternUse::of(function.name).unwrap_or(PatternUse::Replace);
                 let new = (which == PatternUse::Replace && by.is_none()).then(|| args[2]);
                 // One that is left out, or `none`, is no number to hold the matches to.
                 let exactly = args.get(3).copied().filter(|exactly| {
