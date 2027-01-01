@@ -185,6 +185,38 @@ The program starts with the first `db.query`, and ends after the last step of th
 
 With `cotl run --pack db.json FILE`, the pack is named on the command line. [Packs from a program](../reference/run.md#packs-from-a-program) has every rule, and [the protocol](../reference/serve.md#the-protocol) every line.
 
+## Do something before and after some steps
+
+Some things come in pairs: a disk image is mounted and detached again, a service is paused and resumed. Write an action for each of the two, and leave the steps between them where they are:
+
+```cotl
+# Mounts a disk image for reading, and gives the folder where it is mounted.
+action _mounts(image: text) {
+  file.temp dir=true prefix="image-" as folder
+  proc.run ["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", folder, image]
+  return folder
+}
+
+action _unmounts(folder: text) {
+  proc.run ["hdiutil", "detach", "-quiet", folder]
+}
+
+# Prints the files that one disk image has and the one before it had not.
+action main(before: text, after: text) {
+  _mounts before as old
+  defer { _unmounts old }
+  _mounts after as new
+  defer { _unmounts new }
+  for name in file.list(new) where name not in file.list(old) { out.print name }
+}
+```
+
+- **Put the `defer` on the line after the step that acquires the resource.** Where that step fails, the run has not reached the `defer`, and undoes nothing that was not done. Once it has succeeded, the `defer` is done however the run goes on: to its end, by a failure or by a signal.
+- **In the first action, let no step that can fail come after the one that acquires the resource.** A failure there ends the action with the image mounted, and the run does not reach the `defer` beside the call.
+- **What `file.temp` made and what `proc.start` started needs no `defer`.** The run removes the one and ends the other when it ends. Do it yourself only where it has to be sooner.
+
+What the steps between them give is there for the steps after them, as ever. Why an action takes no block of steps is among the [decisions](../design/decisions.md#the-shape-of-the-language).
+
 ## Complete examples
 
 ### End-to-end test runner with automatic server teardown
