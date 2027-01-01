@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.3-alpha.9
+
+1 January 2027.
+
+### Changed
+
+- **An example that does not hold says why the run failed** ([Files](../reference/files.md#examples)). It only said that the run used other actions than the example names. Now the failure stands behind that, with its line, and with its file where that is another one. So does the failure of a rule's condition, which was not told either. In `cotl check --json`, and in `Finding` for a program that has cotl inside, it has a field of its own, `failure`.
+
 ## 0.2.3-alpha.8
 
 1 January 2027.

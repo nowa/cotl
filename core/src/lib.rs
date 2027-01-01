@@ -75,7 +75,7 @@ pub use describe::Entry;
 pub use effects::{Effect, Piece};
 pub use examples::{Call, Condition, READS, Tried};
 pub use failure::{Failure, FailureCode, Fallible, StopWord};
-pub use finding::{Code, Finding, Level};
+pub use finding::{Code, FailedWith, Finding, Level};
 pub use fits::{Misfit, Taker};
 pub use functions::KindSet;
 pub use head::{ActionHead, HeadParam, ParamType};

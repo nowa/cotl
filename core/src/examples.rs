@@ -330,22 +330,22 @@ fn no_event_of(rule: &Rule, given: &Record) -> Option<String> {
 }
 
 /// Whether a rule is set off with what is given: whether its `when` holds, worked
-/// out as its steps are. A condition that fails does not hold. The failure that is given is
-/// that of [`Tried::missed`].
+/// out as its steps are. A condition that fails does not hold, and its failure is given in the
+/// place of that. The outer failure is that of [`Tried::missed`].
 fn set_off(
     loaded: &Loaded,
     rule: &Rule,
     given: &Said<'_>,
     host: &Host,
     zone: &dyn Zone,
-) -> Result<bool, Box<Failure>> {
+) -> Result<Fallible<bool>, Box<Failure>> {
     let Some(when) = rule.when else {
-        return Ok(true);
+        return Ok(Ok(true));
     };
     let outcome = work_out(loaded, when, given, host, zone);
     match outcome.missed {
         Some(missed) => Err(missed),
-        None => Ok(outcome.ended.is_ok_and(|value| value.holds())),
+        None => Ok(outcome.ended.map(|value| value.holds())),
     }
 }
 
@@ -912,6 +912,17 @@ fn failed(failure: &Failure) -> String {
     format!("`{}`: {}", failure.code.as_str(), failure.message)
 }
 
+/// The same with the step that failed, where there is one: by its line in the file of the
+/// example, and by its file as well in one that this one uses.
+fn failed_in(failure: &Failure, main: &str) -> String {
+    let failed = failed(failure);
+    match &failure.at {
+        Some(at) if *at.file == *main => format!("at line {} with {failed}", at.line),
+        Some(at) => format!("at {}:{} with {failed}", at.file, at.line),
+        None => format!("with {failed}"),
+    }
+}
+
 /// Computes the examples of a file, and gives a finding for each that does not hold:
 /// its own, and before them those of the files that it uses.
 pub(crate) fn compute(loaded: &Loaded, source: &str, host: &Host, zone: &dyn Zone) -> Vec<Finding> {
@@ -920,6 +931,7 @@ pub(crate) fn compute(loaded: &Loaded, source: &str, host: &Host, zone: &dyn Zon
     for (span, _, bad) in not_held(loaded, host, zone) {
         let mut found = Found::error(Code::BadExample, span, bad.message).nearest(bad.nearest);
         found.hint = bad.hint;
+        found.failure = bad.failure;
         findings.push(found.place(&lines));
     }
     findings
@@ -946,7 +958,14 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
         }
         computed[at] = true;
         let bad = not_held(&loaded.used(at), host, zone);
-        let Some((_, first, Bad { message, .. })) = bad.first() else {
+        let Some((
+            _,
+            first,
+            Bad {
+                message, failure, ..
+            },
+        )) = bad.first()
+        else {
             return;
         };
         let file = if at == through.form as usize {
@@ -968,7 +987,9 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
                 first.line, first.column
             ),
         };
-        findings.push(Found::error(Code::BadExample, through.span, message).place(lines));
+        let mut found = Found::error(Code::BadExample, through.span, message);
+        found.failure.clone_from(failure);
+        findings.push(found.place(lines));
     };
     // A file that the file names itself is told of where it is named.
     for used in &forms[main].uses {
@@ -995,6 +1016,7 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
 /// wrong with it.
 fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Position, Bad)> {
     let units = Some(loaded.units.unwrap_or(UNITS));
+    let main = &*loaded.main().name;
     let mut findings = Vec::new();
     let mut near = NEAR_WORK;
     // What is given, and what is wanted, are computed with nothing given.
@@ -1051,7 +1073,7 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
         if example.fails {
             let mut work = Work::new(units, loaded.limits);
             let otherwise = Failing::of(&wanted, &mut near).and_then(|wanted| {
-                wanted.held(gave.value.as_ref().map_err(Box::as_ref), &mut work)
+                wanted.held(gave.value.as_ref().map_err(Box::as_ref), main, &mut work)
             });
             if let Err(otherwise) = otherwise {
                 findings.push((example.span, example.at, otherwise));
@@ -1074,11 +1096,14 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                     Err(failure) => bad(not_compared(&failure)),
                 }
             }
-            Err(failure) => bad(format!(
-                "the example fails with {}, and was to give {}",
-                failed(&failure),
-                written(&wanted)
-            )),
+            Err(failure) => {
+                let message = format!(
+                    "the example fails {}, and was to give {}",
+                    failed_in(&failure, main),
+                    written(&wanted)
+                );
+                findings.push((example.span, example.at, Bad::from(message).of(&failure)));
+            }
         }
     }
     for example in &loaded.main().action_examples {
@@ -1169,11 +1194,22 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                 continue;
             }
         };
-        let is_set_off = rule.map_or(Ok(true), |rule| set_off(loaded, rule, &said, host, zone));
-        let not_set_off = matches!(is_set_off, Ok(false));
+        let is_set_off = rule.map_or(Ok(Ok(true)), |rule| {
+            set_off(loaded, rule, &said, host, zone)
+        });
         let outcome = match is_set_off {
-            Ok(true) => work_out(loaded, example.action, &said, host, zone),
+            Ok(Ok(true)) => work_out(loaded, example.action, &said, host, zone),
             _ => held_back(),
+        };
+        let not_set_off = match &is_set_off {
+            Ok(Ok(true)) | Err(_) => None,
+            Ok(Ok(false)) => Some(Bad::from("the rule is not set off".to_owned())),
+            Ok(Err(failure)) => {
+                let why = failed(failure);
+                let message =
+                    format!("the rule is not set off, since its condition fails with {why}");
+                Some(Bad::from(message).of(failure))
+            }
         };
         if let Some(missed) = is_set_off.err().or(outcome.missed) {
             bad(missed.message.clone());
@@ -1189,49 +1225,56 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
             match kept.held(&keeps, &mut nothing, zone, &mut work) {
                 Ok(otherwise) if otherwise.is_empty() => None,
                 Ok(otherwise) => {
-                    let mut message = otherwise.join("; ");
-                    if not_set_off {
-                        message.insert_str(0, "the rule is not set off: ");
-                    }
-                    // Where the example says no failure, one that came is what kept it so.
-                    if let (false, Err(failure)) = (example.fails, &outcome.ended) {
-                        message.push_str(&format!("; the run fails with {}", failed(failure)));
-                    }
-                    Some(Bad::from(message))
+                    let otherwise = otherwise.join("; ");
+                    Some(match (&not_set_off, &outcome.ended) {
+                        (Some(not), _) => not.and(": ", &otherwise),
+                        // Where the example says no failure, one that came may be why.
+                        (None, Err(failure)) if !example.fails => {
+                            let why = failed_in(failure, main);
+                            Bad::from(format!("{otherwise}; the run failed {why}")).of(failure)
+                        }
+                        _ => Bad::from(otherwise),
+                    })
                 }
                 Err(bad) => Some(bad),
             }
         });
-        let mut bad = |message: String| {
-            findings.push((example.span, example.at, Bad::from(message)));
-        };
+        let mut tell = |bad: Bad| findings.push((example.span, example.at, bad));
+        let was_to = |not: &Bad, what: String| not.and(", and the example was to ", &what);
         match (must, outcome.ended) {
             (Must::Any, _) => {}
-            // A rule that is not set off has not failed.
-            (Must::Fail(failure), _) if not_set_off => bad(format!(
-                "the rule is not set off, and the example was to fail with {failure}"
-            )),
-            (Must::Fail(failure), ended) => {
-                if let Err(otherwise) = failure.held(ended.as_ref().map_err(Box::as_ref), &mut work)
-                {
-                    findings.push((example.span, example.at, otherwise));
+            (Must::Fail(failure), ended) => match &not_set_off {
+                // A rule that is not set off has not failed.
+                Some(not) => tell(was_to(not, format!("fail with {failure}"))),
+                None => {
+                    let ended = ended.as_ref().map_err(Box::as_ref);
+                    if let Err(otherwise) = failure.held(ended, main, &mut work) {
+                        tell(otherwise);
+                    }
+                }
+            },
+            (Must::Use(calls, wanted), ended) => {
+                match (held(&outcome.used, &calls, wanted, &mut work), &not_set_off) {
+                    (Ok(None), _) => {}
+                    (Ok(Some(_)), Some(not)) => {
+                        tell(was_to(not, format!("use {}", written(wanted))));
+                    }
+                    // What was used before the run failed is not all that the rule would use.
+                    (Ok(Some(message)), None) => tell(match &ended {
+                        Err(failure) => {
+                            let why = failed_in(failure, main);
+                            Bad::from(format!("{message}: the run failed {why}")).of(failure)
+                        }
+                        Ok(_) => Bad::from(message),
+                    }),
+                    (Err(failure), _) => tell(Bad::from(not_compared(&failure))),
                 }
             }
-            (Must::Use(calls, wanted), _) => match held(&outcome.used, &calls, wanted, &mut work) {
-                Ok(None) => {}
-                Ok(Some(_)) if not_set_off => bad(format!(
-                    "the rule is not set off, and the example was to use {}",
-                    written(wanted)
-                )),
-                Ok(Some(message)) => bad(message),
-                Err(failure) => bad(not_compared(&failure)),
-            },
             (Must::Give(wanted), Ok(gave)) => match as_written(&gave, wanted, false, &mut work) {
                 Ok(true) => {}
-                Ok(false) if not_set_off => bad(format!(
-                    "the rule is not set off, and the example was to give {}",
-                    written(wanted)
-                )),
+                Ok(false) if let Some(not) = &not_set_off => {
+                    tell(was_to(not, format!("give {}", written(wanted))));
+                }
                 Ok(false) => {
                     let message = format!(
                         "the example gives {}, and not {}",
@@ -1239,19 +1282,21 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                         written(wanted)
                     );
                     let hint = keeping::meant(loaded, &gave, wanted);
-                    let bad = Bad {
+                    tell(Bad {
                         hint,
                         ..Bad::from(message)
-                    };
-                    findings.push((example.span, example.at, bad));
+                    });
                 }
-                Err(failure) => bad(not_compared(&failure)),
+                Err(failure) => tell(Bad::from(not_compared(&failure))),
             },
-            (Must::Give(wanted), Err(failure)) => bad(format!(
-                "the example fails with {}, and was to give {}",
-                failed(&failure),
-                written(wanted)
-            )),
+            (Must::Give(wanted), Err(failure)) => {
+                let message = format!(
+                    "the example fails {}, and was to give {}",
+                    failed_in(&failure, main),
+                    written(wanted)
+                );
+                tell(Bad::from(message).of(&failure));
+            }
         }
         findings.extend(of_kept.map(|bad| (example.span, example.at, bad)));
     }

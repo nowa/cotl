@@ -184,6 +184,13 @@ cotl_core::Facts: fn kept(&mut self, file: &str, name: &str) -> Option<Value>
 cotl_core::Facts: fn kept_past(&mut self, file: &str, name: &str) -> Option<u64>
 cotl_core::Facts: fn next_element(&mut self, stream: u32) -> Option<Reply>
 cotl_core::Facts: trait
+cotl_core::FailedWith: about: Option<Box<About>>
+cotl_core::FailedWith: at: Option<Origin>
+cotl_core::FailedWith: by: By
+cotl_core::FailedWith: code: FailureCode
+cotl_core::FailedWith: is Clone, Debug, Eq, PartialEq, Send, Sync
+cotl_core::FailedWith: message: String
+cotl_core::FailedWith: struct, may grow
 cotl_core::Failure: about: Option<Box<About>>
 cotl_core::Failure: at: Option<Origin>
 cotl_core::Failure: by: By
@@ -221,6 +228,7 @@ cotl_core::Finding: about: Option<Box<About>>
 cotl_core::Finding: bytes: (u32, u32)
 cotl_core::Finding: code: Code
 cotl_core::Finding: end: Position
+cotl_core::Finding: failure: Option<Box<FailedWith>>
 cotl_core::Finding: fix: Option<String>
 cotl_core::Finding: fn fixed(&self, source: &str) -> Option<String>
 cotl_core::Finding: fn is_error(&self) -> bool
