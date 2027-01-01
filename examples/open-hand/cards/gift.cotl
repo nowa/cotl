@@ -1,0 +1,7 @@
+let cost = 0
+
+action play(stack) {
+  draw 1
+  refund 1
+  add 3 at=max(stacks, by=s => height(s))
+}

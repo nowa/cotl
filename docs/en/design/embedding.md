@@ -139,6 +139,10 @@ Read with one host, the two lists do not show what changed in a pack. Of your ow
 
 The playground of this site is such a program, built for WebAssembly. [`cotl-core`](https://crates.io/crates/cotl-core) and `cotl-rules` are on crates.io. Their interface stays while versions begin with 0.2, so your manifest says `cotl-core = "0.2"`: [Compatibility](../releases/compatibility.md#the-rust-interface) says what that covers.
 
+### A whole program to read
+
+[Open Hand](https://github.com/nowa/cotl/tree/main/examples/open-hand) is a card puzzle whose cards are files of cotl, in about 2,000 lines of Rust and one page for a browser. It has what this page describes in one place: a pack and a place of its own, a run on a copy of the state to show what a card will do before it is played, a card that waits for the player and is saved meanwhile, and a card that never ends and leaves nothing behind.
+
 ## Inside a program in C, or in another language
 
 `cotl.h` and its library give a program that is not in Rust the same: a function of yours for each fact and each action, files, runs that wait in your event loop, and rules. [cotl in a C program](c.md) begins with a whole program.

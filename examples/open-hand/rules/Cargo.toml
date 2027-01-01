@@ -1,0 +1,11 @@
+[package]
+name = "open-hand-rules"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The rules of Open Hand, a card puzzle whose cards are files of cotl"
+
+[dependencies]
+# A waiting card is saved in a form that one version reads, so the version is this one alone.
+cotl-core = "=0.2.2"

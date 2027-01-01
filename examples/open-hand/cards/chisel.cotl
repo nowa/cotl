@@ -1,0 +1,5 @@
+action play(stack) {
+  while height(stack) > 0 {
+    knock 1 at=stack
+  }
+}

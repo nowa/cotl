@@ -1,0 +1,7 @@
+action play(stack) {
+  if height(stack) >= 5 {
+    knock 5 at=stack
+  } else {
+    knock 1 at=stack
+  }
+}

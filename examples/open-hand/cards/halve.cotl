@@ -1,0 +1,3 @@
+action play(stack) {
+  knock ceil(height(stack) / 2) at=stack
+}

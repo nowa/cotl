@@ -1,0 +1,5 @@
+action play(stack) {
+  for each in stacks {
+    knock 2 at=each
+  }
+}

@@ -1,0 +1,6 @@
+action play(stack) {
+  let low = height(stack)
+  for other in stacks where height(other) > low {
+    knock height(other) - low at=other
+  }
+}

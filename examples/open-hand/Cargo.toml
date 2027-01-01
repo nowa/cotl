@@ -1,0 +1,24 @@
+# Open Hand, a program with cotl inside. It takes the published crate, as a program of yours would,
+# and is no part of the workspace around it.
+
+[workspace]
+resolver = "3"
+members = ["rules", "cli", "wasm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# The tests look through all ways to play, and run a card some ten thousand times.
+[profile.dev.package."*"]
+opt-level = 3
+
+# The page carries this build, so it is made small.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
