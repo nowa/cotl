@@ -1,11 +1,41 @@
+#!/usr/bin/env -S cotl run
 # Plays Open Hand by chance, and holds what it does against what its rules promise.
 #
-#   experiments/run.py 2027-01-a-card-game-with-cotl-inside game.cotl ACTION FOLDER …
+#   experiments/run.py 2027-01-a-card-game-with-cotl-inside game.cotl all FOLDER
 #
-# FOLDER is `examples/open-hand` of cotl's repository, in which `cargo build --release` was done. The
-# program answers questions in JSON, one on each line, as the page asks them. An answer holds the
-# whole state of the game as it is saved, so two answers with one SHA-256 are one state.
+# FOLDER is `examples/open-hand` of cotl's repository, in which `cargo build --release` and
+# `cotl run build.cotl page` were done. The program answers questions in JSON, one on each line, as
+# the page asks them. An answer holds the whole state of the game as it is saved, so two answers with
+# one SHA-256 are one state.
 let first_seed = 20270102
+
+# Does all that is below, one after the other, and says what it ran on.
+action all(folder, games: int = 1000, program = "chromium") {
+  let asked = kept_at("games.jsonl")
+  out.print "--- play"
+  play folder games=games
+  out.print "--- again"
+  again folder games=asked
+  out.print "--- foreseen"
+  foreseen folder games=asked
+  out.print "--- killed"
+  killed folder games=asked
+  out.print "--- changed"
+  changed folder games=asked
+  out.print "--- limits"
+  limits folder
+  out.print "--- browser"
+  browser folder games=asked program=program
+  out.print "--- same"
+  same [kept_at(name + ".sha256") for name in ["play", "again", "killed", "browser"]]
+  out.print "--- times"
+  times folder games=asked
+  for name in ["target/release/open-hand", "target/wasm32-unknown-unknown/release/open_hand_wasm.wasm"] {
+    let at = path.join(folder, name)
+    out.print f"{path.name(name)}: {file.stat(at).size} bytes, SHA-256 {file.sha256(at)}"
+  }
+  proc.run [path.join(script.dir, "../../conditions.sh"), "cotl"]
+}
 
 # Plays games by chance. Keeps what was asked in `games.jsonl` and the SHA-256 of each answer.
 action play(folder, games: int = 1000) {
@@ -42,7 +72,7 @@ action play(folder, games: int = 1000) {
   for entry in entries(counts) { out.print f"  {entry.key}: {entry.value}" }
   out.print f"a save has {sorted[0]} to {sorted[-1]} bytes, half of them up to {sorted[int(len(sorted) / 2)]}"
   file.write kept_at("games.jsonl") text=join([json.text(one) + "\n" for one in kept])
-  _keep_sums sums
+  _keep_sums "play" sums=sums
 }
 
 # Asks the questions of `games.jsonl` again, of a program of its own.
@@ -58,7 +88,7 @@ action again(folder, games) {
     }
   }
   proc.stop program
-  _keep_sums sums
+  _keep_sums "again" sums=sums
 }
 
 # Ends the program with KILL each time that a card waits. Another program goes on from the save.
@@ -89,7 +119,7 @@ action killed(folder, games) {
   }
   proc.stop program
   out.print f"ended with KILL and begun anew {ended} times, each with the state as it was"
-  _keep_sums sums
+  _keep_sums "killed" sums=sums
 }
 
 # Reads each save in which a card waits with another text of that card.
@@ -243,7 +273,7 @@ action browser(folder, games, program = "chromium") {
   let said = re.find(shown, re"(?s)<pre>(.*?)</pre>").groups[0]
   let sums = [line for line in lines(said) where line matches re"^[0-9a-f]{64}$"]
   for line in lines(said) where line not in sums { out.print line }
-  _keep_sums sums
+  _keep_sums "browser" sums=sums
 }
 
 # Whether files of sums are the same, line by line.
@@ -272,8 +302,8 @@ action _ask(program: record, question: record) {
   fail "the program has ended"
 }
 
-action _keep_sums(sums: list) {
-  let to = kept_at("answers.sha256")
+action _keep_sums(name, sums: list) {
+  let to = kept_at(name + ".sha256")
   file.write to text=join([one + "\n" for one in sums])
   out.print f"{len(sums)} answers, and the SHA-256 of all their sums is {file.sha256(to)}"
 }

@@ -14,7 +14,7 @@ permissions:
 
 env:
   # The commit of cotl that has the game.
-  GAME: 0b71008e75f52bfd34efc8aea1226d849d6d9703
+  GAME: 41fc5870eac9872c4a7c7d7b80cabf6184349629
 
 jobs:
   games:
