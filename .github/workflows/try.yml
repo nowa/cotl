@@ -19,14 +19,28 @@ env:
   RUST: "1.100.1"
 
 jobs:
-  bench:
-    name: Hold the performance baseline
-    runs-on: ubuntu-24.04
+  c:
+    name: Test the C library on ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - on: Linux
+            runner: ubuntu-24.04
+          - on: macOS
+            runner: macos-15
+          - on: Windows
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    env:
-      # The keys of the hash tables are fixed: drawn anew for each start, they change the counts.
-      RUSTFLAGS: --cfg fuzzing
+    defaults:
+      run:
+        shell: bash
     steps:
+      # The tests hold texts of the repository against what the library says.
+      - name: Keep the ends of lines as they are
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -34,38 +48,31 @@ jobs:
 
       - shell: bash
         run: |
-          cp "try/act-at-once.patch" "$RUNNER_TEMP/piece.patch"
+          cp "try/c-interface.patch" "$RUNNER_TEMP/piece.patch"
           git checkout -q --detach 21ada3fdfd3455be1f40d7452b6b89128cda4465
           git apply --whitespace=nowarn "$RUNNER_TEMP/piece.patch"
 
-      - name: Install pinned Rust toolchain and Valgrind
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUST" --profile minimal
+
+      - name: Install Valgrind
+        if: matrix.on == 'Linux'
         run: |
-          rustup toolchain install "$RUST" --profile minimal
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends valgrind
 
-      # A change is held as a whole, however many commits it has. A pull request is checked out as
-      # it would be merged, so what it begins at is the first parent: the branch that it goes into.
-      # A push begins at the commit that the branch was at, where GitHub still has that. The folder has a name as long as that of
-      # this one, since a path may end up in a program.
-      - name: Build the version that the change begins at
-        env:
-          BEFORE: 21ada3fdfd3455be1f40d7452b6b89128cda4465
+      - name: Compile a program in C and in C++ with each compiler that is here, and run it
+        if: matrix.on != 'Windows'
         run: |
-          at=HEAD^
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            if git fetch --depth=1 origin "$BEFORE"; then
-              at=$BEFORE
-            else
-              echo "::warning::GitHub does not give the commit that the branch was at: the last commit alone is held against the one before it"
-            fi
-          fi
-          git worktree add --detach ../prev "$at"
-          cd ../prev
-          rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench --target-dir target/bench
+          rustup run "$RUST" cargo build --locked -p cotl --bin cotl
+          ./target/debug/cotl run tasks.cotl c_interface
 
-      - name: Count instructions and heap, and hold them against their floors and that version
+      # There is no `cotl` for Windows, so nothing runs tasks.cotl there.
+      - name: Test the library, and compile the program with that of Visual Studio
+        if: matrix.on == 'Windows'
         run: |
-          rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench --target-dir target/bench
-          ./target/bench/release/cotl run tasks.cotl bench "$PWD/../prev/target/bench/release"
+          rustup run "$RUST" cargo test --locked -p cotl-c
+          RUSTFLAGS="--cfg cotl_fault" rustup run "$RUST" \
+            cargo build --release --locked -p cotl-c --target-dir target/c
+          cmd //c "c\\tests\\msvc.cmd target\\c\\release"
 
