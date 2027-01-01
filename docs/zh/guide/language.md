@@ -239,7 +239,7 @@ let NAME = VALUE
 fn NAME(a, b) = VALUE   |   fn NAME(a, b: int = 3) { STEPS }
 keep NAME = VALUE
 action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
-record NAME { FIELD: TYPE, FIELD: TYPE = VALUE }   |   record NAME = RECORD | RECORD
+record NAME { FIELD: TYPE, FIELD: TYPE = VALUE }   |   record NAME = RECORD | RECORD   |   record NAME = [TYPE]
 example VALUE gives VALUE   |   example VALUE given {folder: "/srv"} gives VALUE
 on EVENT ["ASKED"] [held 2m] [every 15m] [mode queue 20] [when VALUE] { STEPS }
 on EVENT [when VALUE] => VALUE
@@ -281,13 +281,13 @@ example release(json.parse("[1, 2]")) ?? none gives none
 
 调用方省略的字段取 `=` 之后的值，没有声明的字段会被去掉，不符合声明的数据以 `bad_input` 失败。此后 `cotl check` 知道有哪些字段，写成 `r.tagname` 在运行之前就会报错，后面跟着 `??` 也一样（见[运行前的类型检查](../reference/types.md)）。声明的写法与读取规则见[用 record 声明记录的字段](../reference/records.md)。数据是几种情形之一时，`record change = added | removed` 会按 `kind` 的文本选用对应的声明来读取，`match c { added => c.path; removed => none }` 为每一种各写一支，漏写时 `cotl check` 会指出（见[几种记录之一与 match](../reference/records.md#几种记录之一与-match)）。
 
-数据的最外层是列表时（许多服务的应答是这样），把它放进一个有列表字段的记录，再按声明读取：
+数据的最外层是列表时（许多服务的应答是这样），把元素的类型写在方括号里（见[整体读取的列表](../reference/records.md#整体读取的列表)）：
 
 ```cotl
 record review { number: int, state: text }
-record answer { reviews: [review] }
+record reviews = [review]
 
-fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
+fn reviews_of(out) = reviews(json.parse(out))
 
 example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
 example reviews_of('{"message": "Not Found"}') ?? none gives none

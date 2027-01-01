@@ -466,6 +466,7 @@ cotl_core::ParamType: Int
 cotl_core::ParamType: List
 cotl_core::ParamType: ListOf(Box<Self>)
 cotl_core::ParamType: Named(Box<str>)
+cotl_core::ParamType: NamedList(Box<str>, Arc<Self>)
 cotl_core::ParamType: Num
 cotl_core::ParamType: OneOf(Vec<String>)
 cotl_core::ParamType: Record

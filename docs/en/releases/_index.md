@@ -7,6 +7,18 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.5-alpha.1
+
+1 January 2027.
+
+### New in the language
+
+- **A list that is read as a whole** ([Records that a file declares](../reference/records.md#a-list-that-is-read-as-a-whole)): `record reviews = [review]`. `reviews(json.parse(out)) ?? []` takes an answer that is no list as well as one whose elements do not fit, and the name is a type: `all: reviews`. It took a record around the list before.
+
+### New in the hosts
+
+- **In Rust,** `ParamType::NamedList` is the type of a parameter with such a name, with the type of the elements, and `PublicName::list_of` the one of a declaration. `cotl describe --json` has it as `list_of`.
+
 ## 0.2.4
 
 2 January 2027.

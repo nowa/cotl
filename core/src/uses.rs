@@ -296,7 +296,7 @@ impl<'h, 'f> Reader<'h, 'f> {
                 form = Some((made, gives));
             }
         }
-        let mut exports = names::exports(&parsed.file, &records);
+        let mut exports = names::exports(&parsed.file, &records, &used);
         exports.held = held;
         exports.of_run = of_run;
         exports.reach = reach;

@@ -242,7 +242,7 @@ impl<'a> Lower<'a> {
     /// is one of several records nothing asks for that.
     pub(super) fn names_of_records(&mut self) {
         let records = self.finder.records;
-        let several = |of: &Rc<Declaration>| of.fields().is_none();
+        let several = |of: &Rc<Declaration>| of.several_of().is_some();
         let used = self
             .finder
             .used

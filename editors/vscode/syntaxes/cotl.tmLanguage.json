@@ -136,6 +136,27 @@
           ]
         },
         {
+          "comment": "A list that is read as a whole, by the type of its elements.",
+          "begin": "^\\x{FEFF}?[ \\t]*(record)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)[ \\t]*(=)[ \\t]*\\[",
+          "end": "\\]",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.cotl"
+            },
+            "2": {
+              "name": "entity.name.type.cotl"
+            },
+            "3": {
+              "name": "keyword.operator.cotl"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#elements"
+            }
+          ]
+        },
+        {
           "comment": "A record that is one of several. More of their names may stand on lines below, each behind a `|`.",
           "begin": "^\\x{FEFF}?[ \\t]*(record)[ \\t]+([A-Za-z_][A-Za-z0-9_]*)[ \\t]*(=)(?![=>])",
           "end": "^(?![ \\t]*(?:\\||#|\\r?$))",
@@ -496,6 +517,41 @@
         {
           "name": "invalid.illegal.escape.cotl",
           "match": "\\\\."
+        }
+      ]
+    },
+    "elements": {
+      "comment": "The type of the elements of a declared list, with a list inside it.",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#elements"
+            }
+          ]
+        },
+        {
+          "match": "(text|int|num|duration|time|bytes|bool|list|words|record|any)(?![A-Za-z0-9_]|[ \\t]*\\.)",
+          "name": "support.type.cotl"
+        },
+        {
+          "match": "(?:[A-Za-z_][A-Za-z0-9_]*[ \\t]*\\.[ \\t]*)?([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.cotl"
+            }
+          }
+        },
+        {
+          "include": "#texts"
+        },
+        {
+          "include": "#marks"
         }
       ]
     },

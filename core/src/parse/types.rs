@@ -20,6 +20,10 @@ const NAMES: [&str; 11] = [
 /// The types that the language names, for a hint.
 const TYPES: &str = "the types are text, int, num, duration, time, bytes, bool, list, words, record and any, a list of a type as `[text]`, texts with `|` between them as \"a\" | \"b\", and the records that a file declares";
 
+/// What is said of `record NAME = [any]`.
+const ANY_ELEMENTS: &str =
+    "a declared list says what its elements are, and `any` says nothing of them";
+
 /// The type that a word names: the words that no declared record may have.
 fn type_named(word: &str) -> Option<Type> {
     Some(match word {
@@ -87,7 +91,7 @@ pub(super) fn computed(value: &Value) -> Option<Span> {
 type Typed = (Option<(Type, Span)>, Option<Value>);
 
 impl Parser<'_> {
-    /// `record = "record" word ( "{" member { "," member } [ "," ] "}" | "=" name "|" name { "|" name } )`
+    /// `record = "record" word ( "{" member { "," member } [ "," ] "}" | "=" name "|" name { "|" name } | "=" "[" type "]" )`
     pub(super) fn declared(&mut self) -> Read<ItemKind> {
         self.bump();
         let name = self.word("the name of a declared record")?;
@@ -100,7 +104,7 @@ impl Parser<'_> {
         }
         self.declared.insert(name.text.clone());
         if self.is_mark(0, Mark::Is) {
-            let of = DeclaredOf::Several(self.several(&name)?);
+            let of = self.behind_is(&name)?;
             return Ok(ItemKind::Record(Declared { name, of }));
         }
         if !self.is_mark(0, Mark::CurlyOpen) {
@@ -110,7 +114,7 @@ impl Parser<'_> {
                 self.shown(token)
             );
             let hint = format!(
-                "`record {0} {{ FIELD: TYPE, … }}`, or `record {0} = A | B` for one of several records",
+                "`record {0} {{ FIELD: TYPE, … }}`, `record {0} = A | B` for one of several records, or `record {0} = [TYPE]` for a list",
                 name.text
             );
             return self.stop(Found::syntax(token.span, message).hint(hint));
@@ -130,21 +134,40 @@ impl Parser<'_> {
         Ok(ItemKind::Record(Declared { name, of }))
     }
 
-    /// `"=" name "|" name { "|" name }`: the records of which one is declared to be one. Each
-    /// is a word that this file declares, or one behind the name of a used file.
-    fn several(&mut self, of: &Word) -> Read<Vec<Name>> {
-        self.bump();
+    /// `"=" ( name "|" name { "|" name } | "[" type "]" )`: the records of which one is declared
+    /// to be one, or the type of a list.
+    fn behind_is(&mut self, of: &Word) -> Read<DeclaredOf> {
+        let sign = self.bump().span;
+        // `record NAME = { … }` of one who has seen a type written so.
+        if self.is_mark(0, Mark::CurlyOpen) {
+            let message = "the fields of a record stand directly behind its name";
+            return self.stop(Found::syntax(sign, message).fix(""));
+        }
+        let in_brackets = self.is_mark(0, Mark::SquareOpen);
+        let (kind, span) = self.kind()?;
+        // One that was told of is a list as well: `review[]`, and `[any]`.
+        let is_list = in_brackets || matches!(kind, Type::ListOf(_));
+        if is_list && !self.is_mark(0, Mark::Bar) {
+            if let (Type::List, Some(found)) = (&kind, self.findings.last_mut()) {
+                // `list`, which is what the finding has, is no declaration.
+                (found.message, found.fix) = (ANY_ELEMENTS.into(), None);
+                found.hint = Some(
+                    "the type `list` takes a list of any elements, and needs no declaration".into(),
+                );
+            }
+            return Ok(DeclaredOf::List(kind, span));
+        }
+        Ok(DeclaredOf::Several(self.several(of, (kind, span))?))
+    }
+
+    /// `name "|" name { "|" name }`, of which the first was read. Each is a word that this
+    /// file declares, or one behind the name of a used file.
+    fn several(&mut self, of: &Word, first: (Type, Span)) -> Read<Vec<Name>> {
         let mut names = Vec::new();
         let mut is_whole = true;
+        let mut next = first;
         loop {
-            let start = self.peek().span;
-            // `record NAME = { … }` of one who has seen a type written so.
-            if names.is_empty() && self.is_mark(0, Mark::CurlyOpen) {
-                let sign = self.tokens[self.at - 1].span;
-                let message = "the fields of a record stand directly behind its name";
-                return self.stop(Found::syntax(sign, message).fix(""));
-            }
-            let (kind, span) = self.kind_alone()?;
+            let (kind, span) = next;
             match kind {
                 Type::Named(name) => names.push(*name),
                 _ => {
@@ -153,9 +176,8 @@ impl Parser<'_> {
                         "`{}` is one of several declared records, and `{shown}` is none",
                         of.text
                     );
-                    let hint =
-                        "`record NAME = A | B`, where `A` and `B` are declared with their fields";
-                    self.found(Found::syntax(start.to(span), message).hint(hint));
+                    let hint = "`record NAME = A | B`, where `A` and `B` are declared with their fields, or `record NAME = [TYPE]` for a list";
+                    self.found(Found::syntax(span, message).hint(hint));
                     is_whole = false;
                 }
             }
@@ -163,13 +185,14 @@ impl Parser<'_> {
                 break;
             }
             self.bump();
+            next = self.kind_alone()?;
         }
         if is_whole && names.len() == 1 {
             let message = format!(
                 "`{}` is one of two records or more, and this names one",
                 of.text
             );
-            let hint = "`record NAME = A | B`; one record is named by its own name";
+            let hint = "`record NAME = A | B`, or `record NAME = [TYPE]` for a list; one record is named by its own name";
             self.found(Found::syntax(of.span, message).hint(hint));
         }
         Ok(names)

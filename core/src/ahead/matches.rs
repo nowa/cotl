@@ -132,10 +132,7 @@ fn whole(num: f64) -> Option<i64> {
 
 /// The record that takes every text that the others do not.
 fn rest_of(of: &Declaration) -> Option<usize> {
-    match &of.of {
-        Of::Several(several) => several.rest,
-        Of::Fields(_) => None,
-    }
+    of.several_of()?.rest
 }
 
 /// The records of a declaration that a value may be read as: none behind the one that takes
@@ -147,10 +144,10 @@ fn read_of(of: &Rc<Declaration>) -> &[Rc<Declaration>] {
 
 /// The declaration of which one is a part, or itself.
 fn whole_of(of: &Rc<Declaration>) -> &Rc<Declaration> {
-    match &of.of {
-        Of::Several(several) => several.part_of.as_ref().unwrap_or(of),
-        Of::Fields(_) => of,
-    }
+    let several = of.several_of();
+    several
+        .and_then(|several| several.part_of.as_ref())
+        .unwrap_or(of)
 }
 
 impl Matches {
@@ -214,7 +211,7 @@ impl Matches {
     fn naming(&mut self, records: &[Rc<Declaration>], one: &Rc<Declaration>) -> &[Rc<Declaration>] {
         let naming = self.naming.get_or_insert_with(|| {
             let mut naming: HashMap<_, Vec<_>> = HashMap::default();
-            for of in records.iter().filter(|of| of.fields().is_none()) {
+            for of in records.iter().filter(|of| of.several_of().is_some()) {
                 for one in read_of(of) {
                     let all: &mut Vec<_> = naming.entry(Rc::as_ptr(one)).or_default();
                     all.push(of.clone());

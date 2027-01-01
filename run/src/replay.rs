@@ -332,6 +332,9 @@ fn is_of(kind: &ParamType, value: &Value) -> bool {
         (ParamType::ListOf(of), Value::List(elements)) => {
             elements.iter().all(|element| is_of(of, element))
         }
+        (ParamType::NamedList(_, of), Value::List(elements)) => {
+            elements.iter().all(|element| is_of(of, element))
+        }
         (ParamType::OneOf(texts), Value::Text(text)) => {
             texts.iter().any(|one| one == text.as_str())
         }

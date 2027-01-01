@@ -85,3 +85,26 @@ What the reader holds a `match` to:
 - **A part in the form of the other place** is `syntax`. Among steps, `added => index.put c.path` has the `fix` `added { index.put c.path }`. In a value, `added { c.path }` has the `fix` `added => c.path` where the braces hold one value, and a `hint` where they hold steps.
 
 A `match` is counted as the tests that are made until a part fits, and its value is computed once.
+
+## A list that is read as a whole
+
+What a service answers is often a list as a whole, and a record where something went wrong. `record NAME = [TYPE]` reads the whole list by a type.
+
+```text
+record review { user: text, state: text = "open" }
+record reviews = [review]
+
+fn open(answer) = [r.user for r in reviews(answer) ?? [] where r.state == "open"]
+
+example open([{user: "a"}, {user: "b", state: "closed"}]) gives ["a"]
+example open({message: "Not Found"}) gives []
+example reviews(json.parse('[{"user": 3}]')) fails {code: "bad_input"}
+```
+
+- **The type in the brackets** is one that `[TYPE]` of a parameter or a field may have: a declared record, one of several records, a type of the language, written texts, or a list again. `[any]` is `syntax`, since it says nothing of the elements.
+- **`reviews(x)`** reads each element in turn and gives a list. An element is read as `review(x)` reads it: what was left out is filled in, and a field that is not declared is dropped.
+- **It fails as a record does.** `reviews(none)` fails with `not_there`. A value that is no list, and an element that does not fit, fail with `bad_input`, and the message names the place: `` `reviews`: `[3].user` is an int, and takes a text ``. So `reviews(x) ?? []` takes an answer that is no list. `[review(r) for r in x]` does not: to go through a record as a list fails with `wrong_kind`, which says that the program is wrong.
+- **As a type** the name stands wherever another type does: `all: reviews`, the type of a field, an element of another list. A command line fills such a parameter as it fills one of `[TYPE]` ([The command line](run.md#the-command-line)).
+- **What is known before a run** is what is known of a `[TYPE]`: with the declaration above, `reviews(x)[0].usr` is `no_field`.
+- **It stands in no `a | b`,** and is no part of a `match`: these hold the tag of a record, and a list has none. That is `syntax`.
+- **It cannot hold itself,** by any chain, as no record can, which is `cycle`.

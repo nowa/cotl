@@ -1728,6 +1728,25 @@ fn one_of_several_records_is_known_to_an_editor() {
     assert_eq!(session.renamed(A, (3, 25), "gone"), wanted);
 }
 
+/// A list that is read as a whole is shown with the type of its elements, which leads to its
+/// declaration and is written anew with it.
+#[test]
+fn a_list_that_is_read_as_a_whole_is_known_to_an_editor() {
+    let text = "record review { user: text }\n# What the service says.\nrecord reviews = [[review]]\nfn f(all: reviews) = reviews(all)[0]\n";
+    let mut session = Session::in_folder(&[("/w/a.cotl", text)]);
+    session.open(A, 1, text);
+    session.0.settle();
+    let shown = r#""value": "```cotl\nrecord reviews = [[review]]\n```\nWhat the service says.""#;
+    for at in [(2, 9), (3, 12), (3, 23)] {
+        let said = session.ask("hover", A, at.0, at.1);
+        assert!(said.contains(shown), "{at:?} {said}");
+        assert_eq!(session.given(A, at), location(A, 2, 7, 14), "{at:?}");
+    }
+    assert_eq!(session.given(A, (2, 21)), location(A, 0, 7, 13));
+    let wanted = edits("comment", &[(A, &[(0, 7, 13), (2, 19, 25)])]);
+    assert_eq!(session.renamed(A, (2, 21), "comment"), wanted);
+}
+
 /// The parts that a `match` has not are begun behind those that are there, by an action that
 /// is no fix.
 #[test]

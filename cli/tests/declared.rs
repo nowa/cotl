@@ -227,6 +227,19 @@ fn a_run_with_a_declared_record_is_played_again() {
         "{}",
         text(&refused.stderr)
     );
+    // By the name of a list it is the same type, and is held to it in the same way.
+    for (of, status) in [("int", 0), ("text", 2)] {
+        let named = script
+            .replace("more: [int] = []", "more: more = []")
+            .replace("sum(more)", "len(more) + 3")
+            + &format!("record more = [{of}]\n");
+        std::fs::write(folder.0.join("s.cotl"), named).expect("the file is written");
+        let again = folder.cotl(&["run", "--replay", "run.jsonl", "s.cotl"]);
+        let said = text(&again.stderr);
+        assert_eq!(again.status.code(), Some(status), "{said}");
+        let refused = "the run was given `more` as a list, and `main` takes more there";
+        assert_eq!(said.contains(refused), status == 2, "{said}");
+    }
 }
 
 /// The value behind a `=` stands in a schema at each place that names its record. So a few
@@ -434,4 +447,121 @@ fn describe_writes_the_name_of_a_field_as_the_file_does() {
   plain: int
 "#;
     assert_eq!(text(&told.stdout), wanted);
+}
+
+/// A list that is read as a whole is printed with the type of its elements, and its schema is
+/// that of an array.
+#[test]
+fn describe_prints_a_list_that_is_read_as_a_whole() {
+    let lib = "record row = [int]\n";
+    let file = r#"use "lib.cotl" as lib
+record review { user: text, state: "open" | "closed" = "open" }
+# What the service says of a change.
+record reviews = [review]
+record table = [lib.row]
+record few = ["a" | "b"]
+action show(all: reviews, t: table = [], f: few = none) { return len(all) }
+"#;
+    let folder = Scratch::new("lists", &[("lib.cotl", lib), ("a.cotl", file)]);
+    let told = folder.cotl(&["describe", "a.cotl"]);
+    assert_eq!(told.status.code(), Some(0), "{}", text(&told.stderr));
+    let shown = "\na.cotl:4: record reviews = [review]\n    What the service says of a change.\n\na.cotl:5: record table = [lib.row]\n\na.cotl:6: record few = [\"a\" | \"b\"]\n\na.cotl:7: action show(all: reviews, t: table = [], f: few = none) gives int\n";
+    let told = text(&told.stdout);
+    assert!(told.ends_with(shown), "{told}");
+
+    let told = folder.cotl(&["describe", "--json", "a.cotl"]);
+    let lines: Vec<&str> = text(&told.stdout).lines().collect();
+    let review = r#"{"type": "object", "properties": {"user": {"type": "string"}, "state": {"type": "string", "enum": ["open", "closed"], "default": "open"}}, "required": ["user"]}"#;
+    let said = r#""description": "What the service says of a change.""#;
+    assert_eq!(
+        lines[1],
+        format!(
+            r#"{{"kind": "record", "file": "a.cotl", "line": 4, "name": "reviews", "fields": [], "list_of": "review", "schema": {{"type": "array", {said}, "items": {review}}}, {said}}}"#
+        )
+    );
+    assert_eq!(
+        lines[2],
+        r#"{"kind": "record", "file": "a.cotl", "line": 5, "name": "table", "fields": [], "list_of": "lib.row", "schema": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}}, "description": ""}"#
+    );
+    let of_action = format!(
+        r#""properties": {{"all": {{"type": "array", "items": {review}}}, "t": {{"type": "array", "items": {{"type": "array", "items": {{"type": "integer"}}}}, "default": []}}, "f": {{"type": ["array", "null"], "items": {{"type": "string", "enum": ["a", "b"]}}, "default": null}}}}, "required": ["all"], "additionalProperties": false"#
+    );
+    assert!(lines[4].contains(&of_action), "{}", lines[4]);
+    // Only what is such a list has the type of its elements.
+    let named = lines.iter().filter(|line| line.contains("list_of")).count();
+    assert_eq!(named, 3, "{lines:#?}");
+}
+
+/// A command line gives such a list as it gives a `[TYPE]`: each word and each option is an
+/// element.
+#[test]
+fn a_command_line_gives_a_list_that_is_read_as_a_whole() {
+    let lib = "record states = [\"open\" | \"closed\"]\nrecord few = [int]\n";
+    let file = r#"use "lib.cotl" as lib
+record review { user: text, state: text = "open" }
+record reviews = [review]
+action main(all: reviews, state: lib.states = [], sizes: lib.few = []) {
+  out.print json.text([all, state, sizes])
+}
+"#;
+    let folder = Scratch::new("list-words", &[("lib.cotl", lib), ("a.cotl", file)]);
+    let ran = |words: &[&str]| {
+        let told = folder.cotl(&[&["run", "a.cotl"], words].concat());
+        let first = |out: &[u8]| text(out).lines().next().map(str::to_owned);
+        (
+            told.status.code(),
+            first(&told.stdout).or_else(|| first(&told.stderr)),
+        )
+    };
+    let gives = |status: i32, line: &str| (Some(status), Some(line.to_owned()));
+    assert_eq!(
+        ran(&[
+            r#"{"user": "a", "x": 1}"#,
+            "--state=open",
+            r#"{"user": "b"}"#,
+            "--sizes",
+            "1",
+            "--state",
+            "closed",
+            "--sizes",
+            "2"
+        ]),
+        gives(
+            0,
+            r#"[[{"user": "a", "state": "open"}, {"user": "b", "state": "open"}], ["open", "closed"], [1, 2]]"#
+        )
+    );
+    assert_eq!(
+        ran(&["3"]),
+        gives(2, "a.cotl: `3` is no record written as JSON, for `all`")
+    );
+    assert_eq!(
+        ran(&[r#"{"user": 3}"#]),
+        gives(
+            2,
+            "a.cotl: `all` of `main`: `[0].user` is an int, and takes a text"
+        )
+    );
+    assert_eq!(
+        ran(&[r#"{"user": "a"}"#, "--state", "gone"]),
+        gives(
+            2,
+            r#"a.cotl: `gone` is none of "open" | "closed", for `state`"#
+        )
+    );
+    assert_eq!(ran(&[]), gives(2, "a.cotl: `all` is not given"));
+    assert_eq!(
+        ran(&["--help"]),
+        gives(0, "usage: a.cotl ALL … [STATE …] [SIZES …]")
+    );
+    // No word is a list, by whatever name.
+    let of_lists = "record row = [int]\nrecord table = [row]\naction main(t: table) { stop }\n";
+    let folder = Scratch::new("list-of-lists", &[("a.cotl", of_lists)]);
+    let told = folder.cotl(&["check", "a.cotl"]);
+    let wanted = "a.cotl:3:13: error unfit_head: no command line can start `main`: `t` is of type `table`, and no word is a list\n";
+    assert!(
+        text(&told.stdout).starts_with(wanted),
+        "{}",
+        text(&told.stdout)
+    );
 }

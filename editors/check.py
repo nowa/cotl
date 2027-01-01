@@ -289,7 +289,7 @@ GROUPS = [
         ),
         "words",
     ),
-    (re.compile(r"^cotl(Type|Declared|RecordName|SeveralName|OneOf|Case)$"), "types"),
+    (re.compile(r"^cotl(Type|Declared|RecordName|SeveralName|ListName|ListType|OneOf|Case)$"), "types"),
     (re.compile(r"^cotlComment$"), "comments"),
     (re.compile(r"^cotlPattern$"), "patterns"),
 ]

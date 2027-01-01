@@ -182,22 +182,32 @@ pub(crate) enum DeclaredOf {
     Fields(Span, Vec<Member>),
     /// One of several: the names of declared records, with `|` between them.
     Several(Vec<Name>),
+    /// A list that is read as a whole: the type `[TYPE]`, and where it stands.
+    List(Type, Span),
 }
 
 impl Declared {
-    /// Its fields. One of several has none of its own.
+    /// Its fields. One of several has none of its own, and a list has none.
     pub(crate) fn fields(&self) -> &[Member] {
         match &self.of {
             DeclaredOf::Fields(_, fields) => fields,
-            DeclaredOf::Several(_) => &[],
+            DeclaredOf::Several(_) | DeclaredOf::List(..) => &[],
         }
     }
 
     /// The names of the records of which it is one.
     pub(crate) fn several(&self) -> &[Name] {
         match &self.of {
-            DeclaredOf::Fields(..) => &[],
+            DeclaredOf::Fields(..) | DeclaredOf::List(..) => &[],
             DeclaredOf::Several(names) => names,
+        }
+    }
+
+    /// The type of the list that it is, and where that stands.
+    pub(crate) fn list(&self) -> Option<(&Type, Span)> {
+        match &self.of {
+            DeclaredOf::List(kind, span) => Some((kind, *span)),
+            DeclaredOf::Fields(..) | DeclaredOf::Several(_) => None,
         }
     }
 }

@@ -495,6 +495,7 @@ keep NAME = VALUE                   # a value that the host keeps between runs; 
 action NAME(a, b: int = 3, c: "x" | "y" = "x", d: bool = false) { STEPS }
 record NAME { a: text, b: [int] = [] }               # the fields of a record that comes from outside
 record NAME = A | B                 # one of these records, told apart by a written text in each
+record NAME = [TYPE]                # a list that is read as a whole
 example VALUE gives VALUE           # checked when the file is read
 example VALUE given {folder: "/srv"} gives VALUE     # the same, with facts given
 ```
@@ -589,15 +590,15 @@ example release(json.parse("[1, 2]")) ?? none gives none
 - A record cannot contain itself, and has no methods. What it says of numbers is their kind:
   ask for a range with an `if` and `fail`.
 
-Data that is a list as a whole goes into a record with a field for it. What is no list then
-fails with `bad_input` too, and a `??` takes it. `[review(r) for r in json.parse(out)]` fails
-with `wrong_kind` there, which no `??` takes:
+Data that is a list as a whole is read by the type of its elements in brackets. What is no list
+then fails with `bad_input` too, and a `??` takes it. `[review(r) for r in json.parse(out)]`
+fails with `wrong_kind` there, which no `??` takes:
 
 ```cotl
 record review { number: int, state: text }
-record answer { reviews: [review] }
+record reviews = [review]
 
-fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
+fn reviews_of(out) = reviews(json.parse(out))
 
 example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
 example reviews_of('{"message": "Not Found"}') ?? none gives none

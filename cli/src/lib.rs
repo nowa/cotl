@@ -2793,6 +2793,9 @@ fn public_json(file: &str, name: &PublicName) -> String {
         let names: Vec<String> = name.one_of.iter().map(|name| text(name)).collect();
         let _ = write!(line, ", \"one_of\": [{}]", names.join(", "));
     }
+    if let Some(of) = &name.list_of {
+        let _ = write!(line, ", \"list_of\": {}", text(&of.written()));
+    }
     if name.kind != PublicKind::Record
         && let Some(gives) = name.gives()
     {
