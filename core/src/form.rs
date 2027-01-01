@@ -178,7 +178,7 @@ pub(crate) enum Node {
         record: u32,
         value: At,
     },
-    /// `re.find`, `re.all` and `re.replace`.
+    /// `re.find`, `re.all`, `re.places` and `re.replace`.
     Pattern {
         which: PatternUse,
         text: At,
@@ -211,7 +211,29 @@ pub(crate) enum Order {
 pub(crate) enum PatternUse {
     Find,
     All,
+    Places,
     Replace,
+}
+
+impl PatternUse {
+    /// The functions of patterns, by their names.
+    const NAMES: [(Self, &str); 4] = [
+        (Self::Find, "re.find"),
+        (Self::All, "re.all"),
+        (Self::Places, "re.places"),
+        (Self::Replace, "re.replace"),
+    ];
+
+    /// The function of that name.
+    pub(crate) fn of(name: &str) -> Option<Self> {
+        let found = Self::NAMES.into_iter().find(|(_, named)| *named == name);
+        found.map(|(which, _)| which)
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        let found = Self::NAMES.into_iter().find(|(which, _)| *which == self);
+        found.map_or("", |(_, name)| name)
+    }
 }
 
 /// The key of a field of a record that is written.

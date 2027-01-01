@@ -26,6 +26,8 @@ pub(crate) const JUMPS: u8 = 16;
 /// Of [`Op::PatReplace`]: `v[c + 1]` says how many matches there must be, and it is emptied
 /// with `v[c]`.
 pub(crate) const EXACTLY: u8 = 32;
+/// Of [`Op::PatAll`]: it is `re.places`, and each match has its places.
+pub(crate) const PLACES: u8 = 32;
 
 /// Of [`Op::Kept`], in the place of the kept value: `v[a]` is the fact `d`, for which the host
 /// is asked with the name of the file `b`. It is no instruction of its own, as each more makes
@@ -193,7 +195,8 @@ pub(crate) enum Op {
     /// `d`. Where it keeps nothing, the next instruction: the value of the `keep`
     /// follows there.
     Kept,
-    /// `v[a]` is what `re.find`, and `re.all`, give for `v[b]` and the pattern `d`.
+    /// `v[a]` is what `re.find`, and `re.all`, give for `v[b]` and the pattern `d`: see
+    /// [`PLACES`].
     PatFind,
     PatAll,
     /// `v[a]` is `v[b]` with what the pattern `d` matches replaced by `v[c]`: see [`EXACTLY`].

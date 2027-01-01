@@ -217,6 +217,7 @@ action serve(port: int = 8000) {
 | `",".join(xs)`, `s.split(",")`, `s.strip()` | `join(xs, ",")`, `split(t, ",")`, `trim(t)` |
 | `s.find(x)`, `s.index(x)`, `xs.index(x)`, and `s.indexOf(x)` of JavaScript | `find(t, a) ?? none`, which is `none` and not -1 where there is none, or `find(t, a)`, which fails there |
 | `re.search(r"\d+", s)`, `re.sub` | `re.find(t, re"\d+")`, `re.replace(t, re"\d+", "n")` |
+| `[m.span() for m in re.finditer(r"\d+", s)]` | `[[m.from, m.to] for m in re.places(t, re"\d+")]` |
 | `(?!…)`, `(?=…)`, `(?<=…)`, `(?<!…)` and `\1` in a pattern | Not in a pattern: match more widely and test, `[m.text for m in re.all(t, re"\w+") where not (m.text matches re"^tmp")]`, or take a group, `re.find(t, re"(\w+)=").groups[0]` |
 | `@dataclass`, `TypedDict`, a model of pydantic, for the fields of what was read | `record item { name: text, size: int = 0 }`, whose name then reads a value |
 | `class` with methods, and a function that a name holds | Not here: a record, and a function of the file |

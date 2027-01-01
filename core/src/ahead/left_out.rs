@@ -15,7 +15,7 @@ use crate::about::{Spot, Why};
 use crate::engine::WHATS;
 use crate::finding::{Code, Found};
 use crate::form::{
-    At, BlockAt, Body, Call, Callee, Else, FieldKey, Node, Param, Part, PatternUse, Step, Tries,
+    At, BlockAt, Body, Call, Callee, Else, FieldKey, Node, Param, Part, Step, Tries,
 };
 use crate::functions::{FUNCTIONS, KindSet};
 use crate::names::kinds_taken;
@@ -396,11 +396,7 @@ impl<'l> Look<'l, '_, '_> {
                 each,
                 ..
             } => {
-                let name = match which {
-                    PatternUse::Find => "re.find",
-                    PatternUse::All => "re.all",
-                    PatternUse::Replace => "re.replace",
-                };
+                let name = which.name();
                 let text_of = |param| Place {
                     refuses: Some(Refuses::Function(name, param, KindSet::one(Kind::Text))),
                     inside: Inside::Nothing,

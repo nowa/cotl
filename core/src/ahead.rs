@@ -382,9 +382,8 @@ fn given_by_functions() -> &'static [(KindSet, Elements)] {
                 }
                 "split" => Elements::Parts,
                 "join" => Elements::BySep,
-                "entries" | "group" | "re.all" | "shell.calls" | "shell.seen" | "csv.parse" => {
-                    Elements::Of(RECORD)
-                }
+                "entries" | "group" | "re.all" | "re.places" | "shell.calls" | "shell.seen"
+                | "csv.parse" => Elements::Of(RECORD),
                 "csv.rows" => Elements::Of(LIST),
                 "sort" | "reverse" | "unique" | "slice" | "random.order" => Elements::Same,
                 "min" | "max" => Elements::One,
@@ -777,7 +776,7 @@ impl<'h> Domain for Ahead<'h, '_> {
             Node::Read { record, .. } => self.shapes.record(&form.records[*record as usize]),
             Node::Pattern { which, .. } => match which {
                 PatternUse::Find => Said::of(RECORD),
-                PatternUse::All => Said::list(RECORD),
+                PatternUse::All | PatternUse::Places => Said::list(RECORD),
                 PatternUse::Replace => Said::of(TEXT),
             },
         }
@@ -1551,11 +1550,7 @@ impl<'h> Look<'_, 'h, '_> {
                 exactly,
                 ..
             } => {
-                let name = match which {
-                    PatternUse::Find => "re.find",
-                    PatternUse::All => "re.all",
-                    PatternUse::Replace => "re.replace",
-                };
+                let name = which.name();
                 let function = FUNCTIONS.iter().find(|function| function.name == name);
                 let params = function.map_or(&[][..], |function| function.params);
                 let given = [

@@ -1,4 +1,5 @@
-//! What is done with a pattern: `a matches re"…"`, `re.find`, `re.all` and `re.replace`.
+//! What is done with a pattern: `a matches re"…"`, `re.find`, `re.all`, `re.places` and
+//! `re.replace`.
 //!
 //! A pattern is no value, so these are not in the table by which the other functions
 //! are run: what runs a file holds each pattern that the file writes, read once, and
@@ -31,12 +32,13 @@ pub fn matches(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<boo
     pattern.found(text_of(text, "`matches`")?.as_str(), work)
 }
 
-/// A match as a value: `{text, groups}`, with `none` for a group that took no part.
-fn match_value(
+/// A match as a value: `{text, groups}`, with `none` for a group that took no part, and
+/// behind them what `more` holds.
+fn match_value<const N: usize>(
     found: &Found,
     text: &str,
     pattern: &Pattern,
-    names: &Rc<Names>,
+    (names, more): (&Rc<Names>, [Value; N]),
     work: &mut Work,
 ) -> Fallible<Value> {
     work.make_text(found.end - found.start)?;
@@ -51,10 +53,10 @@ fn match_value(
             None => Value::None,
         });
     }
-    let values = vec![
-        Value::text(&text[found.start..found.end]),
-        Value::list(groups),
-    ];
+    let mut values = Vec::with_capacity(2 + N);
+    values.push(Value::text(&text[found.start..found.end]));
+    values.push(Value::list(groups));
+    values.extend(more);
     Ok(Value::Record(Record::of_names(names.clone(), values)))
 }
 
@@ -67,7 +69,7 @@ fn names() -> Rc<Names> {
 pub fn find(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value> {
     let text = text_of(text, "`re.find`")?.as_str();
     match pattern.first_in(text, work)? {
-        Some(found) => match_value(&found, text, pattern, &names(), work),
+        Some(found) => match_value(&found, text, pattern, (&names(), []), work),
         None => Err(Failure::by_language(
             FailureCode::NotThere,
             "`re.find`: the pattern is not found in the text",
@@ -111,7 +113,7 @@ impl Matches {
         let names = names();
         let mut all = Vec::with_capacity(self.0.len());
         for found in &self.0 {
-            all.push(match_value(found, text, pattern, &names, work)?);
+            all.push(match_value(found, text, pattern, (&names, []), work)?);
         }
         Ok(Value::list(all))
     }
@@ -120,6 +122,29 @@ impl Matches {
 /// `re.all(t, pattern)`: `{text, groups}` of every match, one after another.
 pub fn all(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value> {
     Matches::of(text, pattern, work)?.values(text, pattern, work)
+}
+
+/// `re.places(t, pattern)`: `{text, groups, from, to}` of every match, one after another.
+/// The places are counted in characters. The matches stand in their order, so the text is
+/// gone through once for all of them.
+pub fn all_with_places(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value> {
+    let matches = Matches::of(text, pattern, work)?;
+    let text = text_of(text, "a pattern")?.as_str();
+    work.through_text(text.len())?;
+    let names = Names::of(["text", "groups", "from", "to"].map(Text::from));
+    // A byte of the text, and how many characters stand before it.
+    let (mut byte, mut number) = (0, 0);
+    let mut number_of = |to: usize| {
+        number += text[byte..to].chars().count();
+        byte = to;
+        Value::Int(number as i64)
+    };
+    let mut all = Vec::with_capacity(matches.0.len());
+    for found in &matches.0 {
+        let places = [number_of(found.start), number_of(found.end)];
+        all.push(match_value(found, text, pattern, (&names, places), work)?);
+    }
+    Ok(Value::list(all))
 }
 
 /// The text with each match replaced by what `new` gives for it.

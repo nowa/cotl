@@ -1083,6 +1083,13 @@ pub static FUNCTIONS: &[Function] = &[
         "`{text, groups}` of every match of a pattern.",
     ),
     function(
+        "re.places",
+        Run::Pattern,
+        &[needs("t", TEXT), pattern("pattern")],
+        "list",
+        "`{text, groups, from, to}` of every match of a pattern: what `re.all` gives, with the places in the text where the match begins and ends, as `slice` takes them.",
+    ),
+    function(
         "re.replace",
         Run::Pattern,
         &[
@@ -1331,7 +1338,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 96);
+        assert_eq!(FUNCTIONS.len(), 97);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

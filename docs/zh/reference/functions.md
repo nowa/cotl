@@ -54,6 +54,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `csv.text(list, columns?, sep?)` | 将记录的列表或列表的列表写成 CSV 文本。 |
 | `toml.parse(t)`、`toml.text(record)` | 将 TOML 1.1.0 文本解析为记录，或将记录写成 TOML 文本。 |
 | `re.find(t, pattern)`、`re.all(t, pattern)`、`re.replace(t, pattern, new, exactly?)` | 正则查找与替换：`re.find` 返回首个匹配项的 `{text, groups}`（没有匹配时失败；写成 `re.find(t, pattern) ?? none` 则得到 `none`）；`re.all` 返回全部匹配项列表；`re.replace` 将每处匹配替换为纯字面字符串 `new`（原样插入、不解析 `$1` 等反向引用），或交由内联映射 `m => VALUE`（入参 `m` 为 `{text, groups}`）动态生成替换文本。指定 `exactly` 时，实际处数与它不同就以 `bad_input` 失败。 |
+| `re.places(t, pattern)` | 全部匹配项的列表，每项是 `{text, groups, from, to}`。前两个字段与 `re.all` 相同；后两个是匹配在 `t` 中的起止位置，数法与 `find`、`slice` 相同，因此 `slice(t, m.from, m.to)` 就是 `m.text`。空匹配的 `from` 与 `to` 相等。不给出各分组的位置。 |
 | `time.parse(t)`、`time.text(time)` | 解析 RFC 3339 时间字符串为 `time`，或将 `time` 格式化为 RFC 3339 字符串。 |
 
 - 所有内置函数均为无状态纯函数：不读磁盘文件、不读系统时钟，也不访问任何宿主接口。

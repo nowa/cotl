@@ -326,6 +326,7 @@ cotl_core::tools::functions::Takes: const fn as_str(self) -> &'static str
 cotl_core::tools::functions::Takes: enum
 cotl_core::tools::functions::Takes: is Clone, Copy, Debug, Eq, Hash, PartialEq, Send, Sync
 cotl_core::tools::functions::patterns: fn all(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
+cotl_core::tools::functions::patterns: fn all_with_places(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
 cotl_core::tools::functions::patterns: fn find(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<Value>
 cotl_core::tools::functions::patterns: fn matches(text: &Value, pattern: &Pattern, work: &mut Work) -> Fallible<bool>
 cotl_core::tools::functions::patterns: fn replace(text: &Value, pattern: &Pattern, new: &Value, exactly: &Value, work: &mut Work) -> Fallible<Value>

@@ -16,7 +16,7 @@ use crate::tables::HashMap;
 
 use super::code::{
     BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Entry, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS, OF_FILE,
-    Of, Op, ParamAt, Place, Program, READS, Unit,
+    Of, Op, PLACES, ParamAt, Place, Program, READS, Unit,
 };
 use crate::about::Spot;
 use crate::fits;
@@ -1756,6 +1756,13 @@ impl<'a> Maker<'a> {
                             Op::PatAll
                         };
                         self.op(op, v, true, [Some(text), None, None], pattern);
+                    }
+                    (PatternUse::Places, ..) => {
+                        let text = self.operand(*text);
+                        let mut ins = Ins::new(Op::PatAll);
+                        ins.ends = PLACES | (u8::from(text.temp && text.at != v) * ENDS_B);
+                        (ins.a, ins.b, ins.d) = (v, text.at, pattern);
+                        self.emit(ins);
                     }
                     (PatternUse::Replace, Some(new), _) if exactly.is_some() => {
                         let text = self.operand(*text);
