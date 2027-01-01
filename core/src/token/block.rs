@@ -171,9 +171,11 @@ impl Lexer<'_> {
         };
         let text = &self.source[opened..close];
         let is_plain = !text.contains(['\\', char::from(quote)]);
+        // Two quotes with nothing in them and a third behind them would begin a block again.
+        let stays_open = text.is_empty() && self.bytes.get(close + 3) == Some(&quote);
         let found = Found::syntax(Span::new(start, close + 3), message)
             .hint("a text of one line stands between two quotes");
-        if is_plain {
+        if is_plain && !stays_open {
             let (word, quote) = (&self.source[start..opened - 3], char::from(quote));
             self.found(found.fix(format!("{word}{quote}{text}{quote}")));
         } else {
