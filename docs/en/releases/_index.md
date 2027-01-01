@@ -7,6 +7,34 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.2
+
+1 January 2027.
+
+`cotl try` says how near a run and a condition came to the limits of their place, data that is cut off fails where it is read, and a signal ends a script that waits at a pipe. Scripts written for 0.2.1 need no change, and neither do hosts in Rust.
+
+### New in the language
+
+- **`bytes.part(b, from, count)` takes a part of some bytes that has to be there as a whole** ([Work with bytes](../guide/bytes.md#take-a-format-apart)). Where the data is cut off it fails with `bad_input`. Of such data `slice` gives what is left, and `bytes.int` may read it as another number.
+
+### New in the tool
+
+- **`cotl try` says what a run counted toward the limits of its place,** as `used 160 of 10,000,000 units, 2 of 10,000 calls`, and what the `when` of a rule counted ([What a run counted](../reference/cli.md#what-a-run-counted)). With `--events` both are the most of the whole play.
+- **Three pieces of advice in the guides:** [how to find out how near the limits are](../guide/testing.md#how-near-the-limits-are), [how to let a person write a long text](../guide/scripts.md#let-a-person-write-a-long-text), and [how to do something before and after some steps](../guide/scripts.md#do-something-before-and-after-some-steps).
+
+### New in the hosts
+
+- **In Rust** `Run::spent`, `Tried::spent` and `Rules::most_spent` say what a run counted, `Loaded::look`, `Condition::spent` and `Rules::most_looked` what a condition did, and `Place::units` and `Place::calls` the limits.
+
+### Mended
+
+- **A signal ends a run that reads a pipe at once.** A script that got TERM, INT or HUP while it waited at a pipe ended only when a program had written into the pipe and closed it, or had opened it. Now its deferred steps are done at once, as anywhere else.
+- **On macOS the lines of a pipe with a name come to their end.** `file.lines` of such a pipe, and `script.lines` with one as the standard input, went on waiting after the last program that wrote into it had closed it.
+- **A standard input that other programs read as well is read to its end.** `script.lines` could take it for ended too early, and `script.input` could fail.
+- **`cotl try FILE:LINE` of a rule counts the name of the event,** as a real run does. It counted one unit less.
+
+The entries of the versions below have each change in full.
+
 ## 0.2.2-alpha.7
 
 1 January 2027.

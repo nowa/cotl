@@ -13,9 +13,11 @@ Repairs only, which are released from the branch `0.1`. What is new goes into 0.
 
 ## In 0.2.x
 
-Each of these adds a form or a query. None changes what a file means that there is, and a program with cotl inside needs no change.
+Each of these adds something. None changes what a file means that there is, and a program with cotl inside needs no change.
 
-- **A part of some bytes that has to be there.** `bytes.part` is for reading binary formats: data that is cut off fails at once, and is not read as a wrong number.
+- **A C interface in the process,** by which programs in other languages take cotl inside, and answer a call of a script at once.
+- **Events that carry bytes,** and compressed data.
+- **`cotl serve` on several cores,** with the same results as on one.
 - **The extensions for editors** can be installed from the stores of the editors.
 
 ## Later
