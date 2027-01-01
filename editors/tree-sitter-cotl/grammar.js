@@ -561,7 +561,8 @@ module.exports = grammar({
     ),
 
     field: $ => seq(
-      field('key', choice($.word, $.text, seq('(', $._value, ')'))),
+      // A call stands there in what an example is given: the calls that the value is for.
+      field('key', choice($.word, $.text, $.function_call, seq('(', $._value, ')'))),
       ':',
       field('value', $._value),
     ),

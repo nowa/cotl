@@ -8,7 +8,7 @@
 //! The arguments that are written are checked against what takes them, and the calls
 //! among the functions and the actions of the file are followed for a chain that closes.
 
-mod arguments;
+pub(crate) mod arguments;
 pub(crate) mod lower;
 mod matches;
 mod only;
@@ -1172,7 +1172,7 @@ impl<'a> Finder<'a> {
                     let near = nearest_within(&name.text, names.into_iter(), &mut self.near);
                     self.report(bad(name.span, &message).hint(HINT).nearest(near));
                 }
-                Key::Computed(key) => {
+                Key::Computed(key) | Key::Use(key) => {
                     self.value(key);
                     self.report(bad(key.span, "the name of a kept value is written").hint(HINT));
                 }
@@ -1196,6 +1196,26 @@ impl<'a> Finder<'a> {
             }
             self.value(&field.value);
             self.hides_action(field, params);
+        }
+        if fields.len() > 1 {
+            self.given_twice(fields);
+        }
+    }
+
+    /// A fact or an action, or one call of it, that stands twice in what an example is given.
+    /// A record would keep the later one and say nothing.
+    fn given_twice(&mut self, fields: &'a [Field]) {
+        let mut met: HashSet<&str> = HashSet::default();
+        for field in fields {
+            let (name, span, is_call) = match &field.key {
+                Key::Word(name) | Key::Text(name) => (&*name.text, name.span, false),
+                Key::Use(call) => (call.span.of(self.source), call.span, true),
+                Key::Computed(_) => continue,
+            };
+            if !met.insert(name) && (is_call || self.host.has(name)) {
+                let message = format!("`{name}` is given twice");
+                self.report(Found::error(Code::BadExample, span, message));
+            }
         }
     }
 

@@ -589,9 +589,10 @@ impl Parser<'_> {
     /// `expected = ( "gives" | "fails" ) value [ "keeps" value ] | "keeps" value`
     fn example(&mut self) -> Read<ItemKind> {
         self.bump();
-        let value = self.value()?;
+        let value = self.given()?;
         let given = if self.is_word(0, "given") {
-            Some(self.after_word()?)
+            self.bump();
+            Some(self.given()?)
         } else {
             None
         };

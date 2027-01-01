@@ -26,7 +26,10 @@ rule      = "on" trigger { "," trigger } { modifier } [ "when" value ] ( block |
 trigger   = name [ text | number | duration | bytes ]
 modifier  = "held" duration | "every" duration
           | "mode" ( "single" | "restart" | "queue" [ number ] | "parallel" [ number ] )
-example   = "example" value [ "given" value ] expected
+example   = "example" ( value [ "given" assumed ] | assumed ) expected
+assumed   = value | "{" [ entry { "," entry } [ "," ] ] "}"
+entry     = ( word | text | name "(" fixed { "," fixed } [ "," ] ")" ) ":" value
+fixed     = [ word "=" ] written
 expected  = ( "gives" | "fails" ) value [ "keeps" value ] | "keeps" value
 
 block     = "{" { step end } "}"

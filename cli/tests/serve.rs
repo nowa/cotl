@@ -1625,3 +1625,81 @@ fn a_scene_is_played_with_what_is_assumed() {
         assert!(err(&ended).starts_with(says), "{}", err(&ended));
     }
 }
+
+/// A host that is worked out assumes a value for a call with its arguments, and ends with
+/// the status 2 at a use that fits none of them, in a condition as in a step: it does
+/// nothing of what the rule or another one asks from then on.
+#[test]
+fn a_host_assumes_by_the_arguments_of_a_use_and_ends_at_one_that_fits_none() {
+    let scratch = Scratch::new("serve-calls");
+    let scene = scratch.file("scene.jsonl", "{\"n\": \"1\"}\n{\"n\": \"2\"}\n");
+    let played = |rules: &str, assumed: &[&str]| {
+        let file = scratch.file("rules.cotl", rules);
+        let mut served = cotl();
+        served.args(["serve", "--lines", "job", "--dry-run"]);
+        for one in assumed {
+            served.args(["--assume", one]);
+        }
+        let ended = served.args([&file, "--", "cat", &scene]).ended();
+        (ended.status.code(), out(&ended), err(&ended), file)
+    };
+    let steps = "on job mode queue {\n  let who = env(event.n) ?? \"nobody\"\n  out.print who\n}\n";
+    let (status, said, wrong, file) = played(steps, &["env(\"1\")=\"a\"", "env(\"2\")=\"b\""]);
+    assert_eq!(status, Some(0), "{wrong}");
+    assert_eq!(
+        said,
+        format!("{file}:3: out.print \"a\"\n{file}:3: out.print \"b\"\n")
+    );
+    let (status, said, wrong, _) = played(steps, &["env(\"1\")=\"a\""]);
+    assert_eq!(status, Some(2), "{said}{wrong}");
+    assert!(!said.contains("nobody"), "{said}");
+    assert!(
+        wrong.contains(&format!(
+            "{file}:2: not_assumed: nothing is given for `env(\"2\")`"
+        )),
+        "{wrong}"
+    );
+    // In a condition, and for an action.
+    let condition = "on job when env(event.n) != \"b\" { out.print \"set off\" }\n";
+    let (status, said, wrong, _) = played(condition, &["env(\"2\")=\"b\""]);
+    assert_eq!((status, said.as_str()), (Some(2), ""), "{wrong}");
+    assert!(
+        wrong.contains(&format!(
+            "{file}:1: not_assumed: nothing is given for `env(\"1\")`"
+        )),
+        "{wrong}"
+    );
+    let action = "on job mode queue {\n  proc.read [\"say\", event.n] retry 2 as said else { out.print \"else\" }\n  out.print said\n}\n";
+    let (status, said, wrong, _) = played(action, &["proc.read([\"say\", \"1\"])=\"one\""]);
+    assert_eq!(status, Some(2), "{said}{wrong}");
+    assert!(!said.contains("else"), "{said}");
+    assert!(
+        wrong.contains(&format!(
+            "{file}:2: not_assumed: nothing is given for `proc.read"
+        )),
+        "{wrong}"
+    );
+    // Nothing of the machine is read from there on, also by a step that is deferred.
+    let file = scratch.file(
+        "rules.cotl",
+        "on job {\n  defer { out.print file.read(\"/dev/fd/3\") }\n  out.print env(event.n)\n}\n",
+    );
+    let ended = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "printf left | { \"$@\" 3<&0 </dev/null; cat; }",
+            "sh",
+            env!("CARGO_BIN_EXE_cotl"),
+        ])
+        .args([
+            "serve",
+            "--lines",
+            "job",
+            "--dry-run",
+            "--assume",
+            "env(\"2\")=\"b\"",
+        ])
+        .args([&file, "--", "cat", &scene])
+        .ended();
+    assert_eq!(out(&ended), "left", "{}", err(&ended));
+}

@@ -246,6 +246,8 @@ struct Read {
 /// A run of a rule that goes on, with what does its calls.
 struct Working<'l> {
     id: u64,
+    /// The rule, by its number among those of the host.
+    rule: usize,
     /// What the source calls the event that set it off, or `none`.
     event: Value,
     script: Script<'l>,
@@ -294,6 +296,8 @@ struct Desk<'l> {
     runs: Vec<Working<'l>>,
     /// The recording, where the host makes one.
     book: Option<Box<Book>>,
+    /// As [`Script::missed`] has it, of a fact, with the rule that read it.
+    missed: Option<(usize, Box<Failure>)>,
 }
 
 impl RuleFacts for Desk<'_> {
@@ -304,7 +308,17 @@ impl RuleFacts for Desk<'_> {
             Some(run) => &mut run.script,
             None => &mut self.files[self.file_of[by.rule]],
         };
-        let mut read = || Facts::fact(script, name, args);
+        // Nothing is read once a use came for which nothing is assumed.
+        if let Some((_, missed)) = &self.missed {
+            return Err(missed.clone());
+        }
+        let mut read = || {
+            let gave = Facts::fact(script, name, args);
+            if let Some(missed) = script.missed.take() {
+                self.missed = Some((by.rule, missed));
+            }
+            gave
+        };
         match &mut self.book {
             // The two are another for each file, and a recording has the name of each.
             Some(book) if !matches!(name, "script.path" | "script.dir") => {
@@ -1242,6 +1256,7 @@ impl<'l> Serving<'l> {
                 file_of: file_of.collect(),
                 runs: Vec::new(),
                 book: None,
+                missed: None,
             },
             rules,
             told_at: now,
@@ -1348,6 +1363,16 @@ impl<'l> Serving<'l> {
             // counts for what is waited for.
             let now = Instant::now();
             let mut went = false;
+
+            if let Some((rule, missed)) = self.desk.missed.take() {
+                let (file, line) = self.stands(rule, &missed);
+                let why = one_line(&missed.message);
+                let fields = vec![("message", Value::text(&why))];
+                let text = format!("not_assumed: {why}");
+                told::at("host", file, Some(i64::from(line)), &text, fields);
+                self.lets_all_go(source);
+                return NOT_STARTED;
+            }
 
             // The signals that ask the host to end.
             for taken in self.signals.came() {
@@ -1912,7 +1937,13 @@ impl<'l> Serving<'l> {
             if sys::stop_is_set() {
                 return true;
             }
-            let Some(output) = self.rules.next_output(&mut self.desk) else {
+            let output = self.rules.next_output(&mut self.desk);
+            // What the rules ask once nothing is assumed for what they read is not done.
+            if self.has_missed() {
+                self.places_missed(output);
+                return true;
+            }
+            let Some(output) = output else {
                 self.heard.1 = true;
                 return done > 0;
             };
@@ -1923,6 +1954,49 @@ impl<'l> Serving<'l> {
             self.does(output, now);
         }
         true
+    }
+
+    /// Whether a use came for which nothing is assumed, where something is for others of its
+    /// name: the host, which does nothing of what its runs do, ends then.
+    fn has_missed(&mut self) -> bool {
+        if self.dry && self.desk.missed.is_none() {
+            let mut runs = self.desk.runs.iter_mut();
+            self.desk.missed = runs.find_map(|run| Some((run.rule, run.script.missed.take()?)));
+        }
+        self.desk.missed.is_some()
+    }
+
+    /// Notes the step at which a run read the fact for which nothing is assumed: that of the
+    /// failure with which the run ends, once what its deferred steps ask is refused. Where a
+    /// condition read it, no run ends so, and the rule is its place.
+    fn places_missed(&mut self, mut output: Option<Output>) {
+        let Some(missed) = self.desk.missed.as_ref().map(|(_, missed)| missed.clone()) else {
+            return;
+        };
+        for _ in 0..SAID_A_PASS {
+            let now = now();
+            match output {
+                _ if missed.at.is_some() => return,
+                Some(Output::Call { number, .. }) => {
+                    self.rules.call_ended(number, Err(missed.clone()), now);
+                }
+                Some(Output::Next { number, .. }) => {
+                    self.rules.next_element(number, Err(missed.clone()), now);
+                }
+                Some(Output::Ended {
+                    how: Ended::Failed(failure),
+                    ..
+                }) if failure.message == missed.message => {
+                    if let Some((_, missed)) = &mut self.desk.missed {
+                        missed.at = failure.at;
+                    }
+                    return;
+                }
+                Some(_) => {}
+                None => return,
+            }
+            output = self.rules.next_output(&mut self.desk);
+        }
     }
 
     fn does(&mut self, output: Output, now: Instant) {
@@ -2097,6 +2171,7 @@ impl<'l> Serving<'l> {
         }
         self.desk.runs.push(Working {
             id,
+            rule,
             event,
             script,
             asked: Vec::new(),
@@ -2522,19 +2597,24 @@ impl<'l> Serving<'l> {
         let mut run = self.desk.runs.remove(at);
         self.calls.retain(|_, call| call.run != id);
         if let Ended::Failed(failure) = &how {
-            let of = &self.files[self.desk.file_of[rule]];
-            // The step that failed, or the rule where no step did.
-            let (file, line) = match &failure.at {
-                Some(at) if *at.file == *of.known => (of.written.as_str(), at.line),
-                Some(at) => (&*at.file, at.line),
-                None => (of.written.as_str(), self.rules.rules()[rule].head.line),
-            };
+            let (file, line) = self.stands(rule, failure);
             Self::say_failed(file, line, &run.event, failure);
         }
         let mut left = run.script.leave();
         self.staying.append(&mut left.staying);
         if !left.gone(false) {
             self.left.push(left);
+        }
+    }
+
+    /// Where a failure of a rule stands: the step that failed, or the rule where no step is
+    /// known.
+    fn stands<'f>(&'f self, rule: usize, failure: &'f Failure) -> (&'f str, u32) {
+        let of = &self.files[self.desk.file_of[rule]];
+        match &failure.at {
+            Some(at) if *at.file == *of.known => (of.written.as_str(), at.line),
+            Some(at) => (&*at.file, at.line),
+            None => (of.written.as_str(), self.rules.rules()[rule].head.line),
         }
     }
 
@@ -2560,6 +2640,12 @@ impl<'l> Serving<'l> {
     /// A second signal: nothing more is done. What runs is ended at once, and the
     /// status is 128 and the number of the signal.
     fn end_at_once(&mut self, source: Option<Source>, signal: i32) -> u8 {
+        self.lets_all_go(source);
+        128u8.saturating_add(signal as u8)
+    }
+
+    /// Ends what runs, and the source, at once.
+    fn lets_all_go(&mut self, source: Option<Source>) {
         self.time(&Came::End("at_once"));
         if let Some(book) = &mut self.desk.book {
             book.ends(sys::passed());
@@ -2576,7 +2662,6 @@ impl<'l> Serving<'l> {
         {
             source.program.has_left(true);
         }
-        128u8.saturating_add(signal as u8)
     }
 
     /// The runs have ended: the source is ended, and the host gives its status.

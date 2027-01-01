@@ -40,6 +40,26 @@ example tag("1.4.0") gives "v1.4.0"
 release.cotl:17:1: error bad_example: the example gives "v1.4.0", and not "1.4.0"
 ```
 
+### 两次读取给不同的值
+
+同一个事实或动作用到多次、每次要给不同的值时，在名称后面写出实参：
+
+```cotl
+# The greeting of a language, and the one of English where the language has none.
+fn greeting(language) =
+  let own = file.read(f"text/{language}.txt") ?? ""
+  if own == "" then file.read("text/en.txt") else own
+
+example greeting("fr") given {
+  file.read("text/fr.txt"): "",
+  file.read("text/en.txt"): "Hello",
+} gives "Hello"
+```
+
+只写名称的值适用于其余所有调用，因此 `{"file.read": "", file.read("text/en.txt"): "Hello"}` 也可以。没有写出的参数不比较：`proc.read(["git", "status"]): ""` 适用于任何目录中的这次调用。
+
+只给了几次调用的值、又出现与它们都不相符的调用时，示例不成立，并指出是哪次调用。`??` 与 `else` 都不处理这种情况，因此漏写的假定不会被当作文件不存在。规则见[按实参给定](../reference/files.md#内联示例断言example)。
+
 ## 文件可能执行的操作
 
 `cotl effects` 不运行文件，只列出其中每一处会读取或改变外部环境的动作调用：
@@ -77,7 +97,7 @@ release.cotl:7: script.fail "there are changes that are not committed"
 release.cotl:7: failed: there are changes that are not committed
 ```
 
-退出状态与真实运行一致，这里是 1。只想推演文件中的某一个动作时，使用 `cotl try release.cotl:main`；要推演某一行上的动作或规则，使用 `cotl try FILE:LINE`，并用 `--event JSON` 给出规则的事件。`cotl serve --dry-run` 会监听真实事件，但只打印规则将要执行的调用。
+退出状态与真实运行一致，这里是 1。`--assume` 也可以只指定一次调用，例如 `--assume 'file.read("a.txt")="red"'`；运行用到其他 `file.read` 调用、又没有为它们指定值时，空跑在那里停止，状态码为 2。只想推演文件中的某一个动作时，使用 `cotl try release.cotl:main`；要推演某一行上的动作或规则，使用 `cotl try FILE:LINE`，并用 `--event JSON` 给出规则的事件。`cotl serve --dry-run` 会监听真实事件，但只打印规则将要执行的调用。
 
 ## 规则与时间
 

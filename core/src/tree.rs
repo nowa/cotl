@@ -555,6 +555,9 @@ pub(crate) enum Key {
     Word(Word),
     Text(Word),
     Computed(Value),
+    /// A call of a fact or of an action, for which an example says what it gives:
+    /// `file.read("a.txt")`. It is a [`ValueKind::Call`] whose arguments are written whole.
+    Use(Value),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

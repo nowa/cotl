@@ -7,11 +7,11 @@
     },
     "start_ten": {
       "instructions": 731905,
-      "heap": 30891
+      "heap": 30451
     },
     "start_lines": {
       "instructions": 32130114,
-      "heap": 144633
+      "heap": 144599
     },
     "cond": {
       "instructions": 1747.1,
@@ -66,7 +66,7 @@
       "heap": 1441004
     },
     "shell_seen": {
-      "instructions": 26254.7,
+      "instructions": 23271.3,
       "heap": 1441004
     },
     "times": {
@@ -74,96 +74,96 @@
       "heap": 1440999
     },
     "axis": {
-      "instructions": 1915.2,
+      "instructions": 1914.3,
       "heap": 1418379
     },
     "halved": {
-      "instructions": 1627.2,
+      "instructions": 1626.9,
       "heap": 1420581
     },
     "circle": {
-      "instructions": 3121.2,
-      "heap": 1421960
+      "instructions": 3120.8,
+      "heap": 1421534
     },
     "ranged": {
       "instructions": 64.0,
-      "heap": 1417332
+      "heap": 1416922
     },
     "untyped": {
       "instructions": 741.0,
-      "heap": 1421172
+      "heap": 1420692
     },
     "kinds": {
       "instructions": 2820.9,
-      "heap": 1424577
+      "heap": 1424167
     },
     "frames": {
       "instructions": 3112.5,
-      "heap": 541242
+      "heap": 541216
     },
     "digest": {
       "instructions": 68236.4,
-      "heap": 541242
+      "heap": 541216
     },
     "base64_both": {
       "instructions": 48061.7,
       "heap": 1761819
     },
     "action": {
-      "instructions": 1280.7,
-      "heap": 112032
+      "instructions": 1279.7,
+      "heap": 111510
     },
     "own_action": {
       "instructions": 464.3,
-      "heap": 31645
+      "heap": 31179
     },
     "host": {
       "instructions": 495.4,
       "heap": 1736
     },
     "load": {
-      "instructions": 34949.7,
-      "heap": 6347926
+      "instructions": 34908.1,
+      "heap": 6340868
     },
     "format": {
       "instructions": 29664.1,
-      "heap": 5156945
+      "heap": 5153319
     },
     "effects": {
       "instructions": 40404.3,
       "heap": 5279281
     },
     "examples": {
-      "instructions": 2977.7,
-      "heap": 4095681
+      "instructions": 2946.8,
+      "heap": 4092047
     },
     "rules_1": {
       "instructions": 13613.2,
-      "heap": 37552
+      "heap": 37080
     },
     "rules_100": {
       "instructions": 144790.7,
-      "heap": 802644
+      "heap": 798956
     },
     "rules_1000": {
       "instructions": 1325715.8,
-      "heap": 7330637
+      "heap": 7298149
     },
     "rules_load": {
       "instructions": 83217.0,
-      "heap": 7330657
+      "heap": 7298169
     },
     "kept": {
       "instructions": 4884563.6,
-      "heap": 658236
+      "heap": 657762
     },
     "edit": {
-      "instructions": 51464781.3,
-      "heap": 4332233
+      "instructions": 51417512.8,
+      "heap": 4328599
     },
     "complete": {
       "instructions": 98619804.3,
-      "heap": 4332237
+      "heap": 4328603
     }
   },
   "said": [

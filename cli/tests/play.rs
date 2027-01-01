@@ -1481,3 +1481,53 @@ fn a_line_says_in_base64_which_bytes_rules_ask_for() {
         );
     }
 }
+
+/// What `--assume` says for a call with its arguments goes before what is said of the name,
+/// and behind what a line says of that very use. A play reads nothing of the machine, so a
+/// use that nothing is said of has an empty value, and the play goes on.
+#[test]
+fn what_is_assumed_for_a_call_is_for_the_uses_that_fit() {
+    let folder = Folder::new("calls");
+    folder.file(
+        "rules.cotl",
+        "place serve lines go\n\non go {\n  proc.read [\"who\"] folder=event.n as who\n  out.print f\"{env(\"A\")} {env(\"B\")} {json.text(env(\"C\"))} {who}\"\n}\n",
+    );
+    folder.file(
+        "row.jsonl",
+        r#"{"at": 0, "event": "go", "fields": {"n": "x"}}
+{"at": 1, "facts": {"env": "all", "env(\"A\")": "line"}}
+{"at": 1, "event": "go", "fields": {"n": "y"}}
+"#,
+    );
+    let printed = |assumed: &[&str]| {
+        let mut words = vec!["--events", "row.jsonl"];
+        for one in assumed {
+            words.extend(["--assume", one]);
+        }
+        words.push("rules.cotl");
+        let said = folder.plays(0, &words);
+        let printed = said.lines().filter(|line| line.contains("out.print"));
+        printed
+            .map(|line| line.split_once("out.print ").expect("a call").1.to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        printed(&[
+            "env(\"A\")=\"a\"",
+            "env(\"B\")=\"b\"",
+            "proc.read([\"who\"], folder=\"x\")=\"ada\"",
+            "proc.read=\"bob\"",
+        ]),
+        ["\"a b null ada\"", "\"line b \\\"all\\\" bob\""]
+    );
+    let wrong = folder.refuses(&[
+        "--events",
+        "row.jsonl",
+        "--assume",
+        "env(\"A\")=1",
+        "--assume",
+        "env(name=\"A\")=2",
+        "rules.cotl",
+    ]);
+    assert!(wrong.starts_with("cotl try: --assume"), "{wrong}");
+}

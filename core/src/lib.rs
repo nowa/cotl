@@ -6,6 +6,7 @@ mod about;
 mod ahead;
 mod apart;
 mod as_json;
+mod assumed;
 mod bytes;
 mod changes;
 mod check;

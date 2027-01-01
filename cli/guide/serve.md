@@ -278,7 +278,8 @@ The lines after the head are the condition and what it read: each fact, as a fil
 use, and each kept value of the file, with what it was. The first 1,000 are listed. What the
 condition counted toward the limit of the place is on the line behind them. Without
 `--assume env=...` the line is `read env("HOOK_TOKEN") = none`, and the rule is not set off:
-a fact that is not assumed is the empty value of its type. The last line has what the run
+a fact that is not assumed is the empty value of its type. `--assume 'env("HOOK_TOKEN")="t"'` is
+for that variable alone, and a trial that reads another one ends there. The last line has what the run
 counted toward the limits of the place, where a wait begins the units anew.
 
 **Events by their times.** What goes wrong in rules is mostly a matter of time and order.

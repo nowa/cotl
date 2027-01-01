@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use cotl_core::tools::{self, nearest_line, ops};
+use cotl_core::tools::{self, Assumed, nearest_line, ops};
 use cotl_core::{
     ActionHead, Ahead, Code, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits,
     Loaded, Needs, Origin, Pack, Part, Record, Reply, Run, Said, SaidPlace, Sent, SentFailure,
@@ -441,6 +441,7 @@ fn done(mut options: Options, file: &str, words: &[String], at_end: impl FnOnce(
             _ => Workers::Threads(Threads::new(shared)),
         }
     });
+    let assume = std::mem::take(&mut options.assume);
     let mut script = Script::new(
         options,
         file,
@@ -450,6 +451,7 @@ fn done(mut options: Options, file: &str, words: &[String], at_end: impl FnOnce(
         &signals,
         working_folder(),
     );
+    script.assumes(assume);
     script.workers = workers;
     script.programs = programs;
     // No program that the script starts reads on where the script itself was read.
@@ -462,7 +464,10 @@ fn done(mut options: Options, file: &str, words: &[String], at_end: impl FnOnce(
     let ended = script.go(&loaded, &head.name, arguments);
     script.tidy();
     let how = ended.how();
-    let status = status_of(ended, file, &known);
+    let status = match script.missed.take() {
+        Some(missed) => not_assumed(&missed, file, &known),
+        None => status_of(ended, file, &known),
+    };
     let runs_on = programs::taken_run_on();
     let status = with_what_runs_on(file, &runs_on, status);
     if let Some(mut recorder) = script.recorder.take() {
@@ -1101,6 +1106,11 @@ pub(crate) struct Script<'a> {
     cwd: PathBuf,
     limits: Limits,
     standard: Standard,
+    /// What a run that is worked out assumes for calls with certain arguments.
+    of_calls: Assumed,
+    /// The first use for which nothing is assumed, where something is for others of its name,
+    /// with the place of its step where that is known. Nothing is read or asked from then on.
+    pub(crate) missed: Option<Box<Failure>>,
     /// Whether the script names `script.input`, `script.bytes` or `script.lines`: a program that is
     /// started without `input` has no standard input then.
     reads_input: bool,
@@ -1179,13 +1189,38 @@ fn bad(message: String) -> Box<Failure> {
 }
 
 /// Why something that is assumed is assumed for nothing: the place has no action and no
-/// fact of its name.
+/// fact of its name, or what is assumed for calls is none that it takes.
 pub(crate) fn assumes_nothing(host: &Host, assume: &[(String, Value)]) -> Option<String> {
-    let (name, _) = assume.iter().find(|(name, _)| !host.has(name))?;
-    Some(format!(
-        "--assume {name}: the place `{}` has no action and no fact of that name",
-        host.place().name()
-    ))
+    let mut names = assume.iter().map(|(name, _)| name);
+    if let Some(name) = names.find(|name| !name.ends_with(')') && !host.has(name)) {
+        return Some(format!(
+            "--assume {name}: the place `{}` has no action and no fact of that name",
+            host.place().name()
+        ));
+    }
+    let why = assumed_of_calls(host, assume).err()?;
+    Some(format!("--assume: {why}"))
+}
+
+/// What is assumed for calls with certain arguments.
+fn assumed_of_calls(host: &Host, assume: &[(String, Value)]) -> Result<Assumed, String> {
+    let mut record = Record::default();
+    for (name, value) in assume {
+        record.set(name.as_str().into(), value.clone());
+    }
+    Assumed::read(&record, host)
+}
+
+/// A run that was worked out came to a use for which nothing is assumed, though something is
+/// for other uses of that name: the line that says so, and the status.
+fn not_assumed(missed: &Failure, file: &str, known: &str) -> u8 {
+    let at = match &missed.at {
+        Some(at) if &*at.file == known => format!("{file}:{}", at.line),
+        Some(at) => format!("{}:{}", at.file, at.line),
+        None => file.to_owned(),
+    };
+    tell(&format!("{at}: not_assumed: {}", plain(&missed.message)));
+    NOT_STARTED
 }
 
 /// A text among the arguments of an action.
@@ -1431,6 +1466,8 @@ impl<'a> Script<'a> {
             known,
             path: PathBuf::from(known),
             standard: Standard::new(&cwd, limits),
+            of_calls: Assumed::default(),
+            missed: None,
             cwd,
             limits,
             reads_input: loaded.facts().any(|fact| OF_THE_INPUT.contains(&fact)),
@@ -1558,8 +1595,15 @@ impl<'a> Script<'a> {
     /// each call of the run is printed and gives `none` or what is assumed for it.
     pub(crate) fn worked_out(mut self, dry: bool, assume: &[(String, Value)]) -> Self {
         self.options.mode = if dry { RunMode::DryRun } else { RunMode::Run };
-        self.options.assume = assume.to_vec();
+        self.assumes(assume.to_vec());
         self
+    }
+
+    /// What a run that is worked out assumes.
+    fn assumes(&mut self, assume: Vec<(String, Value)>) {
+        // What is wrong in it was told before the host had any run.
+        self.of_calls = assumed_of_calls(self.host, &assume).unwrap_or_default();
+        self.options.assume = assume;
     }
 
     /// Whether the host holds nothing for the run that ends with the run: no program
@@ -1802,6 +1846,18 @@ impl<'a> Script<'a> {
     fn advance(&mut self, run: &mut Run, mut needs: Needs) -> Came {
         let zone = self.zone;
         loop {
+            // Nothing is assumed for a use that came, and something for others of its name:
+            // the run fails there, and what its deferred steps ask is refused.
+            if let Some(missed) = &mut self.missed {
+                if let Some(refusal) = tools::refusal(&needs, missed) {
+                    needs = run.go(Some(refusal), self, &zone);
+                    continue;
+                }
+                if let Needs::Failed(failure) = needs {
+                    missed.at = failure.at;
+                }
+                return Came::Ended(Ended::Failed(missed.clone()));
+            }
             // A run that asks its host for one thing after another, each answered
             // at once, never comes to a wait: a signal is looked for here as well.
             // One that came after the run had said how it ended ends nothing, unless
@@ -2305,13 +2361,37 @@ impl<'a> Script<'a> {
         Some(Woke::Signal(first.signal))
     }
 
-    /// The value that a run that is worked out assumes for an action or a fact.
+    /// The value that a run that is worked out assumes for every use of an action or a fact.
     fn assumed(&self, name: &str) -> Option<&Value> {
-        let assumed = self.options.assume.iter().rev();
-        assumed
-            .clone()
-            .find(|(of, _)| of == name)
-            .map(|(_, value)| value)
+        let mut assumed = self.options.assume.iter().rev();
+        assumed.find(|(of, _)| of == name).map(|(_, value)| value)
+    }
+
+    /// The value that it assumes for a use of a fact. It is a failure where a value is assumed
+    /// for other uses of the fact only: the fact is not read then, and no fact after it.
+    fn assumed_of_fact(&mut self, name: &str, args: &[Value]) -> Fallible<Option<Value>> {
+        // A run that is done assumes nothing.
+        if self.options.assume.is_empty() {
+            return Ok(None);
+        }
+        if let Some(missed) = &self.missed {
+            return Err(missed.clone());
+        }
+        let of_call = self.of_calls.of_fact(name, args);
+        if let Some(value) = of_call.or_else(|| self.assumed(name)) {
+            return Ok(Some(value.clone()));
+        }
+        match self.of_calls.missed_fact(name, args) {
+            Some(missed) => Err(self.misses(missed, None)),
+            None => Ok(None),
+        }
+    }
+
+    /// Notes that a use came for which nothing is assumed, and gives the failure that it has.
+    fn misses(&mut self, message: String, at: Option<&Origin>) -> Box<Failure> {
+        let mut failure = Failure::new(FailureCode::Limit, message);
+        failure.at = at.cloned();
+        self.missed.get_or_insert(failure).clone()
     }
 
     /// A call of a run that is worked out: it is printed on the standard output as a
@@ -2344,9 +2424,14 @@ impl<'a> Script<'a> {
         if let Some(failure) = tools::never_gives(self.host, action, args) {
             return Did::Gave(Reply::Failed(failure));
         }
-        Did::Gave(Reply::Gave(
-            self.assumed(action).cloned().unwrap_or(Value::None),
-        ))
+        let of_call = self.of_calls.of_action(action, args);
+        if let Some(value) = of_call.or_else(|| self.assumed(action)) {
+            return Did::Gave(Reply::Gave(value.clone()));
+        }
+        Did::Gave(match self.of_calls.missed_action(action, args, self.host) {
+            Some(missed) => Reply::Failed(self.misses(missed, Some(at))),
+            None => Reply::Gave(Value::None),
+        })
     }
 
     /// Whether a run that is worked out reads no standard input: at a terminal it
@@ -2363,7 +2448,7 @@ impl<'a> Script<'a> {
         // In a run that is worked out, a stream that is assumed gives the elements
         // of the list that is assumed for it, and the lines of a program are none,
         // since no program is started.
-        let given = match self.assumed(fact) {
+        let given = match self.assumed_of_fact(fact, args)? {
             Some(Value::List(list)) => {
                 Some((0..list.len()).filter_map(|at| list.get(at)).collect())
             }
@@ -4147,9 +4232,8 @@ impl Script<'_> {
         if self.apart && tools::of_run(self.host, name) {
             return Err(of_run(name));
         }
-        // What a run that is worked out assumes for a fact holds for any arguments.
-        if let Some(assumed) = self.assumed(name) {
-            return Ok(assumed.clone());
+        if let Some(assumed) = self.assumed_of_fact(name, args)? {
+            return Ok(assumed);
         }
         if self.no_input() {
             match name {

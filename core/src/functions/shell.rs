@@ -927,8 +927,8 @@ fn pieces<'a>(source: &'a str, brackets: bool, reading: &mut Reading) -> (Vec<Pi
     let end = |word: &mut Option<Word>, at: usize, place: &mut Place, pieces: &mut Vec<Piece>| {
         if let Some(mut word) = word.take() {
             word.to = at;
-            let written = source[word.from..at].replace("\\\n", "");
-            pieces.push(match (place.word(&written), written.as_str()) {
+            let written = unjoined(&source[word.from..at]);
+            pieces.push(match (place.word(&written), &*written) {
                 (true, "{" | "}") => Piece::Break,
                 (true, _) => Piece::Own(word),
                 (false, _) => Piece::Word(word),
