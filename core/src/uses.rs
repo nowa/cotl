@@ -741,7 +741,7 @@ mod tests {
         assert_eq!(
             found(&[("lib.cotl", MORE)], USES),
             [
-                "1:5 bad_example the file `lib.cotl` has 2 examples that do not hold, the first at 6:3: the example uses [\"notify\"], and not []"
+                "1:5 bad_example the file `lib.cotl` has 2 examples that do not hold, the first at 6:3: the example of `tag` uses [\"notify\"], and not []"
             ]
         );
         // A file that only a used file uses is told of where the `use` stands that
@@ -773,7 +773,7 @@ mod tests {
             ),
             [
                 "1:5 bad_example the file `lib.cotl` has an example that does not hold, at 2:1: the example gives 2, and not 3",
-                "5:1 bad_example the example uses [\"notify\"], and not []",
+                "5:1 bad_example the example of `go` uses [\"notify\"], and not []",
                 "6:1 bad_example the example gives 2, and not 1",
             ]
         );

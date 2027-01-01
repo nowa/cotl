@@ -469,7 +469,7 @@ fn a_run_takes_a_failure_that_is_given_as_one_of_its_host() {
             "on bell when shop.open { shop.buy \"x\" }\nexample {\"shop.open\": fails \"gone\"} gives [\"shop.buy\"]\n"
         ),
         [
-            "bad_example: the rule is not set off, since its condition fails with `failed`: gone, and the example was to use [\"shop.buy\"]"
+            "bad_example: the rule `on bell` is not set off, since its condition fails with `failed`: gone, and the example was to use [\"shop.buy\"]"
         ]
     );
 }

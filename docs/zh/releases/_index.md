@@ -7,6 +7,15 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.5-alpha.5
+
+2027 年 1 月 2 日。
+
+### 变更
+
+- **不成立的示例会说明它属于谁：** ``the example of `tag` uses …``，或 ``the rule `on build` is not set off …``。示例属于它上方的动作或规则，而那未必是作者以为的那一个（见[文件](../reference/files.md#内联示例断言example)）。
+- **“在 Rust 程序内部使用”一节补充了以下内容：** 每种 `Needs` 要做的事与相应的答复，运行怎样在重启后继续，步数何时重新计数，以及怎样区分上限与文件自己给出的失败（见[嵌入](../design/embedding.md#在-rust-程序内部使用)）。
+
 ## 0.2.5-alpha.4
 
 2027 年 1 月 2 日。

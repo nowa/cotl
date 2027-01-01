@@ -28,11 +28,26 @@ This way needs no Rust, and a rule that fails cannot take your program down.
 
 ## Inside a Rust program
 
-`cotl-core` reads a file, checks it and works it out. It has no dependencies, uses no `unsafe`, and does nothing on its own: each action of a run is handed to your code, which does it and gives back the result.
+`cotl-core` reads a file, checks it and works it out. It has no dependencies, uses no `unsafe`, and does nothing on its own: each action of a run is handed to your code, which does it and gives back the result. It is all that a program needs which starts actions and waits for their answers. For rules take [`cotl-rules`](#rules) as well. Most places of a program of your own take level 2, which has every step but those that may go on without an end.
 
 1. Make a `Place` and the `Pack`s, with `Place::from_json` and `Pack::from_json`, or as Rust code at build time with `cotl_core::ready`. `Pack::not_held` gives the words of a pack that your code has to hold its arguments to, `Pack::not_read` the fields that are passed over, and `Pack::without_effect` the actions of which it does not say what they do.
-2. Make a `Host` of them, and read a file with `cotl_core::load`.
+2. Make a `Host` of them, and read a file with `cotl_core::load`. It does not compute the examples of the file. `loaded.examples` does, and gives a finding for each that does not hold: call it where a person or an agent gives you a new file.
 3. Compute a value with `loaded.compute`, list the effects with `loaded.listed`, which gives each use with its sources, or `loaded.effects`, which gives the uses alone, or go through a run step by step with `run.go`. A file whose list would pass its [bound](../reference/limits.md) has none: both give a finding in its place, and a host that shows the list before a run shows that.
+
+What `run.go` gives says what the run asks for, and your answer goes into the next `run.go`, with the number that came with it:
+
+| `Needs::…` | What your program does | The answer |
+|---|---|---|
+| `Call` | The action, with its arguments. | `Reply::Gave` with what it gave, or `Reply::Failed`. |
+| `Wait` | It lets the `time` pass. | `Reply::Go`. |
+| `Until` | It watches the facts of the run, and its `limit`. | `Reply::Go` whenever a fact has changed: the value is computed again. `Reply::AtLimit` where the limit has passed since the first time that the step asked. |
+| `Next`, `Close` | The next element of a stream, or its end. Both come at level 3 alone. | `Reply::Gave` or `Reply::Ended`; `Reply::Go`. |
+| `Done`, `Failed`, `Stopped` | The run has ended. | None. |
+
+- **A program in which no time passes,** as a game or a filter, sets [`"waits": false`](../reference/packs.md#places) at its place. A file that waits is then an error as it is read, and neither `Wait` nor `Until` comes.
+- **The `units` of a place begin anew once a time has passed,** behind a `Wait` or an `Until`. The answer to a `Call` does not begin them anew: a run that never waits has them once, however many actions it uses. `calls` bounds the whole run.
+- **A run that has reached a limit** ends with a failure whose code is `limit`. No `else` of a file takes it, and no file gives it itself, so your program can tell it from every failure that the file is meant to have.
+- **The list of effects leaves out an action with `"effect": []`.** Where your program shows by the list which of its actions a file can reach, give each of them a word of your own, as `"effect": ["plays"]`.
 
 A run asks for a fact in the middle of a value. `Facts::fact` returns it, and until then the run and all else in its thread stand still. An action comes as `Needs::Call`, and your code gives the answer to `run.go` when it is there. So give as a fact only what your program has at hand, and make each read that goes to another program or over a network, or that may take long, an action with `"effect": ["reads"]`, also if it changes nothing. [A fact or an action](../reference/packs.md#a-fact-or-an-action) says how to decide. Where your code does an action at once, as one that only sets a value in memory, the pack may say so with `"waits": false`.
 

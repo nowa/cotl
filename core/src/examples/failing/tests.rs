@@ -123,7 +123,7 @@ fn a_value_where_a_failure_was_to_come_is_told() {
     );
     tells(
         "action go() { say \"x\" }\nexample {} fails {code: \"failed\"}",
-        r#"the example gives none, and was to fail with {code: "failed"}"#,
+        r#"the example of `go` gives none, and was to fail with {code: "failed"}"#,
     );
 }
 
@@ -136,13 +136,13 @@ fn a_run_that_must_fail_is_held_to_its_failure() {
     ));
     tells(
         &format!("{action}example {{n: 1}} fails \"many\""),
-        r#"the example gives 1, and was to fail with "many""#,
+        r#"the example of `go` gives 1, and was to fail with "many""#,
     );
     holds("on came when event.n > 1 { fail \"many\" }\nexample {event: {n: 2}} fails \"many\"");
     let leaves = found("action go() { leave }\nexample {} fails {code: \"no_such\"}");
     assert_eq!(leaves.len(), 1);
     assert!(
-        leaves[0].starts_with("the example fails at line 16 with `"),
+        leaves[0].starts_with("the example of `go` fails at line 16 with `"),
         "{leaves:?}"
     );
 }
@@ -150,8 +150,7 @@ fn a_run_that_must_fail_is_held_to_its_failure() {
 /// A rule that is not set off has not failed, also where its condition fails.
 #[test]
 fn a_rule_that_is_not_set_off_has_not_failed() {
-    let message =
-        r#"the rule is not set off, and the example was to fail with {code: "not_there"}"#;
+    let message = r#"the rule `on came` is not set off, and the example was to fail with {code: "not_there"}"#;
     tells(
         "on came when event.n > 1 { fail \"many\" }\nexample {event: {n: 1}} fails {code: \"not_there\"}",
         message,
@@ -159,7 +158,7 @@ fn a_rule_that_is_not_set_off_has_not_failed() {
     // Why its condition fails is said, since that is what the author looks for.
     tells(
         "on came when [1][event.n] == 1 { say \"x\" }\nexample {event: {n: 7}} fails {code: \"not_there\"}",
-        r#"the rule is not set off, since its condition fails with `not_there`: the list has 1 elements, and none at 7, and the example was to fail with {code: "not_there"}"#,
+        r#"the rule `on came` is not set off, since its condition fails with `not_there`: the list has 1 elements, and none at 7, and the example was to fail with {code: "not_there"}"#,
     );
 }
 
@@ -290,7 +289,7 @@ fn a_run_that_failed_says_so_where_its_calls_are_others() {
     assert_eq!(
         finding.message,
         format!(
-            r#"the example uses ["say"], and not ["say", "say", "say"]: the run failed at line {line} with `bad_arguments`: `text` of `say` takes a text, and this is an int"#
+            r#"the example of the rule `on came` uses ["say"], and not ["say", "say", "say"]: the run failed at line {line} with `bad_arguments`: `text` of `say` takes a text, and this is an int"#
         )
     );
     let failure = finding.failure.as_ref().expect("the failure");
@@ -308,8 +307,38 @@ fn a_run_that_failed_says_so_where_its_calls_are_others() {
     holds(&format!("{RULE}example {{}} gives [\"say\"]"));
     // The run that ends well has no failure to tell.
     let all = findings("on came { say \"a\" }\nexample {} gives []");
-    assert_eq!(all[0].message, r#"the example uses ["say"], and not []"#);
+    assert_eq!(
+        all[0].message,
+        r#"the example of the rule `on came` uses ["say"], and not []"#
+    );
     assert_eq!(all[0].failure, None);
+}
+
+/// An example belongs to what stands above it, which each finding of it names. What the file
+/// itself writes stays as it is.
+#[test]
+fn an_example_that_does_not_hold_says_whose_it_is() {
+    let all = found(
+        r#"action one() { say "a" }
+example {} gives ["say"]
+example {} gives []
+example {} gives [{say: {text: "the example"}}]
+action two() { say "b" }
+example {} gives []
+on came when event.n > 1 { say "c" }
+example {event: {n: 1}} gives ["say"]
+example {event: {n: 2}} gives []"#,
+    );
+    assert_eq!(
+        all,
+        [
+            r#"the example of `one` uses ["say"], and not []"#,
+            r#"`text` of `say`, call 1 of the example of `one`, is "a", and not "the example""#,
+            r#"the example of `two` uses ["say"], and not []"#,
+            r#"the rule `on came` is not set off, and the example was to use ["say"]"#,
+            r#"the example of the rule `on came` uses ["say"], and not []"#,
+        ]
+    );
 }
 
 /// A step of another file is named with its file, and an example of a used file that does not

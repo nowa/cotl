@@ -184,7 +184,7 @@ example {event: {output: join(["ok" for _n in range(10000)], "\n")}} gives none
 示例按这个挂载点的限额求值，超限就不成立。以后有人改了规则，或者宿主调低了限额，`cotl check` 会在加载之前报告。把 10000 改成 30000：
 
 ```text
-build.cotl:11:1: error bad_example: the example fails with `limit`: the work passed the limit of 100000 units, and was to give none
+build.cotl:11:1: error bad_example: the example of the rule `on build.ended` fails with `limit`: the work passed the limit of 100000 units, and was to give none
 ```
 
 这里写 `gives none`，不写 `gives []`：列表只说明依次用了哪些动作，运行中途失败时也可能成立。
