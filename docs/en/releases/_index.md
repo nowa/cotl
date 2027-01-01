@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.5-alpha.3
+
+2 January 2027.
+
+### New in the hosts
+
+- **A place may say that its runs do not wait** ([Places](../reference/packs.md#places)): `"waits": false`. `wait`, `wait until`, `held`, `every` and the `wait` of a `retry` are then `not_here` as a file is read. A host without a clock for its runs, as a game, refused a wait only when a run asked for it.
+
 ## 0.2.5-alpha.2
 
 2 January 2027.

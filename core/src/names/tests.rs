@@ -1,3 +1,4 @@
+use crate::finding::Code;
 use crate::{Finding, Host, Pack, Place, check};
 
 /// A pack as a host of a desk would have it, for these tests.
@@ -1593,6 +1594,71 @@ fn a_new_name_that_the_condition_of_a_while_never_sees() {
         shadowed_at("let n = 0\nwhile n < 3 {\n  let n = 1\n  set n += 1\n  notify text(n)\n}"),
         at("5:3", true)
     );
+}
+
+#[test]
+fn a_place_whose_runs_do_not_wait_takes_nothing_that_waits() {
+    let host = |level: u8, waits: bool| {
+        let place = format!(
+            r#"{{"place": "game", "level": {level}, "packs": ["desk"], "waits": {waits}, "keeps": true, "units": 1000, "calls": 9}}"#
+        );
+        let packs = vec![Pack::from_json(DESK).unwrap()];
+        Host::new(Place::from_json(&place).unwrap(), packs).unwrap()
+    };
+    let waits = [
+        ("action a() {\n  wait 1s\n}\n", "2:3", "2:10", "`wait`"),
+        (
+            "action a() {\n  wait until program != none up to 5s else {\n    pane.zoom\n  }\n}\n",
+            "2:3",
+            "2:38",
+            "`wait until`",
+        ),
+        (
+            "action a() {\n  pane.zoom retry 2 wait 1s\n}\n",
+            "2:13",
+            "2:28",
+            "`wait` of a `retry`",
+        ),
+        (
+            "on state held 5m when program != none {\n  pane.zoom\n}\n",
+            "1:10",
+            "1:17",
+            "`held`",
+        ),
+        (
+            "on state every 5s when program != none {\n  pane.zoom\n}\n",
+            "1:10",
+            "1:18",
+            "`every`",
+        ),
+    ];
+    for (source, start, end, what) in waits {
+        for level in [2, 3] {
+            assert_eq!(check(source, &host(level, true)), [], "{source}");
+            let all = check(source, &host(level, false));
+            let [finding] = &all[..] else {
+                panic!("{source}\n{all:#?}");
+            };
+            let at = |at: crate::Position| format!("{}:{}", at.line, at.column);
+            assert!(finding.is_error() && finding.code == Code::NotHere);
+            assert_eq!((&*at(finding.start), &*at(finding.end)), (start, end));
+            assert_eq!(
+                finding.message,
+                format!("the runs of the place `game` do not wait: no {what}")
+            );
+            assert!(finding.hint.is_some());
+        }
+    }
+    // Each step that waits is told, and nothing else.
+    let all = "keep n = 0\naction a() {\n  pane.zoom retry 2\n  set n += 1\n  defer { pane.zoom }\n  pane.zoom each p in panes concurrent 2\n  stop\n}\non clock.at \"08:00\" mode queue 2 {\n  a\n}\n";
+    assert_eq!(check(all, &host(2, false)), []);
+    // The hint of a `while` names nothing that the place does not take.
+    let turns = "action a() {\n  while program != none { pane.zoom }\n}\n";
+    for waits in [true, false] {
+        let all = check(turns, &host(2, waits));
+        let hint = all[0].hint.as_deref().unwrap();
+        assert_eq!(hint.contains("wait until"), waits);
+    }
 }
 
 #[test]

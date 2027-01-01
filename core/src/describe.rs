@@ -160,6 +160,9 @@ impl Host {
             fields.push(("only".to_owned(), texts(only)));
         }
         fields.push(("keeps".to_owned(), Json::Bool(place.keeps)));
+        if !place.waits {
+            fields.push(("waits".to_owned(), Json::Bool(false)));
+        }
         if let Some(units) = place.units {
             fields.push(("units".to_owned(), count(units)));
         }
@@ -203,6 +206,9 @@ impl Host {
         say("calls", limit(place.calls));
         say("parallel", place.parallel.to_string());
         say("keeps", if place.keeps { "yes" } else { "no" }.to_owned());
+        if !place.waits {
+            say("waits", "no".to_owned());
+        }
         let limits = place.limits;
         let mut held = format!(
             "a text of {} bytes, a file of {} bytes, a list of {} elements, {} deep",
@@ -848,6 +854,31 @@ mod tests {
         assert_eq!(pack.facts.len(), 3);
         assert_eq!(pack.actions, Pack::from_json(PACK).unwrap().actions);
         assert_eq!(pack.events, Pack::from_json(PACK).unwrap().events);
+    }
+
+    #[test]
+    fn a_place_whose_runs_do_not_wait_says_so() {
+        let told = |waits: &str| {
+            let of = format!(r#"{{"place": "p", "level": 1, "units": 1, "packs": []{waits}}}"#);
+            let host = Host::new(Place::from_json(&of).unwrap(), Vec::new()).unwrap();
+            (
+                host.described_json().swap_remove(0),
+                host.described().join("\n"),
+            )
+        };
+        let (json, lines) = told(r#", "waits": false"#);
+        assert!(
+            json.contains(r#""keeps": false, "waits": false, "units": 1"#),
+            "{json}"
+        );
+        assert!(
+            lines.contains("keeps: no\n    waits: no\n    limits"),
+            "{lines}"
+        );
+        for waits in ["", r#", "waits": true"#] {
+            let (json, lines) = told(waits);
+            assert!(!json.contains("waits") && !lines.contains("waits"));
+        }
     }
 
     #[test]

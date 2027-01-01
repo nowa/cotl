@@ -50,6 +50,10 @@ use records::Records;
 /// a finding has no nearest names.
 pub(crate) const NEAR_WORK: u64 = 1 << 24;
 
+/// The hint of a step that waits, at a place whose runs do not.
+const WAITS_FOR_CALLS: &str =
+    "here a run waits for the answer to a use of an action, and for nothing else";
+
 /// The hint of an action that a `defer` must not use.
 const PUT_OFF: &str = "the steps of a `defer` use actions that neither wait nor end the run";
 
@@ -829,6 +833,18 @@ impl<'a> Finder<'a> {
         self.report(Found::error(Code::NotHere, span, message).hint(hint));
     }
 
+    /// What makes a run wait for a time or for a change, at a place whose runs do not.
+    fn no_wait(&mut self, span: Span, what: &str, hint: &str) {
+        if self.host.place().waits {
+            return;
+        }
+        let message = format!(
+            "the runs of the place `{}` do not wait: no {what}",
+            self.place()
+        );
+        self.report(Found::error(Code::NotHere, span, message).hint(hint));
+    }
+
     fn item(&mut self, file: &'a File, after: Option<usize>, item: &'a Item) {
         match &item.kind {
             // The line of a place names nothing of the file: who reads the file
@@ -1026,9 +1042,14 @@ impl<'a> Finder<'a> {
             self.level_one(head, what, hint);
         }
         for modifier in &rule.modifiers {
-            if let ModifierKind::Held(value) | ModifierKind::Every(value) = &modifier.kind {
-                self.value(value);
-            }
+            let (what, value) = match &modifier.kind {
+                ModifierKind::Held(value) => ("`held`", value),
+                ModifierKind::Every(value) => ("`every`", value),
+                ModifierKind::Mode(_) => continue,
+            };
+            let hint = "here a rule is set off by its event alone, each time that it comes";
+            self.no_wait(modifier.span, what, hint);
+            self.value(value);
         }
         self.rule = Some(rule);
         self.answers_are(rule, answers);

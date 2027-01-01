@@ -1004,6 +1004,7 @@ A place is a JSON object:
 | `packs` | The packs that are mounted, by name. The functions are always there. |
 | `only` | The names of those packs that are mounted, each a name or a beginning with `*` after it, as `pane.*`. Without it, all. A family of facts is mounted whole: `var.*` mounts it with every other name that begins with `var.`, and a shorter beginning does so as well. A name of `only` that is one name of a family, as `var.file`, and fits nothing that is mounted, is refused. |
 | `keeps` | Whether the place takes `keep`, and keeps the runs that wait for when the host starts again. |
+| `waits` | Whether a run of the place may wait for a time or for a change. Without it, it may. |
 | `units`, `calls` | The limits of work of [The language: limits](#the-language-limits). A place of level 3 may leave either out, and then has no such limit. |
 | `parallel` | The most uses of calls for each element that go on at a time in a run, with `concurrent` and with `parallel` together. Without it, 1: the uses follow one another. |
 | `limits` | The limits of a text, of a file, of a list, and of functions, actions and `let`s inside one another, where the place sets them otherwise than the defaults, lower or higher: an object with any of `text` and `file`, in bytes, `list` and `depth`. It may also have `kept`, in bytes, for what a place that keeps holds for one file. |
@@ -1012,6 +1013,7 @@ A place is a JSON object:
 - **Level 2** takes steps as well: everything but what is of level 3.
 - **Level 3** takes everything: `while`, a `for` over a stream, and a function or an action that reaches itself. At a level below, each of the three is an error when the file is read: `not_here` for the first two, and `cycle` for the third.
 - A place that mounts no event takes no rule, and a place that does not keep takes no `keep`. Each is `not_here` there, whatever it names.
+- **A place whose runs do not wait.** With `"waits": false`, `wait`, `wait until`, the modifiers `held` and `every` of a rule, and the `wait` of a `retry` are `not_here` when the file is read, and so they are in the files that it uses. A `retry` without `wait` tries again at once, and stays. A run then asks its host for no time. It still stops at an action of a pack until the host answers, and is kept meanwhile where the place keeps. This is for a host whose runs have no time to wait, as a game or a filter. It is another thing than the `"waits": false` of an action of a pack, which says that no run waits for that action ([Packs](#packs)).
 - A name of a pack that the place does not mount is `not_here`, with the place's name.
 - A host may refuse a use of a fact or of an action by its arguments. The use then fails with `refused`.
 
@@ -1041,7 +1043,7 @@ A host of cotl must:
 
 1. read the files of a place by this specification, and load a file only if it has no error;
 2. give each fact it mounts a value or a failure, do each action and give what it gave or a failure with a code and a message, marked final where the same call would fail again, and offer each event with its fields;
-3. where it takes level 2, keep the time of `held`, `every` and `wait`, and, at a place that keeps, keep the runs that wait and the kept values where it will find them when it starts again;
+3. where it takes level 2, keep the time of `held`, `every` and `wait`, unless the place has `"waits": false`, and, at a place that keeps, keep the runs that wait and the kept values where it will find them when it starts again;
 4. hold every value and every run to the limits, and give a failure with the code `limit` for those alone;
 5. take the answers of the rules of an event, join them as the pack says, and act on what is left;
 6. keep, for the person to see, each condition that failed and how each run ended;
@@ -2239,3 +2241,4 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
 - 2027-01-01: An example that reads a time which it does not give has the warning `fact_not_given` ([The language: examples](#the-language-examples)). That time is in 1970, so nearly any other one is later, and a comparison that is the wrong way round was not seen. The maintainer confirmed this revision on 2027-01-02.
 - 2027-01-01: A file may declare a list that is read as a whole, as `record NAME = [TYPE]` (see [The language: a list that is read as a whole](#the-language-a-list-that-is-read-as-a-whole)). To read a list by a type took a record around it, or an answer that is no list failed with `wrong_kind`, which `??` does not take. The maintainer confirmed this revision on 2027-01-02.
 - 2027-01-02: A `let` or an `as` in a block that gives a name which is there outside has the warning `shadowed`, where nothing reads the new name, or where the condition of a `while` reads the one outside ([The language: steps](#the-language-steps)). A text that means to change the name does nothing then, or goes round for ever, and no check told it. The maintainer confirmed this revision on 2027-01-02.
+- 2027-01-02: A place may say that its runs do not wait, `"waits": false` ([Places](#places)). A host without a clock for its runs could refuse a wait only when a run asked for it, and the author of the file learned of it then. The maintainer confirmed this revision on 2027-01-02.

@@ -380,6 +380,9 @@ impl Host {
         if ours.keeps && !theirs.keeps {
             more.push("it keeps".to_owned());
         }
+        if ours.waits && !theirs.waits {
+            more.push("its runs wait".to_owned());
+        }
         // No limit is more than any limit.
         let past = |ours: Option<u64>, theirs: Option<u64>| match (ours, theirs) {
             (None, Some(theirs)) => Some(format!("no limit, past {theirs}")),
@@ -1356,6 +1359,19 @@ mod tests {
         }
         // The facts of a source are never mounted: no name is held against its family.
         assert_eq!(mounts(r#""var.*", "feed.other""#, true), Ok((true, true)));
+    }
+
+    #[test]
+    fn a_place_whose_runs_wait_has_more_than_one_whose_runs_do_not() {
+        let host = |waits: &str| {
+            let of = format!(r#"{{"place": "p", "level": 1, "units": 1, "packs": []{waits}}}"#);
+            Host::new(place(&of), Vec::new()).unwrap()
+        };
+        let (still, waiting) = (host(r#", "waits": false"#), host(r#", "waits": true"#));
+        assert_eq!(waiting.more_than(&still), ["its runs wait"]);
+        for (one, other) in [(&still, &waiting), (&still, &still), (&waiting, &host(""))] {
+            assert_eq!(one.more_than(other), Vec::<String>::new());
+        }
     }
 
     #[test]
