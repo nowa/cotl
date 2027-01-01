@@ -356,7 +356,7 @@ index 1466089a..ff065c09 100644
      for (name, value) in &tried.kept {
          let line = if json {
 diff --git c/cli/src/play.rs w/cli/src/play.rs
-index a8acb9ec..beea39bd 100644
+index a8acb9ec..0f8cffea 100644
 --- c/cli/src/play.rs
 +++ w/cli/src/play.rs
 @@ -13,7 +13,7 @@ use std::process::ExitCode;
@@ -374,7 +374,7 @@ index a8acb9ec..beea39bd 100644
  };
 -use cotl_run::{Disk, NotRead as Unread, READ, Told, Zones, shown, use_of as said_use};
 +use cotl_run::{
-+    Disk, NotRead as Unread, READ, Told, Zones, folder_of, shown, use_of as said_use,
++    Disk, NotRead as Unread, READ, Told, Zones, folder_of_file, shown, use_of as said_use,
 +};
  
  mod again;
@@ -443,7 +443,7 @@ index a8acb9ec..beea39bd 100644
 -                    let folder = Path::new(file).parent().unwrap_or(Path::new("/"));
 -                    return Ok(Value::text(folder.to_string_lossy()));
 -                }
-+                "script.dir" => return Ok(Value::text(folder_of(file))),
++                "script.dir" => return Ok(Value::text(folder_of_file(file))),
                  _ => {}
              }
          }
@@ -462,7 +462,7 @@ index a8acb9ec..beea39bd 100644
 +            return value.clone();
 +        }
 +        let file = self.then.get(file).map_or(file, String::as_str);
-+        Ok(Value::text(folder_of(file)))
++        Ok(Value::text(folder_of_file(file)))
 +    }
  }
  
@@ -562,10 +562,10 @@ index 9cbfc76c..9b38504a 100644
      pub(super) fn kept(&self, recording: &Recording) -> Vec<(String, State)> {
 diff --git c/cli/tests/here.rs w/cli/tests/here.rs
 new file mode 100644
-index 00000000..c514fc80
+index 00000000..6ea390ef
 --- /dev/null
 +++ w/cli/tests/here.rs
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,197 @@
 +//! `script.here`, the folder of the file in which it is written (RFC 0018, "The packs out and
 +//! script", and RFC 0019, "The place"): in a script and in what it uses, in a run that is
 +//! done again from its recording, and in a play of rules.
@@ -740,7 +740,15 @@ index 00000000..c514fc80
 +    let folder = with_table("serve");
 +    folder.file("app/rules.cotl", RULES);
 +    let then = format!("{} {}", folder.at("app"), folder.at("app/lib"));
-+    let served = ["serve", "--record", "rec", "app/rules.cotl", "--", "echo", "x"];
++    let served = [
++        "serve",
++        "--record",
++        "rec",
++        "app/rules.cotl",
++        "--",
++        "echo",
++        "x",
++    ];
 +    assert_eq!(folder.prints(&served), format!("{then}\n"));
 +    let recording = fs::read_to_string(folder.0.join("rec")).expect("the recording");
 +    assert!(!recording.contains("script.here"), "{recording}");
@@ -6053,10 +6061,10 @@ index a6c14d27..0e4c57b1 100644
          "\"\" matches lower(\"LONG\")",
 diff --git c/core/tests/of_file.rs w/core/tests/of_file.rs
 new file mode 100644
-index 00000000..4ca1d26b
+index 00000000..e3c40789
 --- /dev/null
 +++ w/core/tests/of_file.rs
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,185 @@
 +//! Facts whose value depends on the file that the use is written in (RFC 0017, "Packs"):
 +//! whose name the host is handed, and what a pack may say.
 +
@@ -6202,17 +6210,22 @@ index 00000000..4ca1d26b
 +#[test]
 +fn a_pack_says_it_of_a_fact_without_arguments_alone() {
 +    let pack = |more: &str| {
-+        let text =
-+            format!(r#"{{"pack": "p", "version": 0, "facts": [{{"name": "here"{more}}}]}}"#);
++        let text = format!(r#"{{"pack": "p", "version": 0, "facts": [{{"name": "here"{more}}}]}}"#);
 +        Pack::from_json(&text).map_err(|error| error.to_string())
 +    };
 +    let params = r#", "params": {"type": "object", "properties": {"x": {"type": "string"}}}"#;
 +    for (more, why) in [
 +        (params, "`of_file` is for a fact without `params`"),
-+        (r#", "stream": true"#, "`of_file` is for a fact that is no stream"),
++        (
++            r#", "stream": true"#,
++            "`of_file` is for a fact that is no stream",
++        ),
 +    ] {
 +        assert!(pack(more).is_ok(), "{more}");
-+        assert!(pack(&format!(r#"{more}, "of_file": false"#)).is_ok(), "{more}");
++        assert!(
++            pack(&format!(r#"{more}, "of_file": false"#)).is_ok(),
++            "{more}"
++        );
 +        let refused = pack(&format!(r#"{more}, "of_file": true"#)).expect_err(more);
 +        assert!(refused.contains(why), "{refused}");
 +    }
@@ -6230,7 +6243,10 @@ index 00000000..4ca1d26b
 +    let other = Host::new(place(), vec![Pack::from_json(&other).unwrap()]).unwrap();
 +    assert_ne!(host().described(), other.described());
 +    let said = host().described().join("\n");
-+    assert!(said.contains("of the file that the use is written in"), "{said}");
++    assert!(
++        said.contains("of the file that the use is written in"),
++        "{said}"
++    );
 +    let json = host().described_json().join("\n");
 +    assert!(json.contains(r#""of_file": true"#), "{json}");
 +}
@@ -6356,7 +6372,7 @@ index 6d3a2813..879a7109 100644
  fn a_name_that_nothing_changes_is_what_its_let_says() {
      for (steps, value, wanted) in [
 diff --git c/core/tests/values.rs w/core/tests/values.rs
-index 39bddbdb..258e70ca 100644
+index 39bddbdb..b31274b0 100644
 --- c/core/tests/values.rs
 +++ w/core/tests/values.rs
 @@ -1,6 +1,8 @@
@@ -6406,7 +6422,7 @@ index 39bddbdb..258e70ca 100644
          ("count x in [1, 2, 3] where x > 1", "2"),
          ("count x in [1, 2, 3]", "3"),
          ("any x in [] where x", "false"),
-@@ -576,6 +609,27 @@ fn a_value_that_fails_has_its_code() {
+@@ -576,6 +609,32 @@ fn a_value_that_fails_has_its_code() {
      }
  }
  
@@ -6422,7 +6438,12 @@ index 39bddbdb..258e70ca 100644
 +        let begun = Instant::now();
 +        let last = &computed(&source, None)[1];
 +        let took = begun.elapsed();
-+        assert!(last.value.as_ref().expect("a place").equals(&Value::Int(2 * many as i64)));
++        assert!(
++            last.value
++                .as_ref()
++                .expect("a place")
++                .equals(&Value::Int(2 * many as i64))
++        );
 +        took
 +    };
 +    let least = (0..3).map(|_| took(5_000)).min().unwrap_or_default();
@@ -164245,7 +164266,7 @@ index 7ca2b591..100c2219 100644
    "units": 10000000,
    "calls": 10000,
 diff --git c/run/src/files.rs w/run/src/files.rs
-index ed64da24..604a4baa 100644
+index ed64da24..761cddcb 100644
 --- c/run/src/files.rs
 +++ w/run/src/files.rs
 @@ -150,6 +150,15 @@ pub(crate) fn was_let_go(gave: &Fallible<Value>) -> bool {
@@ -164303,7 +164324,7 @@ index ed64da24..604a4baa 100644
  }
  
 +/// The folder that a file lies in, by its whole name.
-+pub fn folder_of(file: &str) -> String {
++pub fn folder_of_file(file: &str) -> String {
 +    let folder = Path::new(file).parent().unwrap_or(Path::new("/"));
 +    folder.to_string_lossy().into_owned()
 +}
@@ -164335,7 +164356,7 @@ index ed64da24..604a4baa 100644
      struct Folder(PathBuf);
  
 diff --git c/run/src/lib.rs w/run/src/lib.rs
-index 783521ff..f322b675 100644
+index 783521ff..d8866053 100644
 --- c/run/src/lib.rs
 +++ w/run/src/lib.rs
 @@ -37,7 +37,7 @@ mod told;
@@ -164343,7 +164364,7 @@ index 783521ff..f322b675 100644
  pub mod words;
  
 -pub use files::path_from;
-+pub use files::{folder_of, path_from};
++pub use files::{folder_of_file, path_from};
  pub use place::{
      BROUGHT, Named, OF_RUN, OF_SERVE, PlaceError, Told, agreed, brings_packs, no_such_place,
      part_of_pack,
@@ -164373,7 +164394,7 @@ index 783521ff..f322b675 100644
                  "script.tool",
                  "script.os",
 diff --git c/run/src/replay.rs w/run/src/replay.rs
-index f8b13f69..9e05232f 100644
+index f8b13f69..20c7d990 100644
 --- c/run/src/replay.rs
 +++ w/run/src/replay.rs
 @@ -7,6 +7,7 @@
@@ -164415,12 +164436,12 @@ index f8b13f69..9e05232f 100644
 +            part => path.push(part),
 +        }
 +    }
-+    files::folder_of(&path.to_string_lossy())
++    files::folder_of_file(&path.to_string_lossy())
  }
  
  impl Replay<'_> {
 diff --git c/run/src/rules.rs w/run/src/rules.rs
-index 2373b37b..416cacb0 100644
+index 2373b37b..2f06d268 100644
 --- c/run/src/rules.rs
 +++ w/run/src/rules.rs
 @@ -63,7 +63,7 @@ const WIDEST: &str = r#"{
@@ -164454,13 +164475,13 @@ index 2373b37b..416cacb0 100644
 +        // The two are another for each file, and a recording has the name of each.
 +        let is_written = !matches!(name, "script.path" | "script.dir");
 +        self.reads(by, is_written.then_some((name, args)), |script| {
-+            script.fact(name, args)
++            Facts::fact(script, name, args)
 +        })
 +    }
 +
 +    /// What is of a file a recording has not either: it has the name of each.
 +    fn fact_of_file(&mut self, by: Asker, file: &str, name: &str) -> Fallible<Value> {
-+        self.reads(by, None, |script| script.fact_of_file(file, name))
++        self.reads(by, None, |script| Facts::fact_of_file(script, file, name))
 +    }
 +}
 +
@@ -164653,7 +164674,7 @@ index 2373b37b..416cacb0 100644
  
      /// The runs have ended: the source is ended, and the host gives its status.
 diff --git c/run/src/script.rs w/run/src/script.rs
-index bbcb6ab2..ab649b73 100644
+index bbcb6ab2..d505b2ae 100644
 --- c/run/src/script.rs
 +++ w/run/src/script.rs
 @@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
@@ -164895,7 +164916,7 @@ index bbcb6ab2..ab649b73 100644
 +        }
 +        match name {
 +            "script.here" if file == self.known => self.read_fact("script.dir", &[]),
-+            "script.here" => Ok(Value::text(files::folder_of(file))),
++            "script.here" => Ok(Value::text(files::folder_of_file(file))),
 +            _ => self.read_fact(name, &[]),
 +        }
 +    }

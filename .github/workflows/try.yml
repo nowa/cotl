@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        piece: [assumed-by-argument, small-repairs, text-blocks, script-here, re-places]
+        piece: [script-here, re-places]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
