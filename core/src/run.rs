@@ -202,6 +202,8 @@ pub(crate) struct Counts {
     refused: bool,
     /// The number of the next thing that is asked of the host.
     pub(crate) next_id: u32,
+    /// Whether the row that is done now is of steps that were put off.
+    pub(crate) deferred: bool,
     /// The word by which the host ends the run while it computes, where it gave one.
     stop: Option<StopWord>,
     /// Whether the host has ended the run by that word.
@@ -237,6 +239,7 @@ impl Counts {
             over: false,
             refused: false,
             next_id: 0,
+            deferred: false,
             stop: None,
             stopped: false,
             stopped_at: Vec::new(),

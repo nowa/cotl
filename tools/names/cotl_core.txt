@@ -30,6 +30,14 @@ cotl_core::About: fn within(&self) -> Option<&str>
 cotl_core::About: impl Eq for About
 cotl_core::About: is Clone, Debug, Default, PartialEq, Send, Sync
 cotl_core::About: struct
+cotl_core::Act: fn action(&self) -> &str
+cotl_core::Act: fn args(&self) -> Record
+cotl_core::Act: fn at(&self) -> Origin
+cotl_core::Act: fn get(&self, param: &str) -> Option<&Value>
+cotl_core::Act: fn is_deferred(&self) -> bool
+cotl_core::Act: fn iter(&self) -> impl Iterator<Item = (&str, &Value)>
+cotl_core::Act: impl fmt::Debug for Act<'_>
+cotl_core::Act: struct
 cotl_core::ActionHead: description: Vec<String>
 cotl_core::ActionHead: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::ActionHead: name: String
@@ -177,6 +185,7 @@ cotl_core::Event: fn takes_the_first(&self) -> bool
 cotl_core::Event: fn within(&self) -> Option<f64>
 cotl_core::Event: is Clone, Debug, PartialEq, Send, Sync
 cotl_core::Event: struct
+cotl_core::Facts: fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>>
 cotl_core::Facts: fn fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value>
 cotl_core::Facts: fn fact_of_file(&mut self, file: &str, name: &str) -> Fallible<Value>
 cotl_core::Facts: fn keep(&mut self, file: &str, name: &str, value: Value, size: u64) -> Fallible<()>
@@ -354,6 +363,7 @@ cotl_core::ListedUse: is Clone, Debug
 cotl_core::ListedUse: struct, may grow
 cotl_core::Loaded: fn actions(&self) -> impl Iterator<Item = &str>
 cotl_core::Loaded: fn compute(&self, name: &str, facts: &mut dyn Facts, zone: &dyn Zone) -> Option<Computed>
+cotl_core::Loaded: fn compute_until(&self, name: &str, word: impl Into<StopWord>, facts: &mut dyn Facts, zone: &dyn Zone) -> Option<Computed>
 cotl_core::Loaded: fn compute_within(&self, name: &str, most: u64, facts: &mut dyn Facts, zone: &dyn Zone) -> Option<Computed>
 cotl_core::Loaded: fn effects(&self, host: &Host) -> Result<Vec<Effect>, Box<Finding>>
 cotl_core::Loaded: fn examples(&self, source: &str, host: &Host, zone: &dyn Zone) -> Vec<Finding>

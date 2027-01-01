@@ -5,8 +5,8 @@ use std::path::Path;
 use std::rc::Rc;
 
 use cotl_core::{
-    Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded, Needs,
-    Pack, Place, Record, Reply, Time, UseError, Used, Value, laid_out, load,
+    Act, Ahead, Duration, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Loaded,
+    Needs, Pack, Place, Record, Reply, Time, UseError, Used, Value, laid_out, load,
 };
 use cotl_lsp::{Server, Tool};
 use cotl_rules::{Now, Occurrence, Output, Rules, Setup, Source};
@@ -84,6 +84,7 @@ pub(crate) fn measures(only: Option<&str>) -> Vec<Measure> {
         add(name, rounds, things, Box::new(move || of_bytes(name)));
     }
     add("action", 20, 1_000, Box::new(|| an_action(1_000)));
+    add("action_at_once", 20, 1_000, Box::new(|| at_once(1_000)));
     // An action of actions.cotl.
     add("own_action", 20, 1_000, Box::new(|| own_actions(1_000)));
     add(
@@ -270,6 +271,38 @@ fn an_action(turns: i64) -> Round {
             answer = Some((id, Reply::Gave(Value::None)));
         }
         assert_eq!(run.calls(), turns as u64, "each turn has a call");
+    })
+}
+
+/// A host that does each action at once.
+struct AtOnce(i64);
+
+impl Facts for AtOnce {
+    fn fact(&mut self, name: &str, _: &[Value]) -> Fallible<Value> {
+        panic!("no fact `{name}`")
+    }
+
+    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
+        if act.action() == "tick"
+            && let Some(Value::Int(n)) = act.get("n")
+        {
+            self.0 += n;
+        }
+        Some(Ok(Value::None))
+    }
+}
+
+/// The same run with a host that does the action at once: the run never stops for it.
+fn at_once(turns: i64) -> Round {
+    let programs = programs();
+    Box::new(move || {
+        let mut args = Record::default();
+        args.set("n".into(), Value::Int(turns));
+        let mut run = programs.start("each", args).expect("the action");
+        let mut host = AtOnce(0);
+        let needs = run.go(None, &mut host, &Ahead(0));
+        assert!(matches!(needs, Needs::Done(_)), "the run needs {needs:?}");
+        assert_eq!(host.0, turns * (turns - 1) / 2, "the sum");
     })
 }
 

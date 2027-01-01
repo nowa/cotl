@@ -113,6 +113,10 @@
       "instructions": 1279.7,
       "heap": 111510
     },
+    "action_at_once": {
+      "instructions": 393.6,
+      "heap": 111524
+    },
     "own_action": {
       "instructions": 464.3,
       "heap": 31179

@@ -13,8 +13,10 @@
 //! for a run that was written down in the middle of the loop, and for uses that go on beside
 //! one another.
 
+use std::cell::Cell;
+
 use super::super::code::{
-    ASKS, Ask, ENDS_B, ENDS_C, Flow, HeadAt, Ins, Mark, NOTHING, Op, Pass, Passing, Place, STOPS,
+    ASKED, Ask, ENDS_B, ENDS_C, Flow, HeadAt, Ins, Mark, NOTHING, Op, Pass, Passing, Place, STOPS,
     Stops,
 };
 use super::{Cur, Into, Loop, Maker, Making, StepAt, Through, Turn, Val, WHAT_FOR, is_plain};
@@ -527,7 +529,13 @@ impl Maker<'_> {
     /// lie in places of their own, and the row goes on with the instruction after it. The
     /// answer is put into the place of the name after `as` by what gives it to the row.
     fn asks(&mut self, call: &Call) {
-        let Callee::OfPack { args, .. } = &call.action else {
+        let Callee::OfPack {
+            action,
+            args,
+            names,
+            ..
+        } = &call.action
+        else {
             return self.unbuilt("a use that waits, where a step is done as a whole");
         };
         let gives = match call.result.map(|slot| self.places.get(slot as usize)) {
@@ -538,14 +546,23 @@ impl Maker<'_> {
         };
         let args: Vec<At> = args.iter().map(|(_, value)| *value).collect();
         let first = self.arguments(&args);
-        let mut ins = Ins::new(Op::EndStep);
-        (ins.a, ins.d) = (self.halts().asks.len() as u32, ASKS);
+        let number = self.halts().asks.len() as u32;
+        let mut ins = Ins::new(Op::Kept);
+        (ins.a, ins.c) = (number, ASKED);
         let next = self.emit(ins) as u32 + 1;
         let ((block, step), within) = (self.at, self.within);
+        let form = self.form_at;
+        let action = self.form.pack_actions[*action as usize].name.clone();
+        let (names, count) = (names.clone(), args.len() as u32);
         self.halts().asks.push(Ask {
+            action,
+            names,
+            args: first,
+            count,
+            fits: Cell::new(false),
+            form,
             block,
             step,
-            args: first,
             gives,
             next,
             within,

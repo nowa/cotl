@@ -386,8 +386,9 @@ action main() {{ lib.area {{wide: 2}} as a; return a }}
 /// The uses at which a row stops for its host, in what the steps of `main` are made into.
 fn stops_in(source: &str) -> usize {
     let rows = loaded(source, "").rows();
-    let ends = rows.lines().filter(|line| line.contains("  EndStep "));
-    ends.filter(|line| line.ends_with(" 5")).count()
+    // The mark of a use, which stands where the others say a kept value.
+    let asks = |line: &&str| line.contains("  Kept ") && line.contains(" k2147483646 ");
+    rows.lines().filter(asks).count()
 }
 
 /// A loop in which nothing is awaited but plain uses of the actions of a pack has a row that

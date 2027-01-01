@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use cotl_core::tools::Work;
 use cotl_core::tools::function_named;
 use cotl_core::{
-    Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, Nearest,
+    Act, Ahead, Facts, Failure, FailureCode, Fallible, Files, Host, Level, Limits, Loaded, Nearest,
     Needs, Pack, Place, Record, Reply, Run, Spent, UseError, Used, Value, Waiting, action_heads,
     load, load_with,
 };
@@ -113,9 +113,11 @@ struct Desk {
     /// The streams whose end was made as an answer, by the number of what was asked:
     /// each is forgotten when the run is given that answer.
     ends: HashMap<u32, u32>,
-    /// Which elements of a stream the host has at hand: none of them, every one, or every
-    /// second one and so on.
+    /// Which elements of a stream the host has at hand, and which actions it does at once:
+    /// none of them, every one, or every second one and so on.
     at_hand: usize,
+    /// Where each use of an action stands, and whether it is of a step that was put off.
+    from: Vec<(u32, bool)>,
 }
 
 impl Facts for Desk {
@@ -131,7 +133,7 @@ impl Facts for Desk {
     }
 
     fn next_element(&mut self, stream: u32) -> Option<Reply> {
-        if self.at_hand == 0 || !self.asked.len().is_multiple_of(self.at_hand) {
+        if !self.has_at_hand() {
             return None;
         }
         let reply = self.gives_next(stream);
@@ -140,9 +142,40 @@ impl Facts for Desk {
         }
         Some(reply)
     }
+
+    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
+        if !self.has_at_hand() {
+            return None;
+        }
+        let args = act.args();
+        for (name, value) in act.iter() {
+            assert!(
+                act.get(name).is_some_and(|given| given.equals(value)),
+                "{name}"
+            );
+        }
+        assert_eq!(act.iter().count(), args.len());
+        assert!(act.get("nothing").is_none());
+        self.came(act.action(), &args, act.at().line, act.is_deferred());
+        match self.does(act.action(), &args) {
+            Reply::Gave(value) => Some(Ok(value)),
+            Reply::Failed(failure) => Some(Err(failure)),
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 impl Desk {
+    fn has_at_hand(&self) -> bool {
+        self.at_hand > 0 && self.asked.len().is_multiple_of(self.at_hand)
+    }
+
+    /// A use of an action came.
+    fn came(&mut self, action: &str, args: &Record, line: u32, deferred: bool) {
+        self.asked.push(format!("{action} {}", arguments(args)));
+        self.from.push((line, deferred));
+    }
+
     /// The next element of a stream that is open, or its end.
     fn gives_next(&mut self, stream: u32) -> Reply {
         let Some((name, left, fails)) = self.streams.get_mut(&stream) else {
@@ -216,9 +249,14 @@ impl Desk {
     fn answer(&mut self, needs: Needs) -> Result<(u32, Reply), Needs> {
         match needs {
             Needs::Call {
-                id, action, args, ..
+                id,
+                action,
+                args,
+                at,
+                deferred,
+                ..
             } => {
-                self.asked.push(format!("{action} {}", arguments(&args)));
+                self.came(&action, &args, at.line, deferred);
                 Ok((id, self.does(&action, &args)))
             }
             Needs::Wait { id, time, .. } => {
@@ -326,6 +364,7 @@ type Given<'a> = &'a [(&'a str, Value)];
 /// What a run of an action asked of its host, how it ended, and its units and calls.
 struct Ran {
     asked: Vec<String>,
+    from: Vec<(u32, bool)>,
     how: String,
     units: u64,
     calls: u64,
@@ -334,12 +373,14 @@ struct Ran {
 
 /// Runs an action, with a host that is asked for each element of a stream. One that has them
 /// at hand, all or some, sees the same: what is asked in which order, the end and the counts.
+/// So does one that does actions at once, all or some.
 #[track_caller]
 fn ran_at(source: &str, limits: &str, action: &str, args: &[(&str, Value)]) -> Ran {
     let ran = ran_by(source, limits, action, args, 0);
     for at_hand in 1..=3 {
         let other = ran_by(source, limits, action, args, at_hand);
         assert_eq!(other.asked, ran.asked, "with elements at hand, {at_hand}");
+        assert_eq!(other.from, ran.from, "with elements at hand, {at_hand}");
         let end = |ran: &Ran| (ran.how.clone(), ran.units, ran.calls);
         assert_eq!(end(&other), end(&ran), "with elements at hand, {at_hand}");
     }
@@ -359,6 +400,7 @@ fn ran_by(source: &str, limits: &str, action: &str, args: &[(&str, Value)], at_h
     let how = desk.goes_on(&mut run, first);
     Ran {
         asked: desk.asked,
+        from: desk.from,
         how,
         units: run.units(),
         calls: run.calls(),
@@ -471,6 +513,7 @@ fn overlapped(source: &str, limits: &str, action: &str, args: Given, first: Firs
     let (how, most) = overlaps(&mut desk, &mut run, begun, first);
     let ran = Ran {
         asked: desk.asked,
+        from: desk.from,
         how,
         units: run.units(),
         calls: run.calls(),

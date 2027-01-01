@@ -28,7 +28,7 @@ use code::{Place, Unit};
 
 use crate::failure::Fallible;
 use crate::kinds::Known;
-use crate::value::{self, Truth, Value};
+use crate::value::{self, Record, Truth, Value};
 
 impl Engine<'_> {
     /// Computes a unit that takes nothing, a `let` of a file or the value after `=` of
@@ -49,7 +49,7 @@ impl Engine<'_> {
             Gave::Plain(plain) if gives == Known::Bool => Ok(Value::bool(plain != 0)),
             Gave::Plain(plain) => Ok(Value::Int(plain)),
             // A unit that takes nothing has no steps.
-            Gave::Ask(_) => Ok(Value::None),
+            Gave::Asks(_) => Ok(Value::None),
         }
     }
 
@@ -110,10 +110,12 @@ impl Files {
         self.names_in(&program.units[unit as usize], slots);
     }
 
-    /// So many values out of the places from one on: what a use that a row stopped at is given.
-    pub(crate) fn taken(&mut self, from: u32, count: usize) -> Vec<Value> {
-        let places = &mut self.vals[from as usize..from as usize + count];
-        places.iter_mut().map(std::mem::take).collect()
+    /// The arguments of the use that a row stopped at, taken out of their places.
+    pub(crate) fn args_of(&mut self, ask: &Ask) -> Record {
+        let from = ask.args as usize;
+        let places = &mut self.vals[from..from + ask.count as usize];
+        let values = places.iter_mut().map(std::mem::take).collect();
+        Record::of_names(ask.names.clone(), values)
     }
 
     /// The answer to the use that a row stopped at: the name after `as` has it.

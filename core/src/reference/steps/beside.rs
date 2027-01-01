@@ -13,13 +13,13 @@
 //! begins, while the call and the place have room for one.
 
 use super::{
-    Doing, Exit, Given, Look, Looping, Machine, StepAt, handed, handed_back, not_asked, reached,
-    step_of,
+    Doing, Exit, Given, Look, Looping, Machine, StepAt, handed, handed_at_once, handed_back,
+    not_asked, reached, step_of,
 };
 use crate::apart::{Sent, UseApart};
 use crate::failure::{Failure, FailureCode, Fallible};
 use crate::form::{Call, Callee, Each, Form, Step};
-use crate::reference::{Reference, wrong_kind};
+use crate::reference::{Act, Reference, UsedBy, wrong_kind};
 use crate::run::{Counts, Needs, Reply};
 use crate::value::{self, Value};
 
@@ -522,9 +522,22 @@ impl Beside {
                     return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
                 }
                 let id = counts.ask();
+                let action = &around.form.pack_actions[*action as usize];
+                if let Some(gave) = cx.facts.act(&Act {
+                    values: args.values_held(),
+                    by: UsedBy::Step {
+                        form: around.form,
+                        call: around.call,
+                        at: around.at,
+                    },
+                    deferred: around.deferred,
+                }) {
+                    let gave = handed_at_once(gave, cx.work).map_err(Fell::Failed);
+                    return self.ended(around, cx, counts, at, gave);
+                }
                 let needs = Needs::Call {
                     id,
-                    action: around.form.pack_actions[*action as usize].name.clone(),
+                    action: action.name.clone(),
                     args: args.clone(),
                     at: around.form.origin_of(around.call, around.at),
                     apart: around.each.apart,
@@ -624,8 +637,15 @@ impl Beside {
                 self.ended(around, cx, counts, at, outcome)
             }
             Going::Pausing { rests, .. } => {
-                if !matches!(reply, Reply::Go) {
-                    return self.ended(around, cx, counts, at, Err(Fell::Misled));
+                match reply {
+                    Reply::Go => {}
+                    // The host cannot let the run wait: no try of the use follows.
+                    Reply::Failed(failure) => {
+                        let failure = handed(failure, cx.work);
+                        self.uses[at].tries = 0;
+                        return self.ended(around, cx, counts, at, Err(Fell::Failed(failure)));
+                    }
+                    _ => return self.ended(around, cx, counts, at, Err(Fell::Misled)),
                 }
                 if *rests {
                     counts.rested(cx.work);

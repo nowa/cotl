@@ -9,9 +9,9 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use cotl_core::tools::{Gathered, Noting};
+use cotl_core::tools::{Gathered, Noting, asked_again};
 use cotl_core::{
-    Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
+    Act, Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
     Record, Reply, RuleHead, Run, Spent, StopWord, Time, Value, Waiting, Zone, answer_of,
 };
 
@@ -794,6 +794,18 @@ pub trait RuleFacts {
         self.fact(by, name, &[])
     }
 
+    /// A use of an action that the host may do at once, as [`Facts::act`] says. With `None`
+    /// it is told of by [`Output::Call`], as every use is at a host that does not give this
+    /// method. A call that outlasts the host is never done at once.
+    ///
+    /// Before an action is done the host has the state of what was set by then, and of a run
+    /// that it wrote down. So where a state is to be given, it comes first, as
+    /// [`Output::Keep`]: the host is asked when it takes what comes behind that.
+    fn act(&mut self, by: Asker, act: &Act<'_>) -> Option<Fallible<Value>> {
+        let _ = (by, act);
+        None
+    }
+
     /// Whether this call outlasts the host (RFC 0017, "A call that outlasts its host").
     /// It is asked before each call, and once more after a start for a call that a run
     /// waits for still. A host says so only where a later one finds out, by the ticket,
@@ -813,6 +825,10 @@ impl<T: Facts + ?Sized> RuleFacts for T {
     fn fact_of_file(&mut self, _: Asker, file: &str, name: &str) -> Fallible<Value> {
         Facts::fact_of_file(self, file, name)
     }
+
+    fn act(&mut self, _: Asker, act: &Act<'_>) -> Option<Fallible<Value>> {
+        Facts::act(self, act)
+    }
 }
 
 /// The facts of the host, with the kept values that are held here.
@@ -821,6 +837,11 @@ struct Desk<'a> {
     facts: &'a mut dyn RuleFacts,
     stores: &'a mut [Store],
     most: u64,
+    /// Whether the host has the run in a state that is to be another before the next action:
+    /// the one from which the run went on.
+    is_kept: bool,
+    /// Whether the host is given states at all.
+    gives_states: bool,
 }
 
 impl Facts for Desk<'_> {
@@ -830,6 +851,15 @@ impl Facts for Desk<'_> {
 
     fn fact_of_file(&mut self, file: &str, name: &str) -> Fallible<Value> {
         self.facts.fact_of_file(self.by, file, name)
+    }
+
+    /// A state that has changed is the host's before an action is done: the run stops for
+    /// that one, and the host is asked behind the state, [`Rules::next_output`].
+    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
+        if self.gives_states && state_changed(self.is_kept, self.stores) {
+            return None;
+        }
+        self.facts.act(self.by, act)
     }
 
     fn kept(&mut self, file: &str, name: &str) -> Option<Value> {
@@ -849,6 +879,12 @@ impl Facts for Desk<'_> {
             )),
         }
     }
+}
+
+/// Whether the host is to be given a state before the next action of a run is done: one that
+/// it has the run in still, or one in which a value was set.
+fn state_changed(is_kept: bool, stores: &[Store]) -> bool {
+    is_kept || stores.iter().any(|store| store.kept.changed)
 }
 
 fn store<'s>(stores: &'s mut [Store], file: &str) -> Option<&'s mut Store> {
@@ -909,6 +945,9 @@ pub struct Rules {
     /// The waits that are to look again at what they wait for since a kept value changed,
     /// by the run and the number that it gave each. [`Todo::Looks`] stands first for them.
     looks: VecDeque<(u64, u32)>,
+    /// Whether the host is asked for the call in `out` when it takes it, [`Desk::act`]. One
+    /// stands there at most: what comes behind a call is worked through once it was taken.
+    asks_later: bool,
     /// The runs that the event which is looked at ends, for a `restart`.
     restarts: Vec<u64>,
     /// How the host ends, once it does.
@@ -965,6 +1004,7 @@ impl Rules {
             todo: VecDeque::new(),
             first: 0,
             looks: VecDeque::new(),
+            asks_later: false,
             restarts: Vec::new(),
             ending: None,
             spent: Spent::default(),
@@ -1350,8 +1390,11 @@ impl Rules {
     pub fn next_output(&mut self, facts: &mut dyn RuleFacts) -> Option<Output> {
         self.first = 0;
         loop {
-            if let Some(output) = self.out.pop_front() {
-                return Some(output);
+            if !self.out.is_empty() {
+                if self.asks_later && self.is_done_at_once(facts) {
+                    continue;
+                }
+                return self.out.pop_front();
             }
             match self.todo.pop_front() {
                 Some(todo) => self.works_through(todo, facts),
@@ -1359,6 +1402,38 @@ impl Rules {
                 None => {}
             }
         }
+    }
+
+    /// Asks the host for a call that stood behind a state, now that it has the state and takes
+    /// the call next. Whether it did it: the call is taken out then.
+    #[inline(never)]
+    fn is_done_at_once(&mut self, facts: &mut dyn RuleFacts) -> bool {
+        let done = self.out.front();
+        let Some((number, reply)) = done.and_then(|call| self.done_at_once(call, facts)) else {
+            return false;
+        };
+        self.out.pop_front();
+        self.answers(is_call(number), reply);
+        true
+    }
+
+    fn done_at_once(&self, output: &Output, facts: &mut dyn RuleFacts) -> Option<(u64, Reply)> {
+        let Output::Call {
+            number,
+            run,
+            action,
+            args,
+            at,
+            deferred,
+            ..
+        } = output
+        else {
+            return None;
+        };
+        let by = self.going.iter().find(|going| going.id == *run)?.asker();
+        let ask = |act: &Act<'_>| facts.act(by, act);
+        let gave = asked_again(&self.host, (action, args), (at, *deferred), ask);
+        Some((*number, reply_of(gave??)))
     }
 
     /// A run went on, and may have set kept values to something else: each wait for a value
@@ -1683,11 +1758,7 @@ impl Rules {
     /// The call under this number has ended, with what the action gave or with its
     /// failure. A number that no run waits for is passed over.
     pub fn call_ended(&mut self, number: u64, how: Fallible<Value>, now: Now) {
-        let reply = match how {
-            Ok(gave) => Reply::Gave(gave),
-            Err(failure) => Reply::Failed(failure),
-        };
-        self.host_answers(is_call(number), reply, now);
+        self.host_answers(is_call(number), reply_of(how), now);
     }
 
     /// The next element of a stream, which was asked for under this number, or `None`
@@ -2199,6 +2270,9 @@ impl Rules {
             facts,
             stores: &mut self.stores,
             most: self.most,
+            // No condition has a use of an action.
+            is_kept: false,
+            gives_states: false,
         };
         let loaded = &self.files[file].loaded;
         let (name, zone) = (Some(event.name.as_str()), &*self.zone);
@@ -2466,13 +2540,16 @@ impl Rules {
             goes_on: false,
             id: called.clone(),
         });
+        // Most runs ask for one thing at a time. The room for it is made before the run is put
+        // together, which is then done where it stays.
+        let asks = Vec::with_capacity(1);
         let mut going = Box::new(Going {
             id,
             rule,
             called,
             event: noted,
             run,
-            asks: Vec::new(),
+            asks,
             until: None,
             streams: Vec::new(),
             asked,
@@ -2512,6 +2589,8 @@ impl Rules {
             facts,
             stores: &mut self.stores,
             most: self.most,
+            is_kept: going.kept,
+            gives_states: !self.worked_out,
         };
         (&mut going.run, desk)
     }
@@ -2581,6 +2660,7 @@ impl Rules {
             needs,
             Needs::Wait { .. } | Needs::Until { .. } | Needs::Answers
         );
+        let before = self.out.len();
         if !waits {
             self.is_kept_no_longer(going);
         }
@@ -2604,6 +2684,13 @@ impl Rules {
                     waits: Waits::Call { number, deferred },
                 });
                 self.gives_states();
+                debug_assert!(
+                    !(self.out.iter()).any(|output| matches!(output, Output::Call { .. })),
+                    "a call stands before another one"
+                );
+                // Where a state stands before the call, the host was not asked for it, as
+                // `Desk::act` says.
+                self.asks_later = ticket.is_none() && self.out.len() > before;
                 self.out.push_back(Output::Call {
                     number,
                     run: going.id,
@@ -2974,6 +3061,11 @@ fn is_call(number: u64) -> impl Fn(&Waits) -> bool {
 fn more_of(most: &mut Spent, run: Spent) {
     most.units = most.units.max(run.units);
     most.calls = most.calls.max(run.calls);
+}
+
+/// What an action gave, or its failure, as a run takes it.
+fn reply_of(how: Fallible<Value>) -> Reply {
+    how.map_or_else(Reply::Failed, Reply::Gave)
 }
 
 /// Takes back a call that the host has not taken yet.
