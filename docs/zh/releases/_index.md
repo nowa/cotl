@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.3-alpha.10
+
+2027 年 1 月 1 日。
+
+### 变更
+
+- **指南写明了怎样读取最外层是列表的数据**（见[一页读完 cotl](../guide/language.md)）：把它放进一个有列表字段的记录再读取。这样应答不是列表时也以 `bad_input` 失败，`??` 接得住。
+
 ## 0.2.3-alpha.9
 
 2027 年 1 月 1 日。

@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.3-alpha.10
+
+1 January 2027.
+
+### Changed
+
+- **The guide says how to read data that is a list as a whole** ([cotl on one page](../guide/language.md)): inside a record with a field for the list, so that an answer that is no list fails with `bad_input`, which `??` takes.
+
 ## 0.2.3-alpha.9
 
 1 January 2027.

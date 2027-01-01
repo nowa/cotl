@@ -281,6 +281,20 @@ example release(json.parse("[1, 2]")) ?? none gives none
 
 A field that is left out has the value after `=`, one that is not declared is dropped, and what does not fit fails with `bad_input`. `cotl check` knows the fields then, so `r.tagname` is an error before anything runs, also where a `??` stands behind it ([Checks before a run](../reference/types.md)). How a declaration is written and read: [Records that a file declares](../reference/records.md). Where such a value is one of several kinds, `record change = added | removed` reads it as the one that its text `kind` names, and `match c { added => c.path; removed => none }` has a part for each: `cotl check` says which one is missing ([One of several records](../reference/records.md#one-of-several-records)).
 
+Where the data is a list as a whole, as the answers of many services are, put it into a record with a field for the list, and read that:
+
+```cotl
+record review { number: int, state: text }
+record answer { reviews: [review] }
+
+fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
+
+example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
+example reviews_of('{"message": "Not Found"}') ?? none gives none
+```
+
+A service that fails often gives a record that says why, and no list. Read in this way, data that is no list and an element that does not fit both fail with `bad_input`, which says where, and a `??` behind it takes either. `[review(r) for r in json.parse(out)]` is another matter: where it has no list to go through it fails with `wrong_kind`, which no `??` takes.
+
 Action and rule examples verify control-flow traces without executing external commands:
 
 ```cotl
