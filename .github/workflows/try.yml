@@ -6,23 +6,27 @@ permissions:
   contents: read
 env:
   RUST: 1.100.1
-  COMMITS: 534b0c15a77e05ec7168f188962d8aa440d4adfc c3cbf81720a8d947c6921e99451ae48615241ffb
+  BASE: 534b0c15a77e05ec7168f188962d8aa440d4adfc
 jobs:
-  seen:
+  whole:
     strategy:
       fail-fast: false
       matrix:
-        of: [1]
+        piece: [assumed-by-argument, small-repairs, text-blocks, script-here, re-places]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - run: |
-          cp try/counts.sh "$RUNNER_TEMP/counts.sh"
-          git fetch -q origin assumed-by-argument
-          rustup toolchain install "$RUST" --profile minimal
-          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q --no-install-recommends valgrind > /dev/null
-          bash "$RUNNER_TEMP/counts.sh"
+          cp "try/${{ matrix.piece }}.patch" "$RUNNER_TEMP/piece.patch"
+          git checkout -q --detach "$BASE"
+          git apply "$RUNNER_TEMP/piece.patch"
+          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
+          cp -r . "$RUNNER_TEMP/before"
+          rustup run "$RUST" cargo fmt --all
+          diff -rq --exclude=.git "$RUNNER_TEMP/before" . | sed 's/^/UNFORMATTED /' || true
+          rustup run "$RUST" cargo clippy --locked --workspace --all-targets -- -D warnings || echo "CLIPPY FAILED"
+          rustup run "$RUST" cargo test --locked --workspace --no-fail-fast
