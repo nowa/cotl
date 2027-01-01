@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.4-alpha.4
+
+2027 年 1 月 1 日。
+
+### 工具新增
+
+- **示例读取了没有给定的时间时发出告警**（见[文件、挂载点与示例](../reference/files.md#内联示例断言example)）。`cotl check` 与编辑器给出 `fact_not_given`，并说明该怎么写：没有给定的时间是 1970 年，写反的比较也会成立。
+
 ## 0.2.4-alpha.3
 
 2027 年 1 月 1 日。
@@ -85,7 +93,7 @@ description: "cotl 各版本的变化。"
 
 ### 变更
 
-- **示例不成立时，说明运行为什么失败**（见[文件](../reference/files.md#内联示例断言example)）。此前只说使用的动作与示例写的不同。现在会在后面写出失败的原因和行号，步骤在别的文件里时还有文件名；规则的条件求值失败时也会说明。在 `cotl check --json` 的输出中，以及嵌入 cotl 的程序使用的 `Finding` 中，它单独列在 `failure` 字段里。
+- **示例不成立时，说明运行为什么失败**（见[文件、挂载点与示例](../reference/files.md#内联示例断言example)）。此前只说使用的动作与示例写的不同。现在会在后面写出失败的原因和行号，步骤在别的文件里时还有文件名；规则的条件求值失败时也会说明。在 `cotl check --json` 的输出中，以及嵌入 cotl 的程序使用的 `Finding` 中，它单独列在 `failure` 字段里。
 
 ## 0.2.3-alpha.8
 
@@ -1209,7 +1217,7 @@ crates.io 上的前一个版本是 [0.1.0-alpha.86](#010-alpha86)。此后语言
 
 ### 语言新增
 
-- **规则的例子可以按规则中的写法书写应答**（见[文件](../reference/files.md)）：`gives deny("not here")` 与 `gives {answer: "deny", text: "not here"}` 含义相同。
+- **规则的例子可以按规则中的写法书写应答**（见[文件、挂载点与示例](../reference/files.md)）：`gives deny("not here")` 与 `gives {answer: "deny", text: "not here"}` 含义相同。
 
 ### 变更
 

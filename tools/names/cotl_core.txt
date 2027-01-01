@@ -101,6 +101,7 @@ cotl_core::Code: ComparedSignature
 cotl_core::Code: Cycle
 cotl_core::Code: DeferLast
 cotl_core::Code: EventField
+cotl_core::Code: FactNotGiven
 cotl_core::Code: HeldFixed
 cotl_core::Code: HidesAction
 cotl_core::Code: HidesFunction

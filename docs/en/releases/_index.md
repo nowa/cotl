@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.4-alpha.4
+
+1 January 2027.
+
+### New in the tool
+
+- **A warning where an example reads a time that it does not give** ([Files, places and examples](../reference/files.md#examples)). `cotl check` and the editors say `fact_not_given`, with what to write: the time is in 1970 otherwise, and a comparison that is the wrong way round holds.
+
 ## 0.2.4-alpha.3
 
 1 January 2027.

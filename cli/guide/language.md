@@ -656,6 +656,9 @@ They are written values, and one that is not written is not compared. The name a
 every other call. Without it, a call that fits none of them makes the example fail, which no
 `??`, `else` or `retry` takes.
 
+A time that an example reads and does not give, as `clock.now`, is the first moment of 1970, and
+`cotl check` warns of it: `given {"clock.now": time.parse("2026-05-01T08:00:00Z")}` gives one.
+
 A fact or an action fails where `fails` and a failure stand in the place of its value:
 `{"proc.read": fails "no repository"}`, `{file.read("a.txt"): fails {code: "not_there"}}`. So an
 `else`, a `retry` and what reads `failed` have examples too. Each try fails in the same way.

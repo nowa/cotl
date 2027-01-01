@@ -12,6 +12,7 @@
 //! units where the place sets no limit.
 
 use crate::tables::{HashMap, HashSet};
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
 use crate::assumed::{Assumed, given_name};
@@ -131,6 +132,24 @@ struct Outcome {
     missed: Option<Box<Failure>>,
 }
 
+/// The facts that examples read and do not give, of those that are a time.
+#[derive(Default)]
+struct Times {
+    /// Where the example stands that is computed.
+    of: Cell<Span>,
+    found: RefCell<Vec<(Span, String)>>,
+}
+
+impl Times {
+    fn note(&self, fact: &str) {
+        let mut found = self.found.borrow_mut();
+        let span = self.of.get();
+        if !found.iter().any(|(of, one)| *of == span && one == fact) {
+            found.push((span, fact.to_owned()));
+        }
+    }
+}
+
 /// What is given to what is worked out: the record, and what of it is for calls with
 /// certain arguments.
 struct Said<'r> {
@@ -191,8 +210,9 @@ fn work_out(
     given: &Said<'_>,
     host: &Host,
     zone: &dyn Zone,
+    times: Option<&Times>,
 ) -> Outcome {
-    work_out_noting(loaded, action, given, host, zone, false)
+    work_out_noting(loaded, action, given, host, zone, times, false)
 }
 
 /// The same, and with `noting`, what the run read is written down.
@@ -202,6 +222,7 @@ fn work_out_noting(
     given: &Said<'_>,
     host: &Host,
     zone: &dyn Zone,
+    times: Option<&Times>,
     noting: bool,
 ) -> Outcome {
     let form = loaded.main();
@@ -217,6 +238,7 @@ fn work_out_noting(
     let mut run = loaded.worked_out(action, args, units, calls);
     let mut facts = Given::new(Some(given), host, loaded);
     facts.read = noting.then(Reads::default);
+    facts.times = times;
     let mut used = Vec::new();
     let mut streams: HashMap<u32, VecDeque<Value>> = HashMap::default();
     let mut answer = None;
@@ -373,11 +395,12 @@ fn set_off(
     given: &Said<'_>,
     host: &Host,
     zone: &dyn Zone,
+    times: Option<&Times>,
 ) -> Result<Fallible<bool>, Box<Failure>> {
     let Some(when) = rule.when else {
         return Ok(Ok(true));
     };
-    let outcome = work_out(loaded, when, given, host, zone);
+    let outcome = work_out(loaded, when, given, host, zone, times);
     match outcome.missed {
         Some(missed) => Err(missed),
         None => Ok(outcome.ended.map(|value| value.holds())),
@@ -396,7 +419,7 @@ fn condition_of(
     let (Some(when), Some(at)) = (rule.when, rule.condition) else {
         return (Ok(true), None, None);
     };
-    let outcome = work_out_noting(loaded, when, given, host, zone, true);
+    let outcome = work_out_noting(loaded, when, given, host, zone, None, true);
     let mut facts = Given::new(Some(given), host, loaded);
     let more = outcome.read.more;
     let text = source.get(at.start as usize..at.end as usize);
@@ -559,7 +582,7 @@ pub(crate) fn try_action(
         let given = &Said::read(&given, host).ok()?;
         let (set_off, condition, missed) = condition_of(loaded, rule, given, source, host, zone);
         let outcome = match set_off {
-            Ok(true) => work_out(loaded, rule.then, given, host, zone),
+            Ok(true) => work_out(loaded, rule.then, given, host, zone, None),
             _ => held_back(),
         };
         return Some(Tried {
@@ -604,7 +627,7 @@ fn tried(
     zone: &dyn Zone,
 ) -> Option<Tried> {
     let given = Said::read(given, host).ok()?;
-    let outcome = work_out(loaded, at as u32, &given, host, zone);
+    let outcome = work_out(loaded, at as u32, &given, host, zone, None);
     Some(Tried {
         action: loaded.main().actions[at].name.to_string(),
         set_off: None,
@@ -627,6 +650,8 @@ const WRITTEN: usize = 1_000;
 /// given is the value of its `keep`, and one that the run set is what it set.
 struct Given<'a> {
     given: Option<&'a Said<'a>>,
+    /// Where the facts go that are times and that were read and not given.
+    times: Option<&'a Times>,
     host: &'a Host,
     /// The name of the file whose kept values the record gives.
     file: &'a str,
@@ -778,6 +803,7 @@ impl<'a> Given<'a> {
     fn new(given: Option<&'a Said<'a>>, host: &'a Host, loaded: &'a Loaded) -> Self {
         Self {
             given,
+            times: None,
             host,
             file: &loaded.main().name,
             set: Vec::new(),
@@ -809,7 +835,13 @@ impl Facts for Given<'_> {
         let value = match gives {
             Some(value) => value?,
             None => match self.host.fact(name) {
-                Mounted::Here(fact) => empty(&fact.kind),
+                Mounted::Here(fact) => {
+                    let value = empty(&fact.kind);
+                    if let (Value::Time(_), Some(times)) = (&value, self.times) {
+                        times.note(name);
+                    }
+                    value
+                }
                 _ => Value::None,
             },
         };
@@ -954,16 +986,46 @@ fn failed_in(failure: &Failure, main: &str) -> String {
 
 /// Computes the examples of a file, and gives a finding for each that does not hold:
 /// its own, and before them those of the files that it uses.
+///
+/// A host runs no file of which this gives a finding, so a warning is none of them.
 pub(crate) fn compute(loaded: &Loaded, source: &str, host: &Host, zone: &dyn Zone) -> Vec<Finding> {
+    let mut findings = checked(loaded, source, host, zone);
+    findings.retain(Finding::is_error);
+    findings
+}
+
+/// The same with the warnings about its examples behind them.
+pub(crate) fn checked(loaded: &Loaded, source: &str, host: &Host, zone: &dyn Zone) -> Vec<Finding> {
     let lines = Lines::new(source);
     let mut findings = of_used(loaded, &lines, host, zone);
-    for (span, _, bad) in not_held(loaded, host, zone) {
+    let times = Times::default();
+    for (span, _, bad) in not_held(loaded, host, zone, &times) {
         let mut found = Found::error(Code::BadExample, span, bad.message).nearest(bad.nearest);
         found.hint = bad.hint;
         found.failure = bad.failure;
         findings.push(found.place(&lines));
     }
+    for (span, fact) in times.found.take() {
+        findings.push(not_given(loaded, span, &fact).place(&lines));
+    }
     findings
+}
+
+/// The warning of a fact that an example read and did not give, where the fact is a time.
+fn not_given(loaded: &Loaded, span: Span, fact: &str) -> Found {
+    let field = format!("{{\"{fact}\": time.parse(\"2026-05-01T08:00:00Z\")}}");
+    let message = format!(
+        "the example reads `{fact}` and does not give it, so the time is 1970-01-01T00:00:00Z, and nearly any other is later"
+    );
+    let mut of_values = loaded.main().examples.iter();
+    let hint = match of_values.any(|example| example.span == span && example.given.is_none()) {
+        true => format!("`example VALUE given {field} gives VALUE`"),
+        false => format!(
+            "`{}` in the record of what it is given",
+            &field[1..field.len() - 1]
+        ),
+    };
+    Found::warning(Code::FactNotGiven, span, message).hint(hint)
 }
 
 /// The examples of the files that a file uses (RFC 0017, "The language: a file that
@@ -986,7 +1048,7 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
             return;
         }
         computed[at] = true;
-        let bad = not_held(&loaded.used(at), host, zone);
+        let bad = not_held(&loaded.used(at), host, zone, &Times::default());
         let Some((
             _,
             first,
@@ -1042,8 +1104,13 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
 }
 
 /// The examples of the file itself that do not hold: where each stands, and what is
-/// wrong with it.
-fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Position, Bad)> {
+/// wrong with it. `times` gets the facts that they read and that are times which they do not give.
+fn not_held(
+    loaded: &Loaded,
+    host: &Host,
+    zone: &dyn Zone,
+    times: &Times,
+) -> Vec<(Span, Position, Bad)> {
     let units = Some(loaded.units.unwrap_or(UNITS));
     let main = &*loaded.main().name;
     let mut findings = Vec::new();
@@ -1095,6 +1162,8 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
             }
         };
         let mut facts = Given::new(given.as_ref(), host, loaded);
+        facts.times = Some(times);
+        times.of.set(example.span);
         let gave = loaded.compute_number(example.value as usize, units, &mut facts, zone);
         if let Some(missed) = facts.missed {
             bad(missed.message.clone());
@@ -1224,11 +1293,12 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                 continue;
             }
         };
+        times.of.set(example.span);
         let is_set_off = rule.map_or(Ok(Ok(true)), |rule| {
-            set_off(loaded, rule, &said, host, zone)
+            set_off(loaded, rule, &said, host, zone, Some(times))
         });
         let outcome = match is_set_off {
-            Ok(Ok(true)) => work_out(loaded, example.action, &said, host, zone),
+            Ok(Ok(true)) => work_out(loaded, example.action, &said, host, zone, Some(times)),
             _ => held_back(),
         };
         let not_set_off = match &is_set_off {

@@ -184,12 +184,12 @@ pub fn check(source: &str, host: &Host) -> Vec<Finding> {
 /// that is used and uses this one back is seen by it.
 ///
 /// Where the file has no error its examples are computed, and one that does not hold
-/// is a finding, `bad_example`.
+/// is a finding, `bad_example`. Behind them stand the warnings about the examples.
 pub fn check_file(name: &str, source: &str, host: &Host, files: &mut dyn Files) -> Vec<Finding> {
     match load(name, source, host, files) {
         Ok(loaded) => {
             let mut findings = loaded.warnings.clone();
-            findings.extend(loaded.examples(source, host, &Ahead(0)));
+            findings.extend(examples::checked(&loaded, source, host, &Ahead(0)));
             findings
         }
         Err(findings) => findings,
