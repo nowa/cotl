@@ -7,6 +7,25 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.3-alpha.3
+
+1 January 2027.
+
+### New in the language
+
+- **A text of several lines is a text block,** between `"""` or `'''`, and with values between `f"""` or `f'''` ([Texts of several lines](../guide/language.md#texts-of-several-lines)). The white space before its last quotes is taken away from each line, so the text stands in as the code around it does, and holds none of its indentation. A value of several lines goes to where its braces stand. To write an HTML page, an SVG or a configuration file, each line was an element of a list that `join` put together, or the text began at the left edge of the file.
+- **`f'…'`** is a text with values that takes its backslashes as they are, for what is full of double quotes: `f'<a href="{link}"/>'`. A `\n`, `\r` or `\t` in one is a warning, `raw_escape`.
+
+### New in the tool
+
+- **`cotl fmt` moves the margin of a text block with the code around it,** and the value stays ([Text blocks](../reference/formatting.md#text-blocks)).
+- `cotl effects` says a value that a text block indents with that white space in it, where all of the value is written.
+- The colours of the editors and of this site know text blocks.
+
+### Changed
+
+- Three quotes side by side always begin a text block. `"""x"""` was three texts, which the grammar refused, and is now told of with the fix `"x"`.
+
 ## 0.2.3-alpha.2
 
 1 January 2027.

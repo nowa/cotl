@@ -41,6 +41,7 @@ use that name.
 ```text
 "a text, with \n \t \" \\ \u{1F600}"     'taken as it is: no backslash is read'
 f"a text with {name} and {len(xs) + 1} inside"     # only a text with f before it reads { }; {{ is a brace
+f'<a b="{name}"/>'                                 # the same, and no backslash is read
 re"^git\s+push"                                    # a pattern, for matches and the functions re.*
 re"key=\"\w+\""                                   # `\"` is a quote in it
 x"89 50 4e 47"                                    # bytes, two hexadecimal digits for each
@@ -138,13 +139,27 @@ fn total(rows) =
 example total([{paid: true, amount: 2}, {paid: false, amount: 5}]) gives 2
 ```
 
-A text in quotes may go on over lines, and holds their ends and blanks as they are written. So a
-block of code is one text, in single quotes where it holds `"`:
+A text of several lines is a text block, between three quotes. The blanks before its last quotes
+are its margin, and each line loses them, so the block stands in as the code around it does:
 
 ```cotl
-example 'a = "1"
-  b' gives "a = \"1\"\n  b"
+fn page(title: text, rows: list) = f"""
+  <h1 class="top">{title}</h1>
+    {join(rows, "\n")}
+  """
+
+example page("Crew", ["ana", "bo"]) gives "<h1 class=\"top\">Crew</h1>\n  ana\n  bo"
 ```
+
+- The text begins on the line after the first quotes, and the last quotes stand on a line of their
+  own. The rest of the value may follow them: `""" + "b"`.
+- A value of several lines stands where its braces stand, as `{join(rows, "\n")}` does above. A
+  value in braces is written on one line: give a long one a name with `let`.
+- The value has no line end at its end. An empty line before the last quotes adds one.
+- `"""` and `f"""` read escapes, and a `\` at the end of a line joins the next one to it. `'''` and
+  `f'''` take every backslash as it is, and so does `f'…'`: `f'<a b="{c}"/>'`.
+- A text between single or double quotes may go on over lines too, and holds their ends and their
+  blanks as they are written.
 
 ### What fails, and `??`
 

@@ -22,15 +22,36 @@
   ]);
 
   const TOKEN_RE =
-    /(#[^\n]*)|((?:f|re)?"(?:\\.|[^"\\\n])*"|'(?:[^'\n])*')|\b(0x[\dA-Fa-f]+(?:_[\dA-Fa-f]+)*|0o[0-7]+(?:_[0-7]+)*|0b[01]+(?:_[01]+)*|\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?(?:ms|s|m|h|d)?)\b|\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\b/g;
+    /(#[^\n]*)|((?:f\b)?(?:"""|''')|(?:f|re)?"(?:\\.|[^"\\\n])*"|(?:f|re)?'(?:[^'\n])*')|\b(0x[\dA-Fa-f]+(?:_[\dA-Fa-f]+)*|0o[0-7]+(?:_[0-7]+)*|0b[01]+(?:_[01]+)*|\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?(?:ms|s|m|h|d)?)\b|\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\b/g;
 
-  // The pieces of a line, one after another, each with its class or with none.
-  const tokenizeLine = (line) => {
+  // Where the text block that `quotes` ends is over in a line, from a place on, or -1 where
+  // it goes on. A backslash keeps the quote behind it in double quotes alone.
+  const endOfBlock = (line, from, quotes) => {
+    for (let at = from; at < line.length; at++) {
+      if (line[at] === "\\" && quotes === '"""') at++;
+      else if (line.startsWith(quotes, at)) return at + quotes.length;
+    }
+    return -1;
+  };
+
+  // The pieces of a line, one after another, each with its class or with none. `block` has
+  // the quotes that end the text block that is open at the head of the line, and is left
+  // with those of the one that is open at its end.
+  const tokenizeLine = (line, block = { quotes: "" }) => {
     const segs = [];
     let last = 0;
     let firstToken = true;
     let before = "";
+    const intoBlock = (from, inside, quotes) => {
+      const end = endOfBlock(line, inside, quotes);
+      block.quotes = end < 0 ? quotes : "";
+      last = end < 0 ? line.length : end;
+      if (last > from) segs.push({ text: line.slice(from, last), cls: "hl-str" });
+      firstToken = false;
+      TOKEN_RE.lastIndex = last;
+    };
     TOKEN_RE.lastIndex = 0;
+    if (block.quotes) intoBlock(0, 0, block.quotes);
     let m;
     while ((m = TOKEN_RE.exec(line)) !== null) {
       before = line.slice(last, m.index);
@@ -39,6 +60,10 @@
         if (before.trim().length > 0) firstToken = false;
       }
       const [full, cmt, str, num, ident] = m;
+      if (str !== undefined && /^f?(?:"""|''')$/.test(str)) {
+        intoBlock(m.index, m.index + full.length, full.slice(-3));
+        continue;
+      }
       let cls = "";
       if (cmt !== undefined) cls = "hl-cmt";
       else if (str !== undefined) cls = "hl-str";
@@ -64,8 +89,8 @@
   // The editor of the playground takes the pieces as they are.
   window.cotlTokenizeLine = tokenizeLine;
 
-  const highlightCotlLine = (frag, line) => {
-    for (const { text, cls } of tokenizeLine(line)) {
+  const highlightCotlLine = (frag, line, block) => {
+    for (const { text, cls } of tokenizeLine(line, block)) {
       if (cls) {
         const span = document.createElement("span");
         span.className = cls;
@@ -81,8 +106,9 @@
     if (!targetEl) return;
     const frag = document.createDocumentFragment();
     const lines = sourceText.split("\n");
+    const block = { quotes: "" };
     lines.forEach((line, idx) => {
-      highlightCotlLine(frag, line);
+      highlightCotlLine(frag, line, block);
       if (idx < lines.length - 1) {
         frag.appendChild(document.createTextNode("\n"));
       }

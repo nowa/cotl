@@ -136,6 +136,15 @@ impl Maker<'_> {
             25 => "2".to_owned(),
             // Texts: one with holes, one that begins with another, a value among
             // others, and the parts of one, read and compared.
+            26 if self.choices.chance(3) => {
+                // As a text block, with a value of several lines where nothing stands before
+                // it on its line and where something does.
+                let quotes = ["\"\"\"", "'''"][self.choices.below(2)];
+                let lines = format!("join([f\"{{{}}}\", \"\", 2], \"\\n\")", hole(self));
+                let before = ["", "  ", "\t ", "b "][self.choices.below(4)];
+                let more = ["", "\n", "\n  c", "{1}"][self.choices.below(4)];
+                format!("f{quotes}\n  {before}{{{lines}}}{more}\n  {quotes}")
+            }
             26 => format!("f\"{{{}}} b {{{}}}\"", hole(self), hole(self)),
             27 => {
                 let begins = ["\"a\"", "\"t\"", "\"\""][self.choices.below(3)];

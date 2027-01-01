@@ -400,11 +400,12 @@ action main(tag = "v0.1.0") {
     // 2. Highlight layer with wavy squiggles + Error Lens end-of-line hint
     if (!highlightPre) return;
     const hFrag = document.createDocumentFragment();
+    const block = { quotes: "" };
 
     lines.forEach((line, idx) => {
       const ln = idx + 1;
       const diags = lineDiags.get(ln) || [];
-      const segs = tokenizeLine(line);
+      const segs = tokenizeLine(line, block);
 
       // Build per-character diagnostic severity mask for exact wavy squiggle ranges
       const mask = new Array(line.length).fill("");

@@ -50,7 +50,7 @@ by side.
 | `env -i A=1 cmd` | `env={A: "1"} inherit_env=false` |
 | `coproc`, `mkfifo` to talk with a program | `proc.start cmd output="read" input_open=true as p`, then `proc.write p text=t` and `for line in proc.lines(p) { }` |
 | `cmd1 2>&1 \| cmd2` | `proc.run ["cmd1"] pipe=[["cmd2"]] errors="pipe"`: the errors of each program before the last go into the program after it, with its output |
-| `cmd <<< "$text"`, a here-document | `input=t`, with a text that goes over lines. The shell adds a line end to both, and this adds none: `input=t + "\n"` |
+| `cmd <<< "$text"`, a here-document | `input=t`, where a text block may stand for `t`. The shell adds a line end to both, and this adds none: `input=t + "\n"` |
 | `trap 'rm -rf "$tmp"' EXIT`, `mktemp -d` | `file.temp dir=true as tmp`, which is removed with the run; `defer { }` for the rest |
 | `cmd &`, `wait`, `kill` | `proc.start cmd as p`, `proc.wait p`, `proc.stop p` |
 | `kill "$(cat app.pid)"`, and a wait for its end | `proc.stop_pid int(file.read("app.pid"))` |
@@ -211,6 +211,7 @@ action serve(port: int = 8000) {
 | `[f(x) for x in xs if c]` | `[upper(x) for x in xs where x != ""]` |
 | `{x.id: x for x in xs}`, `dict(zip(files, xs))`, `{**d, **p}` | `{(x.id): x for x in xs}`, `{(files[i]): xs[i] for i in range(len(files))}`, `merge(d, with=p)` |
 | `f"{x:.2f}"`, `f"{n:03}"`, `f"{n:x}"` | `text(n, digits=2)`, `text(n, whole=3)`, `text(n, 16)` |
+| `"""…"""`, `textwrap.dedent("""…""")` | a text block, between three quotes of either kind, whose lines lose the blanks that stand before the last ones. With an `f` before the first ones it reads values in braces |
 | `s.ljust(20)`, `s.rjust(6)` | `pad(t, 20)`, `pad(t, 6, left=true)` |
 | `any(…)`, `all(…)`, `sum(1 for …)`, `next(…)` | `any x in xs where x == a`, `all x in xs where x != a`, `count x in xs where x == a`, `first x in xs where x == a` |
 | `",".join(xs)`, `s.split(",")`, `s.strip()` | `join(xs, ",")`, `split(t, ",")`, `trim(t)` |

@@ -517,7 +517,21 @@ pub(crate) enum ValueKind {
 #[derive(Debug, PartialEq)]
 pub(crate) enum TextPart {
     Text(Box<str>),
+    /// A text whose last line is the white space that the later lines of the value behind it
+    /// get: nothing else stands before the braces of that on their line of a text block. This
+    /// is said of the text, since a second kind of value would make each part larger.
+    Aligns(Box<str>),
     Value(Value),
+}
+
+impl TextPart {
+    /// The value that it is, where it is no text.
+    pub(crate) fn value(&self) -> Option<&Value> {
+        match self {
+            Self::Text(_) | Self::Aligns(_) => None,
+            Self::Value(value) => Some(value),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]

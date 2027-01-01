@@ -719,7 +719,12 @@ impl Reference<'_> {
                     match part {
                         Part::Text(written) => text.push_str(written.as_str()),
                         Part::Value(value) => {
-                            ops::show(&self.value(*value, slots)?, self.zone, &mut text)?
+                            ops::show(&self.value(*value, slots)?, self.zone, &mut text)?;
+                        }
+                        Part::Aligned(aligned) => {
+                            let ((value, white), begins) = (&**aligned, text.len());
+                            ops::show(&self.value(*value, slots)?, self.zone, &mut text)?;
+                            ops::align(&mut text, begins, white.as_str(), self.work)?;
                         }
                     }
                     self.work.text_fits(text.len())?;

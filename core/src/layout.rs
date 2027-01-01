@@ -3,7 +3,8 @@
 //! The lines of a text are its author's: no line is joined to another, and none is
 //! broken. Within them the layout is one: how far a line stands in, where a space
 //! stands between two tokens, where an empty line stays, and how a line ends. What
-//! stands in quotes and what stands in a comment is not touched.
+//! stands in quotes and what stands in a comment is not touched. Of a text block that is its
+//! value: the white space before its lines moves with the code around it.
 //!
 //! The tokens say most of it. A few marks are written in two ways, and the tree says
 //! which stands where: a `{` opens a block or a record, a `-` is a sign or a
@@ -19,6 +20,7 @@ use std::fmt;
 use crate::finding::{Finding, Level};
 use crate::parse;
 use crate::span::{Lines, Span};
+use crate::token::block::begins_with_three;
 use crate::token::{self, Kind, Lexed, Mark, Token};
 use crate::tree::{
     Argument, Block, Body, Call, Case, DeclaredOf, Else, File, FunctionBody, Given, ItemKind, Key,
@@ -143,6 +145,65 @@ struct Atom {
     first: bool,
 }
 
+/// The lines of a text block as they stand behind its margin. A line of nothing but white
+/// space is an empty one.
+struct BlockLines<'a> {
+    /// The first quotes, with the `f` before them.
+    quotes: &'a str,
+    margin: usize,
+    /// The lines that are left, where there are any.
+    left: Option<&'a str>,
+}
+
+impl<'a> BlockLines<'a> {
+    /// Of the text of an atom, where it is a text block.
+    #[inline]
+    fn of(text: &'a str) -> Option<Self> {
+        let bytes = text.as_bytes();
+        let behind = usize::from(bytes.first() == Some(&b'f'));
+        let is_block =
+            matches!(bytes.get(behind), Some(b'"' | b'\'')) && begins_with_three(&bytes[behind..]);
+        if is_block {
+            Self::of_block(text, behind + 3)
+        } else {
+            None
+        }
+    }
+
+    /// Of a text block, with so many bytes up to the end of its first quotes.
+    #[inline(never)]
+    fn of_block(text: &'a str, quotes: usize) -> Option<Self> {
+        // The line of the first quotes holds nothing else, and that of the last ones has the
+        // margin before them.
+        let (_, lines) = text.split_once('\n')?;
+        let (left, last) = match lines.rsplit_once('\n') {
+            Some((lines, last)) => (Some(lines), last),
+            None => (None, lines),
+        };
+        Some(Self {
+            quotes: &text[..quotes],
+            margin: last.len() - 3,
+            left,
+        })
+    }
+}
+
+impl<'a> Iterator for BlockLines<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        let left = self.left?;
+        let (line, left) = match left.split_once('\n') {
+            Some((line, left)) => (line, Some(left)),
+            None => (left, None),
+        };
+        self.left = left;
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let is_empty = line.bytes().all(|byte| matches!(byte, b' ' | b'\t'));
+        Some(if is_empty { "" } else { &line[self.margin..] })
+    }
+}
+
 fn atoms(tokens: &[Token]) -> Vec<Atom> {
     let mut atoms = Vec::with_capacity(tokens.len());
     // The text with values that is open: where it begins, whether it begins its line,
@@ -215,6 +276,13 @@ fn dense(text: &str) -> impl Iterator<Item = (u8, bool)> + '_ {
     })
 }
 
+/// Whether both are a text block with the same lines behind its margin. That their quotes
+/// are the same is held by [`dense`], as of all that is no white space.
+#[cold]
+fn has_its_lines(one: &str, other: &str) -> bool {
+    (BlockLines::of(one).zip(BlockLines::of(other))).is_some_and(|(one, other)| one.eq(other))
+}
+
 /// Whether what was written has the tokens and the comments of the text, each as it
 /// is written there, and the same ones at the head of a line; and whether, read as
 /// characters alone, it has what the text has on each line. A first line `#!…`, which
@@ -237,14 +305,17 @@ fn reads_alike(source: &str, of: &Lexed, anew: &str) -> bool {
         return false;
     }
     let to = token::lex(anew);
-    let same = |(one, other): (&Token, &Token)| {
-        one.kind == other.kind
-            && one.first == other.first
-            && one.span.of(source) == other.span.of(anew)
-    };
     let (atoms_of, atoms_to) = (atoms(&of.tokens), atoms(&to.tokens));
+    // Each is written as it was. What stands in a text is a part of it.
+    let same = |(one, other): (&Atom, &Atom)| {
+        one.kind == other.kind && one.first == other.first && {
+            let (one, other) = (one.span.of(source), other.span.of(anew));
+            one == other || has_its_lines(one, other)
+        }
+    };
     of.tokens.len() == to.tokens.len()
-        && of.tokens.iter().zip(&to.tokens).all(same)
+        && atoms_of.len() == atoms_to.len()
+        && atoms_of.iter().zip(&atoms_to).all(same)
         && of.texts == to.texts
         && comments(source, &atoms_of) == comments(anew, &atoms_to)
 }
@@ -744,9 +815,7 @@ impl Writer<'_> {
         if std::mem::take(&mut self.empty) {
             self.out.push_str(self.end);
         }
-        for _ in 0..level {
-            self.out.push_str(LEVEL);
-        }
+        self.margin(level);
         self.out.push_str(comment);
         self.out.push_str(self.end);
     }
@@ -799,15 +868,40 @@ impl Writer<'_> {
         true
     }
 
+    /// A text block whose margin is that of a level. Its lines stay what they are behind it.
+    #[inline(never)]
+    fn block(&mut self, block: BlockLines<'_>, level: u32) {
+        let quotes = block.quotes;
+        self.out.push_str(quotes);
+        self.out.push_str(self.end);
+        for line in block {
+            if !line.is_empty() {
+                self.margin(level);
+                self.out.push_str(line);
+            }
+            self.out.push_str(self.end);
+            // What is written is told of as too long then, and nothing more of it is held.
+            if self.out.len() > FILE_LIMIT {
+                return;
+            }
+        }
+        self.margin(level);
+        self.out.push_str(quotes.trim_start_matches('f'));
+    }
+
+    fn margin(&mut self, level: u32) {
+        for _ in 0..level {
+            self.out.push_str(LEVEL);
+        }
+    }
+
     fn atom(&mut self, before: Option<Atom>, begins: bool, atom: Atom) {
         if begins {
             if std::mem::take(&mut self.empty) {
                 self.out.push_str(self.end);
             }
             self.level = self.stands(before, atom);
-            for _ in 0..self.level {
-                self.out.push_str(LEVEL);
-            }
+            self.margin(self.level);
         } else if let Some(before) = before
             && !self.joined(before, atom)
         {
@@ -821,12 +915,21 @@ impl Writer<'_> {
         self.sign = mark(atom) == Some(Mark::Minus)
             && (self.roles.begins_value(atom)
                 || before.is_some_and(|before| mark(before).is_some() && !closes(before)));
-        self.out.push_str(atom.span.of(self.source));
+        let (line, text) = (self.level, atom.span.of(self.source));
+        if matches!(atom.kind, Kind::Text(_) | Kind::TextOpen)
+            && let Some(block) = BlockLines::of(text)
+        {
+            // What follows stands on the line of the last quotes, which has the margin.
+            self.level += u32::from(!begins);
+            self.block(block, self.level);
+        } else {
+            self.out.push_str(text);
+        }
         if let Some(open) = self.open.last_mut()
             && !open.of_block
             && self.roles.begins_part(before, atom)
         {
-            open.part = self.level;
+            open.part = line;
         }
         if opens(atom) {
             self.open.push(Open {
@@ -1424,6 +1527,37 @@ mod tests {
         // A first line that the system reads stays at the head of the text.
         assert!(reads_alike("#!x\nlet a = 1\n", "#!x\nlet a=1\n"));
         assert!(!reads_alike("#!x\nlet a = 1\n", "  #!x\nlet a = 1\n"));
+    }
+
+    /// The margin of a text block and its empty lines may be another. What stands behind the
+    /// margin may not, nor may the way in which it is written.
+    #[test]
+    fn a_text_block_is_held_by_its_value_and_by_how_it_is_written() {
+        let source = "let a = f\"\"\"\n    b\\t \n      {c}\n\n    \"\"\"\n";
+        for other in [
+            "let a = f\"\"\"\n  b\\t \n    {c}\n\n  \"\"\"\n",
+            "let a = f\"\"\"\nb\\t \n  {c}\n\t\n\"\"\"\n",
+            "let a = f\"\"\"\r\n  b\\t \r\n    {c}\r\n\r\n  \"\"\"\n",
+        ] {
+            assert!(reads_alike(source, other), "{other}");
+        }
+        for other in [
+            // White space at the end of a line, and a line that stands further in.
+            "let a = f\"\"\"\n    b\\t\n      {c}\n\n    \"\"\"\n",
+            "let a = f\"\"\"\n    b\\t \n     {c}\n\n    \"\"\"\n",
+            // An empty line less.
+            "let a = f\"\"\"\n    b\\t \n      {c}\n    \"\"\"\n",
+            // The same value in another way.
+            "let a = f\"\"\"\n    b\t \n      {c}\n\n    \"\"\"\n",
+            "let a = f\"\"\"\n    b\\t \n      { c }\n\n    \"\"\"\n",
+            "let a = f\"b\\t \n  {c}\n\"\n",
+        ] {
+            assert!(!reads_alike(source, other), "{other}");
+        }
+        assert!(!reads_alike(
+            "let a = \"\"\"\n  b\n  \"\"\"\n",
+            "let a = '''\n  b\n  '''\n"
+        ));
     }
 
     #[test]

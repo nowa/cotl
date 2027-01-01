@@ -672,10 +672,7 @@ impl Walk<'_, '_> {
                     then(&nodes.flatten().collect::<Vec<_>>(), around);
                 }
                 Node::TextWith(parts) => {
-                    let nodes = parts.iter().filter_map(|part| match part {
-                        Part::Value(value) => Some(*value),
-                        Part::Text(_) => None,
-                    });
+                    let nodes = parts.iter().filter_map(Part::value);
                     then(&nodes.collect::<Vec<_>>(), around);
                 }
                 // What is computed for each element of a list.

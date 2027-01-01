@@ -95,7 +95,7 @@ The tree of the file says which stands where, and it says where a step and an it
 
 ### A file is held to what it said
 
-Before the tool gives a layout to anyone, it holds what it wrote against the file, in two ways. It reads what it wrote into tokens, and holds them against those of the file: the same tokens, each written as it was, the same ones at the head of a line, and the same comments. And it reads both as characters alone, with no reader of the language between: but for spaces, tabs and the ends of lines, each line has the characters that it had. The second holds where the reader itself is at fault, and has left a character out of its tokens. Where either fails, the tool writes nothing and says that the fault is its own. The check costs one reading of the tokens of what was written and one pass over the characters of both, on every file.
+Before the tool gives a layout to anyone, it holds what it wrote against the file, in two ways. It reads what it wrote into tokens, and holds them against those of the file: the same tokens, each written as it was, the same ones at the head of a line, and the same comments. A text block is held by its value and by the way it is written, not by its margin. And it reads both as characters alone, with no reader of the language between: but for spaces, tabs and the ends of lines, each line has the characters that it had. The second holds where the reader itself is at fault, and has left a character out of its tokens. Where either fails, the tool writes nothing and says that the fault is its own. The check costs one reading of the tokens of what was written and one pass over the characters of both, on every file.
 
 That the tree is the same follows from the tokens and the lines, but for what the reader takes from the spaces themselves: at a few places of the grammar it looks at whether two tokens touch, and a comment describes an item where no empty line stands between the two. The layout writes the first as the grammar reads them, and keeps the second. The tests and the fuzzer hold the two trees against one another on every text that they lay out.
 
@@ -137,7 +137,7 @@ action main(n: int = 1) {
 - **An error of the grammar** is an error that the reader finds in the text of a file alone, before a name is looked for. `cotl check` shows other errors under the code `syntax`, which it finds among the names of a file: a name that is given twice is one. They refuse no layout.
 - **The limit of a file** is the most that the language reads as one file where no place sets it otherwise: 1,048,576 bytes ([RFC 0017](0017-a-language-for-rules-and-steps.md#the-language-limits)). The layout reads no place, and holds to that number.
 
-1. What is written has the tokens of the file, in their order, each written as it was.
+1. What is written has the tokens of the file, in their order, each written as it was. Of a text block the margin, the empty lines and the ends of the lines may be written in another way, and its value is the same.
 2. It has the comments of the file, each as it was written from its `#` to its last character that is no space, after the same token, and on a line of its own where it had one.
 3. Two tokens that follow one another stand on one line in what is written where they stood on one line in the file, and on two where they stood on two.
 4. The reader makes the same tree of what is written as of the file, with the same findings.
@@ -169,7 +169,7 @@ cotl fmt [--check] FILE … | -
 
 #### How a line ends
 
-- A line ends as the first line of the file does that ends outside a text in quotes: with a line feed, or with a carriage return and a line feed. Where no line ends outside a text in quotes, a line ends with a line feed. The ends of lines inside a text in quotes are a part of what the text says, and say nothing of the others.
+- A line ends as the first line of the file does that ends outside a text in quotes: with a line feed, or with a carriage return and a line feed. Where no line ends outside a text in quotes, a line ends with a line feed. The ends of lines inside a text in quotes are a part of what the text says, and say nothing of the others. Those of a text block are no part of it, and are as the others.
 - The last line ends as every line does, and nothing follows it. A file without a token and without a comment is written as nothing.
 - No space or tab stands at the end of a line, outside a text in quotes.
 - The mark that some editors put at the head of a file of UTF-8 stays where it is.
@@ -212,6 +212,13 @@ on command when not quiet and (event.exit_status ?? 1) != 0
   }
 ```
 
+#### Text blocks
+
+- The value of a text block stays, and only its margin changes. Where the first quotes, or the `f` before them, are the first token of their line, the margin is the indentation of that line. Elsewhere it is one step more than that of the line on which the first quotes stand, wherever the step or the item around them begins.
+- Each line of the text and the line of the last quotes begin with the new margin. What stands behind it is kept character by character, white space at the end of a line and tabs included. A line that is an empty line of the value is written empty.
+- The lines of the text end as the other lines of the file do: their ends are no part of the value.
+- No other text is made a text block.
+
 #### Between two tokens of a line
 
 One space stands between two tokens of a line, and none in these places. The first row that fits says it.
@@ -249,7 +256,7 @@ One space stands between two tokens of a line, and none in these places. The fir
 
 #### What is not touched
 
-A text in quotes is written as it is, with the line ends and the spaces in it, and so are the values of a text with values. A token is written as it is: no quote is changed, no `;` goes, and no bracket.
+A text in quotes is written as it is, with the line ends and the spaces in it, and so are the values of a text with values. Only the margin of a text block moves with the code ([Text blocks](#text-blocks)). A token is written as it is: no quote is changed, no `;` goes, and no bracket.
 
 #### In an editor
 
@@ -289,6 +296,35 @@ Each row is a file of one line, and its layout. The tests of the reader lay out 
 | `let a = 1   # one` | `let a = 1 # one` |
 
 The example of the proposal is a vector of several lines, and the tests hold it as well.
+
+This file has text blocks, and is in the layout:
+
+```text
+action main(names: words) {
+  let page = f"""
+    <ul>
+      {join([f"<li>{name}</li>" for name in names], "\n")}
+    </ul>
+    """
+  out.print page
+  file.write "parts.txt" text=join([
+    """
+    one
+      two
+    """,
+    "three",
+  ], "\n")
+}
+
+let files = [
+  {
+    name: "page.html",
+    text: f"""
+      <p>{len("ab")}</p>
+      """,
+  },
+]
+```
 
 ### Known implementations
 
@@ -383,3 +419,4 @@ Read first: [RFC 0017](0017-a-language-for-rules-and-steps.md), "Lines", and [co
 - 2026-12-20: the rule that shows a block opened on a line that goes on reads `event.command` where it read `event.cmdline`, as the same rule of [RFC 0017](0017-a-language-for-rules-and-steps.md) does since this day. Nothing of the layout changes. The maintainer has not confirmed the shape of this revision.
 - 2026-12-28: a line that goes on with an item of a bracket of a value stands one level in from the line on which that item begins ([How far a line stands in](#how-far-a-line-stands-in)). It stood as the items do, so where an element took two lines, the second looked like an element of its own. A step has had this rule since the first text. The nine files of cotl in its own repository stay as they are. The maintainer confirmed this revision on 2026-12-28.
 - 2026-12-31: the parts of a `match` stand as the steps of a block do ([Terms and invariants](#terms-and-invariants)). [RFC 0017](0017-a-language-for-rules-and-steps.md#the-language-one-of-several-records) has `match` since this day, and no file could have one before. The maintainer confirmed this revision on 2026-12-31.
+- 2027-01-01: The layout of a text block ([Text blocks](#text-blocks)). Only its margin moves, and its value stays. The maintainer confirmed this revision on 2027-01-01.

@@ -602,8 +602,17 @@ impl Parser<'_> {
         loop {
             let token = self.bump();
             match token.kind {
-                Kind::TextPiece(text) => parts.push(TextPart::Text(self.text_at(text))),
-                Kind::ValueOpen => {
+                // Of a line of a text block nothing may be left but its margin.
+                Kind::TextPiece(text) => match self.text_at(text) {
+                    text if text.is_empty() => {}
+                    text => parts.push(TextPart::Text(text)),
+                },
+                Kind::ValueOpen(is_aligned) => {
+                    if is_aligned && let Some(TextPart::Text(text)) = parts.last_mut() {
+                        let text = std::mem::take(text);
+                        parts.pop();
+                        parts.push(TextPart::Aligns(text));
+                    }
                     if self.peek().kind == Kind::ValueClose {
                         let span = token.span.to(self.peek().span);
                         self.found(
@@ -612,7 +621,9 @@ impl Parser<'_> {
                         );
                     } else {
                         match self.value_inside() {
-                            Ok(value) => parts.push(TextPart::Value(value)),
+                            Ok(value) => {
+                                parts.push(TextPart::Value(value));
+                            }
                             Err(stop) => {
                                 self.close_text();
                                 return Err(stop);

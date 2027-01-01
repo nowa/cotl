@@ -98,6 +98,39 @@ fn each_part_that_is_written_is_said() {
     }
 }
 
+/// A text block puts white space into a value of several lines. What is said of the value has
+/// it, or is nothing where a part of it is computed: its lines end where no one knows.
+#[test]
+fn a_value_of_a_text_block_is_said_with_its_white_space() {
+    for (steps, value, wanted) in [
+        (
+            "let c = \"a\\nb\"",
+            "f\"\"\"\n  <p>\n    {c}\n  \"\"\"",
+            r#""<p>\n  a\n  b""#,
+        ),
+        (
+            "let c = \"a\\n\\n\"",
+            "f\"\"\"\n    {c}{x}\n  \"\"\"",
+            r#"f"  a\n\n{…}""#,
+        ),
+        (
+            "let c = f\"a\\n{x}\"",
+            "f\"\"\"\n  <p>\n    {c}\n  \"\"\"",
+            r#"f"<p>\n  {…}""#,
+        ),
+        // Where nothing is added it is said as in any text with values.
+        (
+            "let c = f\"a\\n{x}\"",
+            "f\"\"\"\n  <p>{c}\n  \"\"\"",
+            r#"f"<p>a\n{…}""#,
+        ),
+        ("", "f'<a b=\"{x}\"/>'", r#"f"<a b=\"{…}\"/>""#),
+        ("", "[\"\"\"\n  a\n  \"\"\", x]", r#"["a", …]"#),
+    ] {
+        assert_eq!(said(steps, value), format!("act {wanted}"), "{value}");
+    }
+}
+
 #[test]
 fn a_name_that_nothing_changes_is_what_its_let_says() {
     for (steps, value, wanted) in [

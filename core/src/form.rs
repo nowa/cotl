@@ -225,6 +225,20 @@ pub(crate) enum FieldKey {
 pub(crate) enum Part {
     Text(Text),
     Value(At),
+    /// A value, and the white space that stands before each of its later lines in a text
+    /// block. It is held apart, so that no other part is larger for it.
+    Aligned(Box<(At, Text)>),
+}
+
+impl Part {
+    /// The value that it is, where it is no text.
+    pub(crate) fn value(&self) -> Option<At> {
+        match self {
+            Self::Text(_) => None,
+            Self::Value(value) => Some(*value),
+            Self::Aligned(aligned) => Some(aligned.0),
+        }
+    }
 }
 
 /// A value with the slots that computing it needs: a `let` of the file, and the value

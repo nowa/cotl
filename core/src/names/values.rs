@@ -99,10 +99,8 @@ impl<'a> Finder<'a> {
             | ValueKind::Text { double: false, .. } => {}
             ValueKind::Text { text, double: true } => self.plain_braces(text, value.span),
             ValueKind::TextWith(parts) => {
-                for part in parts {
-                    if let TextPart::Value(inside) = part {
-                        self.value(inside);
-                    }
+                for inside in parts.iter().filter_map(TextPart::value) {
+                    self.value(inside);
                 }
             }
             ValueKind::Pattern(_) => {

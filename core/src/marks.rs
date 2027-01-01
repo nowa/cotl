@@ -251,7 +251,7 @@ pub fn marks(source: &str, host: &Host) -> Marks {
         before = token.span.end.max(before);
         match token.kind {
             Kind::TextOpen => plain.push(true),
-            Kind::ValueOpen => plain.push(false),
+            Kind::ValueOpen(_) => plain.push(false),
             Kind::ValueClose | Kind::TextClose => {
                 plain.pop();
             }
@@ -277,7 +277,7 @@ pub fn marks(source: &str, host: &Host) -> Marks {
             | Kind::TextClose => What::Text,
             Kind::Pattern(_) => What::Pattern,
             Kind::Mark(sign) if is_operator(sign) => What::Operator,
-            Kind::Mark(_) | Kind::ValueOpen | Kind::ValueClose | Kind::End => continue,
+            Kind::Mark(_) | Kind::ValueOpen(_) | Kind::ValueClose | Kind::End => continue,
         };
         if token.span.end > token.span.start && !named(token.span) {
             mark(what, token.span);
@@ -1143,10 +1143,8 @@ impl<'a> Marker<'a> {
             | ValueKind::Text { .. }
             | ValueKind::Pattern(_) => {}
             ValueKind::TextWith(parts) => {
-                for part in parts {
-                    if let TextPart::Value(inside) = part {
-                        self.value(inside);
-                    }
+                for inside in parts.iter().filter_map(TextPart::value) {
+                    self.value(inside);
                 }
             }
             ValueKind::Name(name) => self.name(name),

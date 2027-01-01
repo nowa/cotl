@@ -206,8 +206,8 @@ impl Finder<'_> {
                         .position(|part| matches!(part, Part::Text(text) if !text.is_empty()));
                     let leading = &parts[..before.unwrap_or(parts.len())];
                     for part in leading.iter().rev() {
-                        if let Part::Value(value) = part {
-                            open.push((*value, sink));
+                        if let Some(value) = part.value() {
+                            open.push((value, sink));
                         }
                     }
                 }

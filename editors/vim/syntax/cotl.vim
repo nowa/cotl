@@ -49,11 +49,18 @@ syn match cotlEscapeWrong /\\./ contained
 syn match cotlEscape /\\\%(["\\nrt]\|u{[0-9a-fA-F]\{1,6}}\)/ contained
 syn region cotlText start=/'/ end=/'/
 syn region cotlText start=/"/ skip=/\\./ end=/"/ contains=cotlEscapeWrong,cotlEscape
+" A text block. Of two regions that begin at one place the last one written is taken.
+syn match cotlLineGoesOn /\\$/ contained
+syn region cotlText start=/'''/ end=/'''/
+syn region cotlText start=/"""/ skip=/\\./ end=/"""/ contains=cotlEscapeWrong,cotlEscape,cotlLineGoesOn
 syn region cotlBraces matchgroup=cotlBracket start=/{/ end=/}/ contained transparent contains=cotlBraces,@cotlValues
 syn region cotlRound matchgroup=cotlBracket start=/(/ end=/)/ contained transparent contains=cotlBraces,cotlRound,@cotlValues
 syn region cotlValueInText matchgroup=cotlValueMark start=/{/ end=/}/ contained contains=cotlBraces,@cotlValues
 syn match cotlBraceEscape /{{\|}}/ contained
 syn region cotlTextWithValues start=/\v%([A-Za-z0-9_])@1<!f"/ skip=/\\./ end=/"/ contains=cotlValueInText,cotlBraceEscape,cotlEscapeWrong,cotlEscape
+syn region cotlTextWithValues start=/\v%([A-Za-z0-9_])@1<!f'/ end=/'/ contains=cotlValueInText,cotlBraceEscape
+syn region cotlTextWithValues start=/\v%([A-Za-z0-9_])@1<!f"""/ skip=/\\./ end=/"""/ contains=cotlValueInText,cotlBraceEscape,cotlEscapeWrong,cotlEscape,cotlLineGoesOn
+syn region cotlTextWithValues start=/\v%([A-Za-z0-9_])@1<!f'''/ end=/'''/ contains=cotlValueInText,cotlBraceEscape
 syn region cotlPattern start=/\v%([A-Za-z0-9_])@1<!re'/ skip=/\\./ end=/'/ excludenl end=/$/
 syn region cotlPattern start=/\v%([A-Za-z0-9_])@1<!re"/ skip=/\\./ end=/"/ excludenl end=/$/
 syn region cotlBytes start=/\v%([A-Za-z0-9_])@1<!x"/ end=/"/
