@@ -21,12 +21,13 @@ use cotl_core::tools::{self, nearest_line, ops};
 use cotl_core::{
     ActionHead, Ahead, Code, Facts, Failure, FailureCode, Fallible, Files, Finding, Host, Limits,
     Loaded, Needs, Origin, Pack, Part, Record, Reply, Run, Said, SaidPlace, Sent, SentFailure,
-    Time, UseApart, UseError, Used, Value, Zone, load,
+    Text, Time, UseApart, UseError, Used, Value, Zone, load,
 };
 use cotl_std::Standard;
 
 use crate::apart::{self, Again, Handed, Inbox, Report, Shared, Threads, Workers};
 use crate::asks::{self, Question};
+use crate::files::ToRead;
 use crate::lines::Lines;
 use crate::pack_programs::{self, PackProgram};
 use crate::processes::Processes;
@@ -1020,17 +1021,19 @@ enum Source {
     Given(VecDeque<Value>),
 }
 
-/// Reads the next piece of a file into its lines. It is a function of its own for
+/// Reads the next piece of a file into its lines, and says whether there was one, which may be
+/// its end. Another reader of a pipe may have taken what was there. It is a function of its own for
 /// its room: 64 KiB on the stack, and a frame of that size is touched page by page
 /// each time that its function is entered. A line is asked for far more often than a
 /// piece is read.
 #[inline(never)]
-fn read_more(file: &mut std::fs::File, lines: &mut Lines, path: &str) -> Fallible<()> {
+fn read_more(file: &mut std::fs::File, lines: &mut Lines, path: &str) -> Fallible<bool> {
     let mut room = [0u8; 65536];
     match file.read(&mut room) {
         Ok(0) => lines.end(),
         Ok(read) => lines.feed(&room[..read]),
         Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),
         Err(error) => {
             return Err(Failure::new(
                 FailureCode::Refused,
@@ -1038,7 +1041,7 @@ fn read_more(file: &mut std::fs::File, lines: &mut Lines, path: &str) -> Fallibl
             ));
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Which action starts programs.
@@ -2383,7 +2386,7 @@ impl<'a> Script<'a> {
         }
         let source = match (fact, args) {
             ("file.lines", [Value::Text(path), more @ ..]) => Source::File {
-                file: self.standard.open(path.as_str())?,
+                file: self.to_read(path)?.file,
                 lines: Lines::new(self.limits.text, replaces(more.first())),
                 path: path.as_str().to_owned(),
                 raw: given_raw(more.get(1)),
@@ -2442,8 +2445,10 @@ impl<'a> Script<'a> {
                 if !sys::wait(&[file.as_fd()], Some(0))[0] {
                     break None;
                 }
-                if let Err(failure) = read_more(file, lines, path) {
-                    break Some(Reply::Failed(failure));
+                match read_more(file, lines, path) {
+                    Ok(true) => {}
+                    Ok(false) => break None,
+                    Err(failure) => break Some(Reply::Failed(failure)),
                 }
             },
             Source::Input { raw, .. } => self.stdin.next("the standard input", *raw),
@@ -3472,7 +3477,12 @@ impl<'a> Script<'a> {
         match stdin.lock().read(&mut room) {
             Ok(0) => self.stdin.end(),
             Ok(read) => self.stdin.feed(&room[..read]),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            // Where a read of it does not wait, another reader may have taken what was there.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                ) => {}
             Err(_) => self.stdin.end(),
         }
     }
@@ -3684,7 +3694,11 @@ impl<'a> Script<'a> {
                 match stdin.lock().read(&mut room) {
                     Ok(0) => self.stdin.end(),
                     Ok(read) => bytes.extend_from_slice(&room[..read]),
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                        ) => {}
                     Err(error) => {
                         break Err(Failure::new(
                             FailureCode::Refused,
@@ -4123,6 +4137,11 @@ impl Facts for Script<'_> {
 }
 
 impl Script<'_> {
+    /// The file at a path of the script, open to be read by a fact.
+    fn to_read(&self, path: &Text) -> Fallible<ToRead> {
+        ToRead::open(path.as_str(), &self.standard.path(path.as_str()))
+    }
+
     /// Gives a fact as it is now.
     fn read_fact(&mut self, name: &str, args: &[Value]) -> Fallible<Value> {
         if self.apart && tools::of_run(self.host, name) {
@@ -4138,6 +4157,11 @@ impl Script<'_> {
                 "script.bytes" => return Ok(Value::bytes(Vec::new())),
                 _ => {}
             }
+        }
+        // Of the standard pack, but for the wait of a pipe.
+        if let ("file.read", [Value::Text(path), invalid @ ..]) = (name, args) {
+            let file = self.to_read(path)?;
+            return files::read(path.as_str(), file, replaces(invalid.first()), self.limits);
         }
         if let Some(given) = self.standard.fact(name, args) {
             return given;
@@ -4161,13 +4185,13 @@ impl Script<'_> {
             "file.glob" => files::glob(one()?, self.limits)?,
             "file.sha256" => match args {
                 [Value::Text(path), part @ ..] => {
-                    files::sha256(path.as_str(), self.standard.open(path.as_str())?, part)?
+                    files::sha256(path.as_str(), self.to_read(path)?, part)?
                 }
                 _ => return one().map(|_| Value::None),
             },
             "file.hmac_sha256" => match args {
                 [Value::Text(path), Value::Bytes(key), part @ ..] => {
-                    let file = self.standard.open(path.as_str())?;
+                    let file = self.to_read(path)?;
                     files::hmac_sha256(path.as_str(), file, key.as_slice(), part)?
                 }
                 _ => {
@@ -4179,7 +4203,7 @@ impl Script<'_> {
             },
             "file.bytes" => match args {
                 [Value::Text(path), part @ ..] => {
-                    let file = self.standard.open(path.as_str())?;
+                    let file = self.to_read(path)?;
                     files::bytes(path.as_str(), file, part, self.limits)?
                 }
                 _ => return one().map(|_| Value::None),

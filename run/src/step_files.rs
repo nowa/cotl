@@ -24,6 +24,9 @@ use cotl_core::{Failure, FailureCode, Fallible};
 use crate::files;
 use crate::sys::{self, wait_for};
 
+/// The stack of the thread that opens them, which does nothing else.
+const STACK: usize = 64 << 10;
+
 /// How often a pipe is opened from its other end for a thread that is to leave it, with
 /// 2 ms after each: a file that the system lets wait for something else holds the end of
 /// a step no longer.
@@ -272,20 +275,23 @@ pub(crate) struct Opening {
 
 impl Opening {
     pub(crate) fn begin(step: StepFiles) -> Fallible<Self> {
-        let failed =
-            |error: io::Error| files::io_failure(format!("the files of the step: {error}"));
-        let (ended, ends): (PipeReader, PipeWriter) = io::pipe().map_err(failed)?;
+        Self::start(step)
+            .map_err(|error| files::io_failure(format!("the files of the step: {error}")))
+    }
+
+    fn start(step: StepFiles) -> io::Result<Self> {
+        let (ended, ends): (PipeReader, PipeWriter) = io::pipe()?;
         let given_up = Arc::new(AtomicBool::new(false));
         let (says, said) = channel();
         let (its_files, its_word) = (step.clone(), given_up.clone());
         std::thread::Builder::new()
             .name("the files of a step".to_owned())
+            .stack_size(STACK)
             .spawn(move || {
                 // Where nothing takes what is said, the files are closed again.
                 let _ = says.send(its_files.opened(&its_word));
                 drop(ends);
-            })
-            .map_err(failed)?;
+            })?;
         Ok(Self {
             step,
             over: false,
@@ -297,6 +303,10 @@ impl Opening {
 
     /// The files, once they are open, or the failure of the step.
     pub(crate) fn taken(&mut self) -> Option<Fallible<Opened>> {
+        Some(self.said()?.map_err(Unopened::failure))
+    }
+
+    fn said(&mut self) -> Option<Result<Opened, Unopened>> {
         let said = match self.said.try_recv() {
             Ok(said) => said,
             Err(TryRecvError::Empty) => return None,
@@ -304,7 +314,7 @@ impl Opening {
             Err(TryRecvError::Disconnected) => Err(Unopened::GivenUp),
         };
         self.over = true;
-        Some(said.map_err(Unopened::failure))
+        Some(said)
     }
 
     /// The file to wait on until then.
@@ -337,6 +347,47 @@ impl Drop for Opening {
             }
         }
     }
+}
+
+/// A pipe with a name, open to be read by a fact: once something opens its other end, or
+/// nothing where a signal ends the run before that. The thread is let go as that of a step is.
+///
+/// A read of it does not wait. Two threads, or two programs, may read one pipe: both are told
+/// that something is there, one takes it, and no signal would reach the other in a read that
+/// waits. The pipe is made so once it is open, since an open that does not wait would give a
+/// pipe into which nobody writes yet, which reads as one that was closed.
+pub(crate) fn pipe_to_read(path: &Path) -> Option<io::Result<File>> {
+    let step = StepFiles {
+        from: Some(path.to_owned()),
+        ..StepFiles::default()
+    };
+    let mut opening = match Opening::start(step) {
+        Ok(opening) => opening,
+        Err(error) => return Some(Err(error)),
+    };
+    if !sys::readable(opening.file()) {
+        return None;
+    }
+    Some(match opening.said()? {
+        Ok(Opened {
+            from: Some(file), ..
+        }) if is_open_elsewhere(path) => Ok(file),
+        Ok(Opened {
+            from: Some(file), ..
+        }) => sys::no_wait(file.as_fd()).map(|()| file),
+        Err(Unopened::From(_, error)) => Err(error),
+        _ => return None,
+    })
+}
+
+/// Whether what was opened at the path may be the open file that another program has too, so
+/// that what is set on it is set for that program. Linux opens `/dev/fd/3` anew, and other
+/// systems give the file that has the number.
+fn is_open_elsewhere(path: &Path) -> bool {
+    cfg!(not(target_os = "linux"))
+        && path
+            .canonicalize()
+            .map_or(true, |path| path.starts_with("/dev/fd"))
 }
 
 #[cfg(test)]

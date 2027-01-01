@@ -1211,6 +1211,8 @@ fn a_signal_that_came_while_a_fact_was_read_ends_the_replay_behind_that_fact() {
         // The test holds the standard input open, and writes nothing.
         ("", "let a = script.input ?? \"none\""),
         (writes, "let a = file.sha256(\"pipe\") ?? \"none\""),
+        // Nothing opens the pipe at its other end.
+        ("", "let a = file.read(\"pipe\") ?? \"none\""),
     ] {
         let steps = format!(
             "  defer {{ out.print \"tidied\" }}\n  file.write \"goes\" text=\"\"\n  \

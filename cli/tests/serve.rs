@@ -805,6 +805,52 @@ on job {
     assert_eq!(running_as(&format!("sleep ({of_step}|{of_source})")), "");
 }
 
+/// The facts of a rule are read between two turns of the loop. Where one waits at a pipe into
+/// which nobody writes, in the steps or in the condition, the signal ends the host all the same.
+#[test]
+fn a_signal_ends_the_host_while_a_fact_waits_at_a_pipe() {
+    for (at, (condition, step)) in [("", "file.read"), ("when file.read(PIPE) == \"\" ", "len")]
+        .into_iter()
+        .enumerate()
+    {
+        for written in [true, false] {
+            let scratch = Scratch::new(&format!("pipe-{at}-{written}"));
+            let pipe = scratch.0.join("pipe");
+            let made = Command::new("mkfifo").arg(&pipe).status();
+            assert!(made.expect("mkfifo starts").success());
+            let pipe = format!("{:?}", pipe.to_str().expect("a path"));
+            let long = own_time(44);
+            let file = scratch.file(
+                "rules.cotl",
+                &format!(
+                    "on job {condition}{{\n  defer {{ out.print \"tidied\" }}\n  \
+                     out.print {step}(PIPE)\n}}\n"
+                )
+                .replace("PIPE", &pipe),
+            );
+            let source = if written {
+                format!("exec 3> {pipe}; echo go; exec sleep {long}")
+            } else {
+                format!("echo go; exec sleep {long}")
+            };
+            // The shell waits for a reader to open the pipe, so another one does first.
+            let _reads = written.then(|| {
+                let mut open = std::fs::File::options();
+                let path = pipe.trim_matches('"');
+                open.read(true).write(true).open(path).expect("the pipe")
+            });
+            let words = [&*file, "--lines", "job", "--", "sh", "-c", &*source];
+            let (ended, took) = signalled(&words, &[700]);
+            let what = format!("{condition}{step}, written {written}: {}", err(&ended));
+            assert_eq!(ended.status.code(), Some(0), "{what}");
+            let tidied = if condition.is_empty() { "tidied\n" } else { "" };
+            assert_eq!(out(&ended), tidied, "{what}");
+            assert!(took < Duration::from_secs(3), "{what} {took:?}");
+            assert_eq!(running_as(&format!("sleep {long}")), "", "{what}");
+        }
+    }
+}
+
 #[test]
 fn a_rule_that_names_an_event_twice_is_set_off_by_it_once() {
     let scratch = Scratch::new("twice");
