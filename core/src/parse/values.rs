@@ -2,7 +2,7 @@
 
 use super::reserved::Met;
 use super::types::computed;
-use super::{NEVER, Parser, Read};
+use super::{InGiven, NEVER, Parser, Read};
 use crate::elsewhere::here;
 use crate::finding::{Code, Found};
 use crate::span::Span;
@@ -886,13 +886,14 @@ impl Parser<'_> {
     /// What an example is given: a value as any other, but that the keys of a record which
     /// begins here may be calls, `{file.read("a.txt"): "red"}`.
     pub(super) fn given(&mut self) -> Read<Value> {
-        self.given_at = Some(self.at);
+        self.given_at = Some((self.at, InGiven::Names));
         self.value()
     }
 
     /// `"{" … "}"`: a written record, or one that is built with `for`.
     fn curly(&mut self) -> Read<Value> {
-        let is_given = self.given_at == Some(self.at);
+        let of_given = self.given_at.filter(|(at, _)| *at == self.at);
+        let is_given = of_given.map(|(_, what)| what);
         let open = self.bump();
         self.open += 1;
         let inside = self.curly_inside(is_given);
@@ -905,7 +906,7 @@ impl Parser<'_> {
         })
     }
 
-    fn curly_inside(&mut self, is_given: bool) -> Read<ValueKind> {
+    fn curly_inside(&mut self, is_given: Option<InGiven>) -> Read<ValueKind> {
         let mut fields = self.fields(is_given)?;
         if !self.is_word(0, "for") {
             return Ok(ValueKind::Record(fields));
@@ -1052,7 +1053,7 @@ impl Parser<'_> {
         Ok(Key::Use(call))
     }
 
-    fn fields(&mut self, is_given: bool) -> Read<Vec<Field>> {
+    fn fields(&mut self, is_given: Option<InGiven>) -> Read<Vec<Field>> {
         let mut fields = Vec::new();
         while !self.is_mark(0, Mark::CurlyClose) {
             self.no_spread(
@@ -1061,7 +1062,7 @@ impl Parser<'_> {
             )?;
             let token = self.peek();
             let key = match token.kind {
-                _ if is_given && self.is_call() => self.use_key()?,
+                _ if is_given == Some(InGiven::Names) && self.is_call() => self.use_key()?,
                 _ if self.bare_key() => {
                     // A comparison would take the `=` of `{p.id = 1}` for its own.
                     self.open += 1;
@@ -1142,10 +1143,11 @@ impl Parser<'_> {
             } else {
                 self.mark(Mark::Colon, "`:` after the name of a field")?;
             }
-            fields.push(Field {
-                key,
-                value: self.value()?,
-            });
+            let value = match is_given {
+                Some(_) => self.outcome()?,
+                None => self.value()?,
+            };
+            fields.push(Field { key, value });
             if !self.is_mark(0, Mark::Comma) {
                 break;
             }
@@ -1155,6 +1157,30 @@ impl Parser<'_> {
             }
         }
         Ok(fields)
+    }
+
+    /// `outcome = value | "fails" value | "{" [ inner { "," inner } [ "," ] ] "}"`: what an
+    /// example gives under a name. `fails` is a name there where no failure stands behind it.
+    fn outcome(&mut self) -> Read<Value> {
+        if self.is_word(0, "fails") && self.begins_failure(1) {
+            let word = self.bump();
+            let failure = self.value()?;
+            return Ok(Value {
+                span: word.span.to(failure.span),
+                kind: ValueKind::Fails(Box::new(failure)),
+            });
+        }
+        self.given_at = Some((self.at, InGiven::Words));
+        self.value()
+    }
+
+    /// Whether a text or a record begins here: a failure is one of them.
+    fn begins_failure(&self, at: usize) -> bool {
+        let kind = self.ahead(at).kind;
+        matches!(
+            kind,
+            Kind::Text(_) | Kind::TextOpen | Kind::Mark(Mark::CurlyOpen)
+        )
     }
 
     /// An atom that begins with a word: a written `true`, a search of a list, a name, or

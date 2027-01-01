@@ -1191,7 +1191,7 @@ fn bad(message: String) -> Box<Failure> {
 /// Why something that is assumed is assumed for nothing: the place has no action and no
 /// fact of its name, or what is assumed for calls is none that it takes.
 pub(crate) fn assumes_nothing(host: &Host, assume: &[(String, Value)]) -> Option<String> {
-    let mut names = assume.iter().map(|(name, _)| name);
+    let mut names = assume.iter().map(|(name, _)| tools::given_name(name));
     if let Some(name) = names.find(|name| !name.ends_with(')') && !host.has(name)) {
         return Some(format!(
             "--assume {name}: the place `{}` has no action and no fact of that name",
@@ -2377,8 +2377,10 @@ impl<'a> Script<'a> {
         if let Some(missed) = &self.missed {
             return Err(missed.clone());
         }
-        let of_call = self.of_calls.of_fact(name, args);
-        if let Some(value) = of_call.or_else(|| self.assumed(name)) {
+        if let Some(given) = self.of_calls.of_fact(name, args) {
+            return given.clone().map(Some);
+        }
+        if let Some(value) = self.assumed(name) {
             return Ok(Some(value.clone()));
         }
         match self.of_calls.missed_fact(name, args) {
@@ -2424,9 +2426,9 @@ impl<'a> Script<'a> {
         if let Some(failure) = tools::never_gives(self.host, action, args) {
             return Did::Gave(Reply::Failed(failure));
         }
-        let of_call = self.of_calls.of_action(action, args);
-        if let Some(value) = of_call.or_else(|| self.assumed(action)) {
-            return Did::Gave(Reply::Gave(value.clone()));
+        let given = self.of_calls.of_action(action, args).cloned();
+        if let Some(given) = given.or_else(|| self.assumed(action).cloned().map(Ok)) {
+            return Did::Gave(given.map_or_else(Reply::Failed, Reply::Gave));
         }
         Did::Gave(match self.of_calls.missed_action(action, args, self.host) {
             Some(missed) => Reply::Failed(self.misses(missed, Some(at))),

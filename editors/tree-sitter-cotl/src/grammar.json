@@ -3668,6 +3668,36 @@
           "type": "FIELD",
           "name": "value",
           "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_value"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "given_failure"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "given_failure": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "_fails_ahead"
+        },
+        {
+          "type": "STRING",
+          "value": "fails"
+        },
+        {
+          "type": "FIELD",
+          "name": "failure",
+          "content": {
             "type": "SYMBOL",
             "name": "_value"
           }
@@ -4395,6 +4425,10 @@
     {
       "type": "SYMBOL",
       "name": "_match_ahead"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_fails_ahead"
     },
     {
       "type": "SYMBOL",

@@ -1201,7 +1201,9 @@ impl<'a> Marker<'a> {
                 self.value(base);
                 self.places(places);
             }
-            ValueKind::Negative(inside) | ValueKind::Not { value: inside, .. } => {
+            ValueKind::Negative(inside)
+            | ValueKind::Fails(inside)
+            | ValueKind::Not { value: inside, .. } => {
                 self.value(inside);
             }
             ValueKind::Chain { first, rest } => {
@@ -1799,6 +1801,27 @@ mod tests {
             let mark = found.marks.iter().find(|mark| mark.bytes.0 == at);
             assert_eq!(mark.and_then(|mark| mark.given_at), Some(element), "{read}");
         }
+    }
+
+    /// The `fails` of what an example is given is a word of the language where a failure stands
+    /// behind it, and a name where none does. What stands in the failure is marked as any value.
+    #[test]
+    fn a_failure_that_is_given_has_its_word() {
+        let source = "let fails = \"x\"\n\
+                      fn now() = desk.now\n\
+                      example now() given {\"desk.now\": fails {code: fails}} fails {code: \"x\"}\n\
+                      example now() given {desk: {now: fails \"y\"}} fails \"y\"\n\
+                      example now() given {\"desk.now\": fails} gives \"x\"\n";
+        let word = (What::Word, false);
+        let name = (What::Let, false);
+        assert_eq!(
+            of(source, "fails"),
+            [(What::Let, true), word, name, word, word, word, name]
+        );
+        assert_eq!(marks_checked(source, &host()).map(|_| ()), Ok(()));
+        assert_eq!(crate::laid_out(source).as_deref(), Ok(source));
+        let wide = source.replace("fails \"y\"}}", "fails   \"y\" }}");
+        assert_eq!(crate::laid_out(&wide).as_deref(), Ok(source));
     }
 
     /// The record that an example is given names what it gives a value to.

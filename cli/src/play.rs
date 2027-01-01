@@ -31,7 +31,7 @@ mod row;
 use again::{Again, Made};
 use row::{
     Asked, Bad, Became, Outcome, Over, Row, Stated, Step, What, Wrong, as_written, first_moment,
-    fits, moment, row_of, same, stated,
+    fits, moment, row_of, same, stated, stated_to_fail,
 };
 
 use crate::args::{Failed, Words};
@@ -85,9 +85,9 @@ impl World<'_> {
     }
 
     /// What `--assume` says of a call, by its place among what is assumed.
-    fn assumed_as(&self, at: Option<&Value>) -> Option<&Fallible<Value>> {
+    fn assumed_as(&self, at: Option<&Fallible<Value>>) -> Option<&Fallible<Value>> {
         match at? {
-            Value::Int(at) => self.assumed.get(usize::try_from(*at).ok()?),
+            Ok(Value::Int(at)) => self.assumed.get(usize::try_from(*at).ok()?),
             _ => None,
         }
     }
@@ -1481,19 +1481,30 @@ pub(crate) fn played(
         read_the_time: false,
     };
     let mut of_calls = Record::default();
-    for (name, value) in assumed.iter() {
-        let name = name.as_str();
+    for (said, value) in assumed.iter() {
+        let name = tools::given_name(said.as_str());
         let wrong = |Bad(why, near): Bad| {
             words.wrong(format!("--assume {name}: {why}{}", nearest_line(&near)))
+        };
+        // A failure is that of every use, or of the one call, whatever the two give.
+        let failure = (name.len() < said.as_str().len())
+            .then(|| tools::given_failure(value).map_err(|why| wrong(why.into())));
+        let failure = failure.transpose()?;
+        let of_fact = |name: &str| match &failure {
+            Some(failure) => stated_to_fail(name, failure.clone(), &host),
+            None => stated(name, value.clone(), &host),
+        };
+        let of_action = |schema, name| match &failure {
+            Some(failure) => Ok(Err(failure.clone())),
+            None => fits(schema, value, Taker::Named(name)).map(|()| Ok(value.clone())),
         };
         // A call with its arguments: the value is held to what its fact or its action gives.
         if let Some((of, _)) = name.split_once('(') {
             let value = match host.gives(of) {
                 Some(schema) if host.fact_type(of).is_none() => {
-                    fits(schema, value, Taker::Named(of)).map_err(wrong)?;
-                    Ok(value.clone())
+                    of_action(schema, of).map_err(wrong)?
                 }
-                _ => stated(of, value.clone(), &host).map_err(wrong)?.value,
+                _ => of_fact(of).map_err(wrong)?.value,
             };
             let at = i64::try_from(world.assumed.len()).unwrap_or(i64::MAX);
             of_calls.set(name.into(), Value::Int(at));
@@ -1501,12 +1512,11 @@ pub(crate) fn played(
             continue;
         }
         if let Some(schema) = host.gives(name) {
-            fits(schema, value, Taker::Named(name)).map_err(wrong)?;
-            let how = Ok(value.clone());
+            let how = of_action(schema, name).map_err(wrong)?;
             outcomes.push((name.to_owned(), Outcome { takes: 0, how }));
         }
         if host.gives(name).is_none() || host.fact_type(name).is_some() {
-            world.states(stated(name, value.clone(), &host).map_err(wrong)?);
+            world.states(of_fact(name).map_err(wrong)?);
         }
     }
     world.of_calls =

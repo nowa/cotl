@@ -69,7 +69,7 @@ syn region cotlBytes start=/\v%([A-Za-z0-9_])@1<!x"/ end=/"/
 " where Vim reads the file with the ends of lines of another system.
 syn match cotlComment /#[^\r]*/ contains=@Spell
 
-syn cluster cotlValues contains=cotlMatch,cotlMatchParts,cotlTake,cotlOperator,cotlFunction,cotlOperatorWord,cotlKeyword,cotlControl,cotlConstant,cotlNumber,cotlDotted,cotlText,cotlTextWithValues,cotlPattern,cotlBytes,cotlComment
+syn cluster cotlValues contains=cotlMatch,cotlFails,cotlMatchParts,cotlTake,cotlOperator,cotlFunction,cotlOperatorWord,cotlKeyword,cotlControl,cotlConstant,cotlNumber,cotlDotted,cotlText,cotlTextWithValues,cotlPattern,cotlBytes,cotlComment
 
 " Words that are read by their place in a step.
 " `given`, `fails` and `keeps` are words of an example from `example` at the beginning
@@ -79,6 +79,9 @@ syn cluster cotlValues contains=cotlMatch,cotlMatchParts,cotlTake,cotlOperator,c
 " stands before another of them is a name, and so is one behind `match` whose brackets
 " hold parts.
 syn match cotlGiven /\v%([A-Za-z0-9_.])@1<!%(%([^A-Za-z0-9_.]match[ \t]+)@<=%(given|fails|keeps)[ \t]*\{%([ \t]*%([}(]|%([A-Za-z_][A-Za-z0-9_]*|"%(\\.|[^"\\])*"|'[^']*')[ \t]*:))@!)@!%(given|fails|keeps)%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]+not[ \t]+in%([A-Za-z0-9_])@!)@!%([ \t]+take%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=%([ \t]+%(given|fails|keeps)%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]+not[ \t]+in%([A-Za-z0-9_])@!)@!%([ \t]+take%([A-Za-z0-9_])@!%([ \t]+%(and|or|in|then|else|for|where|let|as|when|gives|starts|ends|matches|retry)%([A-Za-z0-9_])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!%([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\=%([=>])@!)@!%([ \t]*[{"']|[ \t]+[A-Za-z0-9_([])@=)@!/ contained
+" `fails` in the place of the value of a field, where an example says how a fact or an
+" action fails.
+syn match cotlFails /\v%(:[ \t]*)@20<=fails%([ \t]*%(f?["']|\{))@=/
 syn match cotlModeWord /\v%(single|restart|queue|parallel)%([A-Za-z0-9_])@!/ contained
 syn match cotlMode /\v%([A-Za-z0-9_.])@1<!mode%([A-Za-z0-9_])@!%([ \t]+%(single|restart|queue|parallel)%([A-Za-z0-9_])@!)@=/ nextgroup=cotlModeWord skipwhite
 syn match cotlTime /\v%([A-Za-z0-9_.])@1<!%(held|every)%([A-Za-z0-9_])@!%([ \t]+[0-9])@=/
@@ -163,6 +166,7 @@ hi def link cotlEachLine cotlControl
 hi def link cotlTake cotlControl
 hi def link cotlKeyword Keyword
 hi def link cotlGiven cotlKeyword
+hi def link cotlFails cotlKeyword
 hi def link cotlMode cotlKeyword
 hi def link cotlModeWord cotlKeyword
 hi def link cotlTime cotlKeyword

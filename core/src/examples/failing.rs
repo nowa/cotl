@@ -98,6 +98,21 @@ impl<'w> Failing<'w> {
         Ok(failing)
     }
 
+    /// The failure itself, for a fact or an action that is to fail so. What it does not say is as
+    /// in the one that `fail` makes, and the code is `failed`.
+    fn made(&self) -> Box<Failure> {
+        let code = self.code.map_or(FailureCode::Failed, FailureCode::named);
+        let message = self.message.map_or("", Text::as_str);
+        let mut failure = Failure::new(code, message);
+        if let Some(result) = self.result {
+            failure.result = result.clone();
+        }
+        if let Some(is_final) = self.is_final {
+            failure.is_final = is_final;
+        }
+        failure
+    }
+
     /// Holds how a value or a run ended to the failure, and gives what is otherwise. `main` is
     /// the file of the example.
     pub(super) fn held(
@@ -163,6 +178,13 @@ impl<'w> Failing<'w> {
             Some(wanted) => as_written(&failure.result, wanted, false, work),
         }
     }
+}
+
+/// The failure that a value says which stands behind `fails`, or what is wrong with it.
+pub(crate) fn failure_of(said: &Value) -> Result<Box<Failure>, String> {
+    let mut near = 0;
+    let failing = Failing::of(said, &mut near).map_err(|bad| bad.message)?;
+    Ok(failing.made())
 }
 
 /// What says no failure, with both ways to write one.

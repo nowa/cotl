@@ -476,6 +476,9 @@ pub(crate) enum ValueKind {
     /// `{(VALUE): VALUE for NAME in LIST where VALUE take VALUE}`
     Build(Box<Build>),
     Record(Vec<Field>),
+    /// `fails FAILURE` in place of a value, where an example says what a fact or an action
+    /// gives: what stands after `fails`. It is the value of a field and nothing else.
+    Fails(Box<Value>),
     /// `any NAME in LIST where VALUE`, and `all`, `count`, `first`.
     Search(Box<Search>),
     /// A value in round brackets with a `let` at its head.

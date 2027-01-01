@@ -1190,16 +1190,87 @@ impl<'a> Finder<'a> {
             self.report(Found::syntax(value.span, message));
             return;
         };
+        let mut failing = HashSet::default();
         for field in fields {
-            if let Key::Computed(key) = &field.key {
-                self.value(key);
-            }
-            self.value(&field.value);
+            self.outcome(field, Some(""), params, &mut failing);
             self.hides_action(field, params);
         }
         if fields.len() > 1 {
             self.given_twice(fields);
         }
+    }
+
+    /// A field of what an example is given. `before` is the name that stands before its record: an
+    /// empty one for that of the example itself, and none where a fact or an action can have no
+    /// name. Only what has one may fail, and `failing` are the names that do.
+    fn outcome(
+        &mut self,
+        field: &'a Field,
+        before: Option<&str>,
+        params: &[Param],
+        failing: &mut HashSet<String>,
+    ) {
+        let (mut name, mut what) = (None, PART.to_owned());
+        match (&field.key, before) {
+            (Key::Computed(key), _) => self.value(key),
+            (Key::Word(word) | Key::Text(word), Some("")) => match self.own_name(word, params) {
+                Some(of) => what = format!("`{}` is {of}", word.text),
+                None => name = Some(word.text.to_string()),
+            },
+            (Key::Word(word) | Key::Text(word), Some(before)) => {
+                name = Some(format!("{before}.{}", word.text));
+            }
+            _ => {}
+        }
+        match &field.value.kind {
+            ValueKind::Record(fields) => {
+                for field in fields {
+                    self.outcome(field, name.as_deref(), params, failing);
+                }
+            }
+            ValueKind::Fails(failure) => {
+                self.value(failure);
+                // A call is held to the place where what is given is computed.
+                if matches!(field.key, Key::Use(_)) {
+                    return;
+                }
+                let span = field.value.span;
+                match name {
+                    Some(name) if self.host.has(&name) => {
+                        if failing.contains(&name) {
+                            self.given_again(&name, span);
+                        }
+                        failing.insert(name);
+                    }
+                    Some(name) => {
+                        let what = format!("the place `{}` has none named `{name}`", self.place());
+                        let host = self.host;
+                        let facts = host.facts().map(|fact| fact.name.as_str());
+                        let all = facts.chain(host.actions().map(|action| action.name.as_str()));
+                        let near = nearest_within(&name, all, &mut self.near);
+                        self.report(cannot_fail(span, &what).nearest(near));
+                    }
+                    None => self.report(cannot_fail(span, &what)),
+                }
+            }
+            _ => self.value(&field.value),
+        }
+    }
+
+    /// What a key names of the file, which then takes the value that is given under it.
+    fn own_name(&self, name: &Word, params: &[Param]) -> Option<&'static str> {
+        if params.iter().any(|param| param.name.text == name.text) {
+            Some("a parameter of the action")
+        } else if self.keeps.contains(&&*name.text) {
+            Some("a kept value of the file")
+        } else {
+            None
+        }
+    }
+
+    fn given_again(&mut self, name: &str, span: Span) {
+        let message = format!("`{name}` is given twice");
+        self.report(Found::error(Code::BadExample, span, message));
     }
 
     /// A fact or an action, or one call of it, that stands twice in what an example is given.
@@ -1213,8 +1284,7 @@ impl<'a> Finder<'a> {
                 Key::Computed(_) => continue,
             };
             if !met.insert(name) && (is_call || self.host.has(name)) {
-                let message = format!("`{name}` is given twice");
-                self.report(Found::error(Code::BadExample, span, message));
+                self.given_again(name, span);
             }
         }
     }
@@ -1226,11 +1296,7 @@ impl<'a> Finder<'a> {
         let (Key::Word(name), ValueKind::Record(inside)) = (&field.key, &field.value.kind) else {
             return;
         };
-        let what = if params.iter().any(|param| param.name.text == name.text) {
-            "a parameter of the action"
-        } else if self.keeps.contains(&&*name.text) {
-            "a kept value of the file"
-        } else {
+        let Some(what) = self.own_name(name, params) else {
             return;
         };
         let host = self.host;
@@ -1457,6 +1523,14 @@ fn takes_too<'a>(answers: &mut Option<Vec<&'a Answer>>, event: &'a Event) {
             so_far.retain(|answer| event.answers.iter().any(|also| also.name == answer.name));
         }
     }
+}
+
+/// What a `fails` is at that is neither a fact nor an action.
+const PART: &str = "this is a part of a value";
+
+fn cannot_fail(span: Span, what: &str) -> Found {
+    let message = format!("`fails` says how a fact or an action fails, and {what}");
+    Found::error(Code::BadExample, span, message)
 }
 
 /// The rule that an example stands after, where it stands after one.

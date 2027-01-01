@@ -1211,3 +1211,114 @@ example {keeps: 1} keeps {count: 2}
       (field
         key: (word)
         value: (number)))))
+
+==================
+fails is a word of the language in the place of a value of a field, before a text or a record
+==================
+
+example a() given {"b.c": fails "x", b: {d: fails {code: "y"}}} gives 1
+example a() given {b.c("x"): fails f"{x}", d: fails 'x'} fails "x"
+example {b: fails} gives {b: fails.c, d: fails + 1, e: fails("x"), f: fails[0], fails: fails}
+
+---
+
+(file
+  (example
+    value: (function_call
+      function: (name
+        (word)))
+    given: (record
+      (field
+        key: (text)
+        value: (given_failure
+          failure: (text)))
+      (field
+        key: (word)
+        value: (record
+          (field
+            key: (word)
+            value: (given_failure
+              failure: (record
+                (field
+                  key: (word)
+                  value: (text))))))))
+    gives: (number))
+  (example
+    value: (function_call
+      function: (name
+        (word)))
+    given: (record
+      (field
+        key: (function_call
+          function: (name
+            (word)
+            (word))
+          (text))
+        value: (given_failure
+          failure: (text_with_values
+            (value_in_text
+              (name
+                (word))))))
+      (field
+        key: (word)
+        value: (given_failure
+          failure: (text))))
+    fails: (text))
+  (example
+    value: (record
+      (field
+        key: (word)
+        value: (name
+          (word))))
+    gives: (record
+      (field
+        key: (word)
+        value: (name
+          (word)
+          (word)))
+      (field
+        key: (word)
+        value: (sum
+          left: (name
+            (word))
+          right: (number)))
+      (field
+        key: (word)
+        value: (function_call
+          function: (name
+            (word))
+          (text)))
+      (field
+        key: (word)
+        value: (index
+          base: (name
+            (word))
+          key: (number)))
+      (field
+        key: (word)
+        value: (name
+          (word))))))
+
+==================
+A failure stands on the line below its word
+==================
+
+example a() given {
+  b: fails  # Why.
+    "x",
+} gives 1
+
+---
+
+(file
+  (example
+    value: (function_call
+      function: (name
+        (word)))
+    given: (record
+      (field
+        key: (word)
+        value: (given_failure
+          (comment)
+          failure: (text))))
+    gives: (number)))

@@ -656,6 +656,10 @@ They are written values, and one that is not written is not compared. The name a
 every other call. Without it, a call that fits none of them makes the example fail, which no
 `??`, `else` or `retry` takes.
 
+A fact or an action fails where `fails` and a failure stand in the place of its value:
+`{"proc.read": fails "no repository"}`, `{file.read("a.txt"): fails {code: "not_there"}}`. So an
+`else`, a `retry` and what reads `failed` have examples too. Each try fails in the same way.
+
 With `fails` in the place of `gives`, the value or the run must fail as is said. After it
 stands what stands after `fail`: a text for `fail "TEXT"`, or a record, of which the fields
 that are written are compared. For a failure of the language or of the host write the code
@@ -678,6 +682,10 @@ example int("x") fails {code: "bad_input"}
 # Says whether the folder is a crate.
 action is_crate(folder) { return file.exists(path.join(folder, "Cargo.toml")) }
 example {folder: "/srv/app", file: {exists: true}} gives true
+
+# The notes of a folder, where it has some.
+fn notes(folder) = file.read(path.join(folder, "NOTES")) ?? "none"
+example notes("/srv") given {"file.read": fails {code: "not_there"}} gives "none"
 
 # Builds what the folder holds.
 action build(folder) {

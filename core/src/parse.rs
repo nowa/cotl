@@ -46,6 +46,15 @@ pub(crate) const NEVER: [&str; 20] = [
 /// How deep values, steps and brackets may stand inside one another.
 const DEPTH: u32 = 64;
 
+/// A record in what an example is given.
+#[derive(Clone, Copy, PartialEq)]
+enum InGiven {
+    /// That record itself. Its own keys may be calls.
+    Names,
+    /// One in it, whose keys may be further words of a name.
+    Words,
+}
+
 /// A finding was made, and what was being read is given up.
 #[derive(Debug)]
 struct Stop;
@@ -117,9 +126,9 @@ struct Parser<'a> {
     /// While the `when` of a rule is read, how many brackets were open where it began:
     /// at that depth a `=>` after a word is the rule's, and the word is its condition.
     when_open: Option<u32>,
-    /// Where the record begins that says what an example is given, while that is read: its
-    /// own keys may be calls.
-    given_at: Option<usize>,
+    /// Where a record of what an example is given begins, while that is read, and which one
+    /// of them it is.
+    given_at: Option<(usize, InGiven)>,
     /// Whether something that was being read was given up, so that the tree lacks it.
     gave_up: bool,
     /// The words that are never names, where a name or a value was wanted.

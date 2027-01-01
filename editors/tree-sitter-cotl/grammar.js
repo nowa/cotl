@@ -1,7 +1,7 @@
 /**
  * The grammar of cotl for tree-sitter, after RFC 0017, "The language: its text".
  *
- * Four things of the language are told by more than the token that comes next,
+ * Five things of the language are told by more than the token that comes next,
  * and the scanner in src/scanner.c tells them:
  *
  * - where the end of a line ends an item, a step or a `let` at the head of a value;
@@ -9,7 +9,8 @@
  *   a name and `in`, and names everywhere else;
  * - that `match` is one before a value with a `{` behind it;
  * - that `until` after `wait` is a word of the language where something follows it
- *   on its line.
+ *   on its line;
+ * - that `fails` in the place of the value of a field is one before a text or a record.
  *
  * Every other word of the language that may be a name is one by the place it has
  * in a rule below: tree-sitter gives a word as a word of the language only where
@@ -48,6 +49,7 @@ module.exports = grammar({
     $._search_ahead,
     $._until_ahead,
     $._match_ahead,
+    $._fails_ahead,
     // The dot of a name. The end of a line stands on neither side of it outside
     // brackets, and means nothing inside them: `_dot` is the one of a value, which may
     // stand in brackets, `_dot_of_line` that of a name which never does, and
@@ -564,8 +566,11 @@ module.exports = grammar({
       // A call stands there in what an example is given: the calls that the value is for.
       field('key', choice($.word, $.text, $.function_call, seq('(', $._value, ')'))),
       ':',
-      field('value', $._value),
+      field('value', choice($._value, $.given_failure)),
     ),
+
+    // The failure of a fact or of an action in what an example is given.
+    given_failure: $ => seq($._fails_ahead, 'fails', field('failure', $._value)),
 
     // What follows a search goes on the search: its list takes the operators that a
     // list may hold, and its `where` the whole value after it.

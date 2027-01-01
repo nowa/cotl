@@ -171,7 +171,10 @@ pub(crate) fn lower<'a>(
         };
         let number = lower.form.examples.len() + lower.form.action_examples.len();
         let put = |lower: &mut Lower<'a>, what: &str, value: &'a tree::Value| {
-            let row = lower.row(value);
+            let row = match what {
+                "given" => lower.given_row(value),
+                _ => lower.row(value),
+            };
             lower
                 .form
                 .lets
@@ -380,6 +383,25 @@ impl<'a> Lower<'a> {
         self.finder.slots = 0;
         self.finder.open();
         let value = self.value(value);
+        self.finder.close();
+        Row {
+            value,
+            slots: self.finder.slots,
+            kinds: Vec::new(),
+        }
+    }
+
+    /// The same of what an example is given.
+    fn given_row(&mut self, value: &'a tree::Value) -> Row {
+        let ValueKind::Record(fields) = &value.kind else {
+            return self.row(value);
+        };
+        self.finder.slots = 0;
+        self.finder.open();
+        let mut failures = Vec::new();
+        let mut given = self.given_fields(fields, None, &mut failures);
+        given.append(&mut failures);
+        let value = self.form.node(Node::Record(given), value.span);
         self.finder.close();
         Row {
             value,
@@ -1164,6 +1186,49 @@ impl<'a> Lower<'a> {
         Given { slot, value }
     }
 
+    /// The fields of a record of what an example is given. A failure is none of them: it goes
+    /// to `failures`, under the whole name of its fact or action, of which `name` is what stands
+    /// before this record. What gives a failure is found there, and no data is taken for one.
+    fn given_fields(
+        &mut self,
+        fields: &'a [tree::Field],
+        name: Option<&str>,
+        failures: &mut Vec<(FieldKey, At)>,
+    ) -> Vec<(FieldKey, At)> {
+        let mut given = Vec::with_capacity(fields.len());
+        for tree::Field { key, value } in fields {
+            let key = self.field_key(key);
+            let whole = match (&key, name) {
+                (FieldKey::Name(word), Some(name)) => format!("{name}.{word}"),
+                (FieldKey::Name(word), None) => word.to_string(),
+                (FieldKey::Computed(_), _) => String::new(),
+            };
+            let value = match &value.kind {
+                ValueKind::Fails(failure) => {
+                    let name = Text::new(crate::assumed::failing(&whole));
+                    failures.push((FieldKey::Name(name), self.value(failure)));
+                    continue;
+                }
+                ValueKind::Record(inside) => {
+                    let inside = self.given_fields(inside, Some(&whole), failures);
+                    self.form.node(Node::Record(inside), value.span)
+                }
+                _ => self.value(value),
+            };
+            given.push((key, value));
+        }
+        given
+    }
+
+    fn field_key(&mut self, key: &'a Key) -> FieldKey {
+        match key {
+            Key::Word(name) | Key::Text(name) => FieldKey::Name(Text::new(&*name.text)),
+            Key::Computed(key) => FieldKey::Computed(self.value(key)),
+            // The call as it is written, which `Assumed` reads.
+            Key::Use(call) => FieldKey::Name(Text::new(call.span.of(self.finder.source))),
+        }
+    }
+
     fn value(&mut self, value: &'a tree::Value) -> At {
         let span = value.span;
         let node = match &value.kind {
@@ -1219,19 +1284,12 @@ impl<'a> Lower<'a> {
                 }
             }
             ValueKind::Record(fields) => {
-                let fields = fields.iter().map(|field| {
-                    let key = match &field.key {
-                        Key::Word(name) | Key::Text(name) => FieldKey::Name(Text::new(&*name.text)),
-                        Key::Computed(key) => FieldKey::Computed(self.value(key)),
-                        // The call as it is written, which `Assumed` reads.
-                        Key::Use(call) => {
-                            FieldKey::Name(Text::new(call.span.of(self.finder.source)))
-                        }
-                    };
-                    (key, self.value(&field.value))
-                });
+                let fields = (fields.iter())
+                    .map(|field| (self.field_key(&field.key), self.value(&field.value)));
                 Node::Record(fields.collect())
             }
+            // What an example is given is read by `given_row`.
+            ValueKind::Fails(failure) => return self.value(failure),
             ValueKind::Search(search) => {
                 let list = self.value(&search.list);
                 self.finder.open();

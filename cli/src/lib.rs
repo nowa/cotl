@@ -62,6 +62,7 @@ for its action; a fact is read, or is the value of an --assume, which is given o
 for a name. A value is written as a file writes one, a text in quotes:
 --assume proc.read='\" M a.md\"' --assume file.exists=true
 --assume 'file.read(\"a.txt\")=\"red\"', for that file alone
+--assume 'proc.read=fails \"no repository\"', for a failure in its place
 With --pack, given once for each, the script uses the actions of a pack whose file
 names a program, which the first use starts; the first line of the script may name the
 file after its place, as `place run pack \"FILE\"`. With --place, only the packs of
@@ -171,6 +172,7 @@ it prints each call that would be made, and what the run would give. An
 that is written as a file writes one, a text in quotes; it is given once for a name.
 For a call with certain arguments alone the name has them behind it:
 --assume 'file.read(\"a.txt\")=\"red\"'
+A failure stands behind the word fails: --assume 'proc.read=fails \"no repository\"'
 Of a rule it says first whether the rule would be set off, with the event of --event,
 an object of JSON, and then the condition of the rule and each fact and kept value
 that the condition read. A rule on several events is worked out with the first of
@@ -861,17 +863,21 @@ fn host_said_by<H>(
     }
 }
 
-/// What `--assume NAME=VALUE` gives: the name, and the value as a file writes one. A
+/// What `--assume NAME=VALUE` gives: the name as it is written, and what stands for it in the
+/// record of what is given, as [`tools::read_given`] has it. The value is as a file writes one. A
 /// word that is no such value is refused, and is not taken for a text: `True` for
 /// `true` would be assumed without a word otherwise. What is said of a word without
 /// quotes shows how a text is written inside the quotes of a shell.
-fn assumed<'a>(words: &mut Words<'a>, behind: Option<&'a str>) -> Result<(&'a str, Value), Failed> {
+fn assumed<'a>(
+    words: &mut Words<'a>,
+    behind: Option<&'a str>,
+) -> Result<(&'a str, (String, Value)), Failed> {
     let word = words.value("--assume", behind, "NAME=VALUE")?;
     let Some((name, written)) = tools::name_and_value(word) else {
         return Err(words.wrong("--assume takes NAME=VALUE"));
     };
-    match cotl_core::read_value(written) {
-        Ok(value) => Ok((name, value)),
+    match tools::read_given(name, written) {
+        Ok(given) => Ok((name, given)),
         Err(error) if written.contains(['"', '\'']) => {
             Err(words.wrong(format!("--assume {name}: {error}")))
         }
@@ -888,11 +894,14 @@ fn assumes<'a>(
     behind: Option<&'a str>,
     assume: &mut Vec<(String, Value)>,
 ) -> Result<(), Failed> {
-    let (name, value) = assumed(words, behind)?;
-    if assume.iter().any(|(given, _)| given == name) {
+    let (name, given) = assumed(words, behind)?;
+    if assume
+        .iter()
+        .any(|(given, _)| tools::given_name(given) == name)
+    {
         return Err(words.wrong(format!("--assume {name} is given twice")));
     }
-    assume.push((name.to_owned(), value));
+    assume.push(given);
     Ok(())
 }
 
@@ -2108,12 +2117,12 @@ fn tried(arguments: &[String], asked: &Cell<bool>) -> Result<ExitCode, Failed> {
         match word {
             Word::Option("--help", _) => return help(Some("try")),
             Word::Option("--assume", behind) => {
-                let (name, value) = assumed(&mut words, behind)?;
+                let (name, (said, value)) = assumed(&mut words, behind)?;
                 if named.contains(&name) {
                     return Err(words.wrong(format!("--assume {name} is given twice")));
                 }
                 named.push(name);
-                given.set(name.into(), value);
+                given.set(said.as_str().into(), value);
             }
             Word::Option("--event", behind) => {
                 let written = words.once("--event", behind, "the event, an object of JSON")?;

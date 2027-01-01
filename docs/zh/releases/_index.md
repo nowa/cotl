@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.4-alpha.3
+
+2027 年 1 月 1 日。
+
+### 语言新增
+
+- **示例可以让一个事实或动作失败**（见[测试与空跑](../guide/testing.md#测试失败时的行为)）：`{"proc.read": fails "no repository"}`。`else` 分支、`retry` 与 `failed` 的各个字段因此都能写示例。`--assume` 的写法相同，如 `--assume 'proc.read=fails "no repository"'`。
+
 ## 0.2.4-alpha.2
 
 2027 年 1 月 1 日。

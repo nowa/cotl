@@ -12,6 +12,7 @@ cotl_core::tools: fn effect_as_value(effect: &Effect) -> Record
 cotl_core::tools: fn end_at_units(run: &mut Run, units: Vec<u64>)
 cotl_core::tools: fn event_of(run: &Run) -> Option<(&crate::Text, &Record)>
 cotl_core::tools: fn event_on<'l>(loaded: &'l Loaded, line: u32, given: &Record) -> Option<&'l str>
+cotl_core::tools: fn failing(said: &str) -> String
 cotl_core::tools: fn failure_of(value: &Value) -> Box<Failure>
 cotl_core::tools: fn fixed_all<'f>(source: &str, findings: &[&'f Finding]) -> (String, Vec<&'f Finding>)
 cotl_core::tools: fn fixed_line(finding: &Finding) -> String
@@ -19,6 +20,8 @@ cotl_core::tools: fn fixed_through(source: &str, read: impl FnMut(&str) -> (Vec<
 cotl_core::tools: fn from_program<'h>(host: &'h Host, action: &str) -> Option<&'h Pack>
 cotl_core::tools: fn function_named(name: &str) -> Option<&'static Function>
 cotl_core::tools: fn functions_near(name: &str) -> Vec<String>
+cotl_core::tools: fn given_failure(said: &Value) -> Result<Box<Failure>, String>
+cotl_core::tools: fn given_name(said: &str) -> &str
 cotl_core::tools: fn has_name(pack: &Pack, name: &str) -> bool
 cotl_core::tools: fn heard(event: &Event) -> (&Schema, Option<&Schema>)
 cotl_core::tools: fn is_stream(host: &Host, name: &str) -> bool
@@ -42,6 +45,7 @@ cotl_core::tools: fn params_of_action(host: &Host, name: &str) -> Option<Vec<Box
 cotl_core::tools: fn params_of_fact(host: &Host, name: &str) -> Option<Vec<Box<str>>>
 cotl_core::tools: fn public(loaded: &Loaded, source: &str, host: &Host) -> Vec<PublicName>
 cotl_core::tools: fn read_base64(text: &str) -> Option<Vec<u8>>
+cotl_core::tools: fn read_given(name: &str, written: &str) -> Result<(String, Value), ValueError>
 cotl_core::tools: fn refusal(needs: &Needs, with: &Failure) -> Option<(u32, Reply)>
 cotl_core::tools: fn refused(loaded: &Loaded, action: &str, args: &Record) -> Option<Box<Failure>>
 cotl_core::tools: fn said_checked(source: &str) -> Option<Said>
@@ -70,8 +74,8 @@ cotl_core::tools: fn write_sent(value: &Value, out: &mut Vec<u8>) -> bool
 cotl_core::tools: static FUNCTIONS: &[Function]
 cotl_core::tools::Assumed: fn missed_action(&self, name: &str, args: &Record, host: &Host) -> Option<String>
 cotl_core::tools::Assumed: fn missed_fact(&self, name: &str, args: &[Value]) -> Option<String>
-cotl_core::tools::Assumed: fn of_action(&self, name: &str, args: &Record) -> Option<&Value>
-cotl_core::tools::Assumed: fn of_fact(&self, name: &str, args: &[Value]) -> Option<&Value>
+cotl_core::tools::Assumed: fn of_action(&self, name: &str, args: &Record) -> Option<&Fallible<Value>>
+cotl_core::tools::Assumed: fn of_fact(&self, name: &str, args: &[Value]) -> Option<&Fallible<Value>>
 cotl_core::tools::Assumed: fn read(given: &Record, host: &Host) -> Result<Self, String>
 cotl_core::tools::Assumed: is Debug, Default
 cotl_core::tools::Assumed: struct

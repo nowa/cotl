@@ -14,7 +14,7 @@
 use crate::tables::{HashMap, HashSet};
 use std::collections::VecDeque;
 
-use crate::assumed::Assumed;
+use crate::assumed::{Assumed, given_name};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::finding::{Code, Finding, Found};
 use crate::form::{Form, Rule};
@@ -29,7 +29,7 @@ use crate::value::{Duration, List, Num, Record, Text, Time, Value};
 use crate::{Loaded, ops};
 
 mod calls;
-mod failing;
+pub(crate) mod failing;
 mod keeping;
 
 use calls::{Bad, Wanted, as_written, held, wanted as wanted_calls};
@@ -143,6 +143,42 @@ impl<'r> Said<'r> {
         let of_calls = Assumed::read(record, host)?;
         Ok(Self { record, of_calls })
     }
+
+    /// The same for an example, with what helps where a failure is none. `near` is the work that
+    /// is left for finding the nearest names.
+    fn of_example(record: &'r Record, host: &Host, near: &mut u64) -> Result<Self, Bad> {
+        for (said, failure) in record.iter() {
+            let said = said.as_str();
+            let name = given_name(said);
+            if name.len() < said.len()
+                && let Err(wrong) = Failing::of(failure, near)
+            {
+                return Err(Bad {
+                    message: format!("`{name}`: {}", wrong.message),
+                    ..wrong
+                });
+            }
+        }
+        Self::read(record, host).map_err(Bad::from)
+    }
+
+    /// What is given for a use of a fact: a value, or the failure that it has.
+    fn of_fact(&self, name: &str, args: &[Value]) -> Option<Fallible<Value>> {
+        let given = self.of_calls.of_fact(name, args).cloned();
+        given.or_else(|| self.of_name(name))
+    }
+
+    /// The same of an action.
+    fn of_action(&self, name: &str, args: &Record) -> Option<Fallible<Value>> {
+        let given = self.of_calls.of_action(name, args).cloned();
+        given.or_else(|| self.of_name(name))
+    }
+
+    /// The value for every use of it.
+    fn of_name(&self, name: &str) -> Option<Fallible<Value>> {
+        let parts: Vec<&str> = name.split('.').collect();
+        named(self.record, &parts).cloned().map(Ok)
+    }
 }
 
 /// Works a run of an action out: no action is used. Each call gives what is given
@@ -208,15 +244,13 @@ fn work_out_noting(
                 deferred,
                 ..
             } => {
-                let gives = given.of_calls.of_action(&action, &args).or_else(|| {
-                    let parts: Vec<&str> = action.split('.').collect();
-                    named(given.record, &parts)
-                });
+                let gives = given.of_action(&action, &args);
                 // An action that never gives fails here as a host has it.
                 let reply = match host.never_gives(&action, &args) {
                     Some(failure) => Reply::Failed(failure),
                     None => match gives {
-                        Some(value) => Reply::Gave(value.clone()),
+                        Some(Ok(value)) => Reply::Gave(value),
+                        Some(Err(failure)) => Reply::Failed(failure),
                         None => match given.of_calls.missed_action(&action, &args, host) {
                             Some(missed) => Reply::Failed(facts.misses(missed)),
                             None => Reply::Gave(Value::None),
@@ -246,10 +280,11 @@ fn work_out_noting(
             }
             Needs::Next { id, stream, opens } => {
                 if let Some((fact, args)) = opens {
-                    let gives = given.of_calls.of_fact(&fact, &args).or_else(|| {
-                        let parts: Vec<&str> = fact.split('.').collect();
-                        named(given.record, &parts)
-                    });
+                    let gives = given.of_fact(&fact, &args);
+                    if let Some(Err(failure)) = gives {
+                        answer = Some((id, Reply::Failed(failure)));
+                        continue;
+                    }
                     if gives.is_none()
                         && let Some(missed) = given.of_calls.missed_fact(&fact, &args)
                     {
@@ -257,7 +292,7 @@ fn work_out_noting(
                         continue;
                     }
                     let elements = match gives {
-                        Some(Value::List(list)) => {
+                        Some(Ok(Value::List(list))) => {
                             (0..list.len()).filter_map(|at| list.get(at)).collect()
                         }
                         _ => VecDeque::new(),
@@ -764,13 +799,7 @@ impl Facts for Given<'_> {
         if let Some(missed) = &self.missed {
             return Err(missed.clone());
         }
-        let gives = self.given.and_then(|given| {
-            let of_call = given.of_calls.of_fact(name, args);
-            of_call.or_else(|| {
-                let parts: Vec<&str> = name.split('.').collect();
-                named(given.record, &parts)
-            })
-        });
+        let gives = self.given.and_then(|given| given.of_fact(name, args));
         if gives.is_none()
             && let Some(given) = self.given
             && let Some(missed) = given.of_calls.missed_fact(name, args)
@@ -778,7 +807,7 @@ impl Facts for Given<'_> {
             return Err(self.misses(missed));
         }
         let value = match gives {
-            Some(value) => value.clone(),
+            Some(value) => value?,
             None => match self.host.fact(name) {
                 Mounted::Here(fact) => empty(&fact.kind),
                 _ => Value::None,
@@ -1056,11 +1085,12 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                 continue;
             }
         };
-        let given = match given.as_ref().map(|given| Said::read(given, host)) {
-            None => None,
-            Some(Ok(given)) => Some(given),
-            Some(Err(why)) => {
-                bad(why);
+        let given = given.as_ref();
+        let given = given.map(|given| Said::of_example(given, host, &mut near));
+        let given = match given.transpose() {
+            Ok(given) => given,
+            Err(wrong) => {
+                findings.push((example.span, example.at, wrong));
                 continue;
             }
         };
@@ -1187,10 +1217,10 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
             bad(message);
             continue;
         }
-        let said = match Said::read(&given, host) {
+        let said = match Said::of_example(&given, host, &mut near) {
             Ok(said) => said,
-            Err(why) => {
-                bad(why);
+            Err(wrong) => {
+                findings.push((example.span, example.at, wrong));
                 continue;
             }
         };
