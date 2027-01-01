@@ -113,7 +113,7 @@ fn each_kept_value_that_is_otherwise_is_told() {
     // A failure that the example does not say is what kept it so.
     tells(
         r#"example {event: {to: "on", n: 7}} keeps {seen: {last: {to: "on", n: 7}}}"#,
-        r#"`seen` is kept as {}, and was to be {last: {to: "on", n: 7}}; the run fails with `failed`: seven"#,
+        r#"`seen` is kept as {}, and was to be {last: {to: "on", n: 7}}; the run failed at line 10 with `failed`: seven"#,
     );
     tells(
         r#"example {event: {to: "on", n: 7}} fails "seven" keeps {count: 2}"#,

@@ -2,7 +2,8 @@
 //! each the arguments that must be as written.
 
 use super::{Call, written};
-use crate::failure::{Fallible, Work};
+use crate::failure::{Failure, Fallible, Work};
+use crate::finding::FailedWith;
 use crate::host::{Host, Mounted, nearest_within};
 use crate::ops;
 use crate::pack::Action;
@@ -14,6 +15,25 @@ pub(super) struct Bad {
     pub(super) message: String,
     pub(super) hint: Option<String>,
     pub(super) nearest: Vec<String>,
+    /// The failure with which what was tried ended, where the message tells of it.
+    pub(super) failure: Option<Box<FailedWith>>,
+}
+
+impl Bad {
+    /// The same, which tells of a failure.
+    pub(super) fn of(mut self, failure: &Failure) -> Self {
+        self.failure = Some(FailedWith::of(failure));
+        self
+    }
+
+    /// The same with more behind it.
+    pub(super) fn and(&self, between: &str, more: &str) -> Self {
+        Self {
+            message: format!("{}{between}{more}", self.message),
+            failure: self.failure.clone(),
+            ..Self::default()
+        }
+    }
 }
 
 impl From<String> for Bad {
@@ -106,6 +126,7 @@ fn no_call(element: &Value) -> Bad {
         ),
         hint: Some(hint.to_owned()),
         nearest: Vec::new(),
+        failure: None,
     }
 }
 
@@ -139,6 +160,7 @@ fn no_action(name: &str, args: Option<&Value>, host: &Host, of_file: bool, near:
         message: format!("no action of this place is named `{name}`"),
         hint,
         nearest,
+        failure: None,
     }
 }
 
@@ -157,6 +179,7 @@ fn no_arguments(action: &Action, given: &Value) -> Bad {
         ),
         hint,
         nearest: Vec::new(),
+        failure: None,
     }
 }
 

@@ -6,9 +6,10 @@
 
 use std::fmt;
 
-use crate::about::About;
+use crate::about::{About, By};
+use crate::failure::{Failure, FailureCode};
 use crate::json;
-use crate::span::{Lines, Position, Span};
+use crate::span::{Lines, Origin, Position, Span};
 use std::fmt::Write as _;
 
 /// How much a finding weighs: a file with an error is not loaded.
@@ -172,6 +173,7 @@ pub(crate) struct Found {
     pub(crate) nearest: Vec<String>,
     pub(crate) fix: Option<String>,
     pub(crate) about: Option<Box<About>>,
+    pub(crate) failure: Option<Box<FailedWith>>,
 }
 
 impl Found {
@@ -185,6 +187,7 @@ impl Found {
             nearest: Vec::new(),
             fix: None,
             about: None,
+            failure: None,
         }
     }
 
@@ -198,6 +201,7 @@ impl Found {
             nearest: Vec::new(),
             fix: None,
             about: None,
+            failure: None,
         }
     }
 
@@ -241,6 +245,7 @@ impl Found {
             nearest: self.nearest,
             fix: self.fix,
             about: self.about,
+            failure: self.failure,
         }
     }
 }
@@ -369,6 +374,55 @@ pub struct Finding {
     /// What it is about, in the parts that the message is made of, where it says
     /// something: for a host that says it in another language.
     pub about: Option<Box<About>>,
+    /// The failure with which what was tried ended, where an example does not hold and that
+    /// is why, or may be.
+    pub failure: Option<Box<FailedWith>>,
+}
+
+/// The failure that a [`Finding`] tells of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FailedWith {
+    /// Its code.
+    pub code: FailureCode,
+    /// What went wrong, for a person.
+    pub message: String,
+    /// Who gave it.
+    pub by: By,
+    /// The step of the run that failed with it. That of a value has none.
+    pub at: Option<Origin>,
+    /// What it is about, where the language made it and knows.
+    pub about: Option<Box<About>>,
+}
+
+impl FailedWith {
+    pub(crate) fn of(failure: &Failure) -> Box<Self> {
+        Box::new(Self {
+            code: failure.code.clone(),
+            message: failure.message.clone(),
+            by: failure.by,
+            at: failure.at.clone(),
+            about: failure.about.clone(),
+        })
+    }
+
+    /// The object of JSON that says it, with the fields of the line `failure` of `cotl try`.
+    fn write(&self, out: &mut String) {
+        out.push_str("{\"code\": ");
+        json::write_text(out, self.code.as_str());
+        out.push_str(", \"message\": ");
+        json::write_text(out, &self.message);
+        let _ = write!(out, ", \"by\": \"{}\"", self.by);
+        if let Some(about) = &self.about {
+            let _ = write!(out, ", \"about\": {}", about.to_json());
+        }
+        if let Some(at) = &self.at {
+            out.push_str(", \"file\": ");
+            json::write_text(out, &at.file);
+            let _ = write!(out, ", \"line\": {}", at.line);
+        }
+        out.push('}');
+    }
 }
 
 /// The finding as one line without the name of its file: where it begins, its level,
@@ -444,6 +498,10 @@ impl Finding {
         text(&mut out, "fix", self.fix.as_deref());
         if let Some(about) = &self.about {
             let _ = write!(out, ", \"about\": {}", about.to_json());
+        }
+        if let Some(failure) = &self.failure {
+            out.push_str(", \"failure\": ");
+            failure.write(&mut out);
         }
         if fixed {
             out.push_str(", \"fixed\": true");

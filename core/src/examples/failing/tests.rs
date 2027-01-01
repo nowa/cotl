@@ -90,19 +90,19 @@ fn a_failure_that_comes_as_it_is_said_holds() {
 fn another_failure_is_told_with_both() {
     tells(
         r#"example half(3) fails "even""#,
-        r#"the example fails with `failed`: odd, and was to fail with "even""#,
+        r#"the example fails at line 3 with `failed`: odd, and was to fail with "even""#,
     );
     tells(
         r#"example half(3) fails {code: "bad_port"}"#,
-        r#"the example fails with `failed`: odd, and was to fail with {code: "bad_port"}"#,
+        r#"the example fails at line 3 with `failed`: odd, and was to fail with {code: "bad_port"}"#,
     );
     tells(
         r#"example half(3) fails {code: "failed", final: true}"#,
-        r#"the example fails with `failed`: odd {final: false}, and was to fail with {code: "failed", final: true}"#,
+        r#"the example fails at line 3 with `failed`: odd {final: false}, and was to fail with {code: "failed", final: true}"#,
     );
     tells(
         r#"example port("x") fails {result: {given: "y"}}"#,
-        r#"the example fails with `bad_port`: no port: x {result: {given: "x", seen: [1, {a: 2, b: 3}]}}, and was to fail with {result: {given: "y"}}"#,
+        r#"the example fails at line 8 with `bad_port`: no port: x {result: {given: "x", seen: [1, {a: 2, b: 3}]}}, and was to fail with {result: {given: "y"}}"#,
     );
     // Its message says it, and the code is another one than that of `fail "…"`.
     let all = found(
@@ -111,7 +111,7 @@ example f() fails "odd""#,
     );
     assert_eq!(
         all,
-        [r#"the example fails with `own`: odd, and was to fail with "odd""#]
+        [r#"the example fails at line 16 with `own`: odd, and was to fail with "odd""#]
     );
 }
 
@@ -142,7 +142,7 @@ fn a_run_that_must_fail_is_held_to_its_failure() {
     let leaves = found("action go() { leave }\nexample {} fails {code: \"no_such\"}");
     assert_eq!(leaves.len(), 1);
     assert!(
-        leaves[0].starts_with("the example fails with `"),
+        leaves[0].starts_with("the example fails at line 16 with `"),
         "{leaves:?}"
     );
 }
@@ -156,9 +156,10 @@ fn a_rule_that_is_not_set_off_has_not_failed() {
         "on came when event.n > 1 { fail \"many\" }\nexample {event: {n: 1}} fails {code: \"not_there\"}",
         message,
     );
+    // Why its condition fails is said, since that is what the author looks for.
     tells(
         "on came when [1][event.n] == 1 { say \"x\" }\nexample {event: {n: 7}} fails {code: \"not_there\"}",
-        message,
+        r#"the rule is not set off, since its condition fails with `not_there`: the list has 1 elements, and none at 7, and the example was to fail with {code: "not_there"}"#,
     );
 }
 
@@ -168,7 +169,7 @@ fn a_limit_is_no_failure_that_an_example_says() {
     let all = found("example long(100000) fails {final: true}");
     assert_eq!(all.len(), 1);
     assert!(
-        all[0].starts_with("the example fails with `limit`: "),
+        all[0].starts_with("the example fails at line 13 with `limit`: "),
         "{all:?}"
     );
     tells(
@@ -270,5 +271,89 @@ fn a_result_that_holds_more_than_can_be_gone_through_is_not_compared() {
     assert!(
         all[0].contains("is not compared") && all[0].contains("`limit`"),
         "{all:?}"
+    );
+}
+
+/// A run that failed on its way used fewer actions than the example names. Why it failed is
+/// said, since the mistake is often in the data, and neither in the rule nor in the list.
+#[test]
+fn a_run_that_failed_says_so_where_its_calls_are_others() {
+    const RULE: &str = "on came {\n  say \"a\"\n  say json.parse(\"1\")\n  say \"b\"\n}\n";
+    let first = FILE.lines().count() + 1;
+    let (line, example) = (first + 2, first + 5);
+    let all = findings(&format!(
+        "{RULE}example {{}} gives [\"say\", \"say\", \"say\"]"
+    ));
+    let [finding] = all.as_slice() else {
+        panic!("{all:?}")
+    };
+    assert_eq!(
+        finding.message,
+        format!(
+            r#"the example uses ["say"], and not ["say", "say", "say"]: the run failed at line {line} with `bad_arguments`: `text` of `say` takes a text, and this is an int"#
+        )
+    );
+    let failure = finding.failure.as_ref().expect("the failure");
+    assert_eq!(failure.code.as_str(), "bad_arguments");
+    assert_eq!(failure.at.as_ref().map(|at| at.line as usize), Some(line));
+    assert!(failure.about.is_some());
+    let json = finding.to_json("a.cotl");
+    let has = format!(
+        r#", "failure": {{"code": "bad_arguments", "message": "`text` of `say` takes a text, and this is an int", "by": "language", "about": {}, "file": "a.cotl", "line": {line}}}}}"#,
+        failure.about.as_ref().expect("the parts").to_json()
+    );
+    assert!(json.ends_with(&has), "{json}\n{has}");
+    assert!(json.contains(&format!(r#""line": {example}, "#)), "{json}");
+    // A list that holds says nothing of it, as before.
+    holds(&format!("{RULE}example {{}} gives [\"say\"]"));
+    // The run that ends well has no failure to tell.
+    let all = findings("on came { say \"a\" }\nexample {} gives []");
+    assert_eq!(all[0].message, r#"the example uses ["say"], and not []"#);
+    assert_eq!(all[0].failure, None);
+}
+
+/// A step of another file is named with its file, and an example of a used file that does not
+/// hold carries its failure to where the file is named.
+#[test]
+fn a_failure_in_another_file_says_which() {
+    struct Lib;
+    impl Files for Lib {
+        fn used(&mut self, _: &str, path: &str) -> Result<Used, UseError> {
+            let held = path == "held.cotl";
+            let wrong = "example {n: 1} gives [\"say\", \"say\"]\n";
+            let text = format!(
+                "action loud(n: int) {{\n  say \"a\"\n  say [\"b\"][n]\n}}\n{}",
+                if held { "" } else { wrong }
+            );
+            Ok(Used {
+                name: path.to_owned(),
+                text,
+            })
+        }
+    }
+    let place = r#"{"place": "p", "level": 3, "packs": ["p"], "units": 20000, "calls": 20}"#;
+    let host = Host::new(
+        Place::from_json(place).unwrap(),
+        vec![Pack::from_json(PACK).unwrap()],
+    )
+    .unwrap();
+    let source =
+        "use \"held.cotl\" as lib\non came { lib.loud 1 }\nexample {} gives [\"say\", \"say\"]\n";
+    let all = check_file("a.cotl", source, &host, &mut Lib);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(
+        all[0]
+            .message
+            .contains(": the run failed at held.cotl:3 with `not_there`: "),
+        "{}",
+        all[0].message
+    );
+    let source = "use \"wrong.cotl\" as lib\non came { lib.loud 1 }\n";
+    let all = check_file("a.cotl", source, &host, &mut Lib);
+    assert_eq!(all.len(), 1, "{all:?}");
+    let failure = all[0].failure.as_ref().expect("that of the example");
+    assert_eq!(
+        failure.at.as_ref().map(|at| (&*at.file, at.line)),
+        Some(("wrong.cotl", 3))
     );
 }

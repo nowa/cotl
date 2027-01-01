@@ -4,7 +4,7 @@
 use std::fmt;
 
 use super::calls::{Bad, as_written};
-use super::{failed, not_compared, written};
+use super::{failed_in, not_compared, written};
 use crate::failure::{Failure, FailureCode, Fallible, Work, is_code};
 use crate::host::nearest_within;
 use crate::value::{Record, Text, Value};
@@ -98,8 +98,14 @@ impl<'w> Failing<'w> {
         Ok(failing)
     }
 
-    /// Holds how a value or a run ended to the failure, and gives what is otherwise.
-    pub(super) fn held(&self, ended: Result<&Value, &Failure>, work: &mut Work) -> Result<(), Bad> {
+    /// Holds how a value or a run ended to the failure, and gives what is otherwise. `main` is
+    /// the file of the example.
+    pub(super) fn held(
+        &self,
+        ended: Result<&Value, &Failure>,
+        main: &str,
+        work: &mut Work,
+    ) -> Result<(), Bad> {
         let failure = match ended {
             Ok(gave) => {
                 return Err(Bad::from(format!(
@@ -128,10 +134,11 @@ impl<'w> Failing<'w> {
         } else {
             format!(" {}", written(&Value::Record(more)))
         };
-        Err(Bad::from(format!(
-            "the example fails with {}{more}, and was to fail with {self}",
-            failed(failure)
-        )))
+        let otherwise = Bad::from(format!(
+            "the example fails {}{more}, and was to fail with {self}",
+            failed_in(failure, main)
+        ));
+        Err(otherwise.of(failure))
     }
 
     /// Whether a failure is the one that is said.
@@ -167,6 +174,7 @@ fn wrong(message: String) -> Bad {
                 .to_owned(),
         ),
         nearest: Vec::new(),
+        failure: None,
     }
 }
 
