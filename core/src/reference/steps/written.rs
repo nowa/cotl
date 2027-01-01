@@ -405,16 +405,27 @@ impl Machine {
     /// loaded now: `action` is the action of the outermost use, in the file itself.
     /// They wait as they waited, for what has the number that [`Machine::waiting`]
     /// says. What is wrong is told in a few words: the text has no such step any
-    /// more, or what was written is not what this writes.
-    pub(crate) fn resumed(forms: &[Form], action: u32, written: &Value) -> Result<Self, String> {
+    /// more, what was written is not what this writes, or the run stands deeper than `deepest`,
+    /// the most that the place lets stand inside one another.
+    pub(crate) fn resumed(
+        forms: &[Form],
+        action: u32,
+        written: &Value,
+        deepest: u32,
+    ) -> Result<Self, String> {
         // All that the run holds now came from the host, which may keep what it gave.
         written.hand_over();
         let Value::List(uses) = written else {
             return Err("the uses of the run are no list".to_owned());
         };
-        let deepest = crate::pack::Limits::default().depth as usize;
-        if uses.is_empty() || uses.len() > deepest {
-            return Err(format!("the run is inside {} uses", uses.len()));
+        if uses.is_empty() {
+            return Err("the run is inside no use of an action".to_owned());
+        }
+        if uses.len() as u64 > u64::from(deepest) {
+            return Err(format!(
+                "the actions of the run stand {} deep inside one another, and {deepest} deep at most here",
+                uses.len()
+            ));
         }
         let mut at = (forms.len().saturating_sub(1) as u32, action);
         let mut frames = Vec::with_capacity(uses.len());

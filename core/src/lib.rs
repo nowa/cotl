@@ -1092,7 +1092,8 @@ impl Loaded {
     /// the run began to wait, or once it knows what became of the call. The run does
     /// not ask for that call again. What is wrong is told in a few words: the text has
     /// no such rule, step or name any more, a call has arguments that its action does
-    /// not take any more, or what was written is not what this crate writes. A host
+    /// not take any more, the place lets actions stand less deep inside one another than
+    /// the run does, or what was written is not what this crate writes. A host
     /// then lets the run go, as RFC 0017 says of a run whose file is no longer the
     /// same. That the text of the file is the same is for the host to see, by a hash
     /// that it keeps with the run.
@@ -1146,7 +1147,8 @@ impl Loaded {
             }
         };
         let uses = written.get_str("uses").ok_or("the run has no uses")?;
-        let again = || reference::steps::Machine::resumed(self.files(), of.0, uses);
+        let deepest = self.limits.depth;
+        let again = || reference::steps::Machine::resumed(self.files(), of.0, uses, deepest);
         let twin = CHECKS.then(again).transpose()?;
         let before = run::Before {
             units: count("units")?,

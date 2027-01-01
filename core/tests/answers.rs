@@ -407,3 +407,53 @@ fn a_run_that_was_made_again_at_a_call_is_ended() {
     let needs = goes(&mut run, Some((id, Reply::Gave(Value::None))));
     assert!(matches!(needs, Needs::Stopped), "{needs:?}");
 }
+
+/// The actions of a run that is made again stand as deep inside one another as the place
+/// lets them, and no deeper: the place says it, and not the default.
+#[test]
+fn a_run_is_made_again_as_deep_as_its_place_lets_it_stand() {
+    const DOWN: &str = "action down(n: int) {\n  if n > 1 { down n - 1 } else { wait 1s }\n}\naction main(n: int) { down n }\n";
+    let at_depth = |depth: u32| {
+        let place = format!(
+            r#"{{"place": "desk", "level": 3, "packs": [], "keeps": true, "limits": {{"depth": {depth}}}}}"#
+        );
+        let place = Place::from_json(&place).expect("the place");
+        let host = Host::new(place, Vec::new()).expect("the host");
+        load("steps.cotl", DOWN, &host, &mut NoFiles).expect("the file")
+    };
+    // `main` stands around so many uses of `down`.
+    let waiting = |loaded: &Loaded, inside: i64| {
+        let mut args = Record::default();
+        args.set("n".into(), Value::Int(inside));
+        let mut run = loaded.start("main", args).expect("main");
+        let (line, _) = said(goes(&mut run, None));
+        (line, run)
+    };
+    let high = at_depth(100);
+    for inside in [1, 62, 63, 64, 80, 99] {
+        let (line, run) = waiting(&high, inside);
+        assert_eq!(line, "wait 1000000", "{inside} inside");
+        let written = run.written().expect("it waits");
+        let mut again = high.resume(&written).expect("as deep as it stood");
+        let Some(Waiting::Time { id, .. }) = again.waits() else {
+            panic!("it waits for a time")
+        };
+        let ended = said(goes(&mut again, Some((id, Reply::Go)))).0;
+        assert_eq!(ended, "done none", "{inside} inside");
+        // A place that lets less stand inside one another does not take it up.
+        for depth in [16, 64] {
+            let by_now = at_depth(depth).resume(&written);
+            assert_eq!(
+                by_now.is_ok(),
+                inside < i64::from(depth),
+                "{inside} at {depth}"
+            );
+            if let Err(why) = by_now {
+                let why = why.to_string();
+                assert!(why.contains(&format!("{depth} deep at most here")), "{why}");
+            }
+        }
+    }
+    let (line, _) = waiting(&high, 100);
+    assert!(line.contains("more than 100 deep"), "{line}");
+}
