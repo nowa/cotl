@@ -305,9 +305,15 @@ impl Maker<'_> {
         match self.choices.below(12) {
             0 | 1 => {
                 let from = self.choices.below(9) as i64 - 3;
-                match self.choices.below(3) {
+                match self.choices.below(4) {
                     0 => format!("slice({}, {from})", inner(self)),
                     1 => format!("slice({}, {from}, {})", inner(self), self.choices.below(90)),
+                    // Of a few bytes it mostly fails, and may be below zero.
+                    2 => format!(
+                        "bytes.part({}, 0 + {from}, {} - 1)",
+                        inner(self),
+                        self.choices.below(9)
+                    ),
                     _ => format!("slice({}, 1, -{})", inner(self), self.choices.below(4)),
                 }
             }

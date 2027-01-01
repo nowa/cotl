@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.2-alpha.5
+
+1 January 2027.
+
+### New in the language
+
+- **`bytes.part(b, from, count)` takes a part of some bytes that has to be there as a whole** ([Work with bytes](../guide/bytes.md#take-a-format-apart)). Of data that was cut off `slice` gives what is left, and `bytes.int` reads three bytes as readily as four, so a length that was cut off was read as another number. `bytes.part` fails with `bad_input` there.
+
 ## 0.2.2-alpha.4
 
 1 January 2027.

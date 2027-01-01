@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.2-alpha.5
+
+2027 年 1 月 1 日。
+
+### 语言新增
+
+- **`bytes.part(b, from, count)` 取出必须完整的一段字节**（见[处理二进制数据](../guide/bytes.md#解析二进制格式)）。数据被截断时，`slice` 给出剩下的部分，`bytes.int` 读三个字节与读四个一样不报错，因此截断的长度会被读成另一个数。`bytes.part` 在这种情况下以 `bad_input` 失败。
+
 ## 0.2.2-alpha.4
 
 2027 年 1 月 1 日。

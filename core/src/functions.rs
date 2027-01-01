@@ -1000,6 +1000,17 @@ pub static FUNCTIONS: &[Function] = &[
         "The bytes of a list of ints from 0 to 255.",
     ),
     function(
+        "bytes.part",
+        Plain(bytes::whole_part),
+        &[
+            needs("b", BYTES),
+            from(PART_FROM, needs("from", INT)),
+            from(PART_COUNT, needs("count", INT)),
+        ],
+        "bytes",
+        "Exactly `count` bytes from the place `from` on, counted from 0. Where fewer are there it fails with `bad_input`, and `slice` gives what there is.",
+    ),
+    function(
         "bytes.int",
         Plain(bytes::to_int),
         &[
@@ -1138,6 +1149,22 @@ pub(crate) const PARTS: Least = Least {
     why: "`max` counts the parts and not the cuts, so it is from 2",
     hint: "`split(t, \"=\", max=2)` cuts a text once, at the first `=`",
     is_off_by_one: true,
+};
+
+/// The least `from` of `bytes.part`. That of `slice` counts from the end below it.
+pub(crate) const PART_FROM: Least = Least {
+    number: 0,
+    why: "`from` counts from the beginning, so it is 0 or more",
+    hint: "`slice(b, -4)` gives the last 4 bytes",
+    is_off_by_one: false,
+};
+
+/// The least `count` of `bytes.part`.
+pub(crate) const PART_COUNT: Least = Least {
+    number: 0,
+    why: "`count` is 0 or more",
+    hint: "`slice(b, from)` gives all from a place on",
+    is_off_by_one: false,
 };
 
 /// The finding on the values that a function of one list is given without the brackets of
@@ -1304,7 +1331,7 @@ mod table {
 
     #[test]
     fn the_table_is_whole_and_no_name_stands_twice() {
-        assert_eq!(FUNCTIONS.len(), 95);
+        assert_eq!(FUNCTIONS.len(), 96);
         for (at, function) in FUNCTIONS.iter().enumerate() {
             assert!(
                 FUNCTIONS[..at]

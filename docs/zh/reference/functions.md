@@ -47,6 +47,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `hash.sha256(b)`、`hash.hmac_sha256(b, key)` | SHA-256 与 HMAC-SHA-256，结果是 32 个字节。两个参数都是字节序列；对文本使用时写 `utf8.encode(t)`。 |
 | `hash.same(a, b)` | 两个字节序列是否相同。所用时间只取决于长度，与从哪一位开始不同无关，用于比较签名。 |
 | `bytes.list(b)`、`bytes.of(list)` | 转成 0 到 255 的 `int` 列表，以及转回来；超出范围的数以 `out_of_range` 失败，`65.0` 以 `wrong_kind` 失败。 |
+| `bytes.part(b, from, count)` | 从位置 `from` 起取出正好 `count` 个字节。不够时以 `bad_input` 失败，而 `slice` 会有多少给多少。位置从 0 数起，不能从末尾倒数。 |
 | `bytes.int(b, order, signed?)`、`bytes.of_int(n, size, order, signed?)` | 1 到 8 个字节与 `int` 互转。`order` 为 `"big"` 或 `"little"`，必须写明。`signed` 省略时为 `false`；为 `true` 时按二进制补码。 |
 | `json.parse(t)`、`json.text(x, indent?)` | 将 JSON 文本反序列化为 cotl 值，或将 cotl 值序列化为 JSON 文本。 |
 | `csv.parse(t, sep?)`、`csv.rows(t, sep?)` | 读取 CSV 文本。`csv.parse` 以第一行为字段名，每行返回一条记录；`csv.rows` 每行返回一个列表，第一行与其他行一样处理。所有字段都是文本。 |
@@ -87,6 +88,20 @@ example find([[1], []], []) gives 1
   - 放不下的数一律以 `out_of_range` 失败，不截断：`bytes.of_int` 的 `n` 超出 `size` 个字节能表示的范围（`signed` 为 `false` 时包括一切负数），`bytes.int` 读到 8 个字节、`signed` 为 `false` 而最高位为 1（`int` 最大为 2^63 − 1），以及字节数不在 1 到 8 之间，都是如此。
   - `order` 或 `invalid` 为其他文本时，直接写出的报 `bad_arguments`，算出的以 `bad_input` 失败。
   - 文件大于单个值的上限时，用 `file.sha256(path)` 或 `file.hmac_sha256(path, key)`：两者都不把内容读入内存。前者给出小写十六进制文本，可以直接与发布页上的文本比较；后者给出 32 个字节。
+- **取出必须完整的一段字节。** 读取二进制格式时，位置和长度大多来自数据本身。数据被截断时，`slice` 给出剩下的几个字节，`bytes.int` 照样把它们读成一个数，结果错了却没有提示。`bytes.part` 在这种情况下失败。
+  - 剩下的字节不够时以 `bad_input` 失败，消息写明要取多少、从哪里取、实际有多少。`from + count` 超出 `int` 的范围也属于不够，不报 `out_of_range`。
+  - `from` 或 `count` 为负时，直接写出的报 `bad_arguments`，算出的以 `bad_input` 失败。这一点与 `slice` 和 `file.bytes` 不同：它们的负数表示从末尾倒数，而长度算错得到的负数会因此取到另一段内容。
+  - `count` 为 0 时，`from` 在 0 到 `len(b)` 之间得 `x""`，更大则以 `bad_input` 失败。
+
+```cotl
+# A message: the length of its text in two bytes, then the text.
+fn message(b: bytes) = utf8.decode(bytes.part(b, 2, bytes.int(bytes.part(b, 0, 2), "big")))
+
+example message(x"0002 6f6b") gives "ok"
+example message(x"0002 6f") ?? none gives none
+example message(x"00") ?? none gives none
+```
+
 - 调用不存在的函数名在加载文件时直接报 `no_function` 错误并附带相似候选 `nearest`。若误写成面向对象风格的方法调用（如 `cwd.split("/")`），同样报 `no_function`，并附带改为 `split(cwd, "/")` 的 `hint`。如果用了其他语言中的函数名，而本语言另有写法，诊断会给出这里的写法。本语言有对应的函数，能接受所给的实参，而且含义相同时，附带直接改名的 `fix`，例如 `json.stringify(x)`、`parseInt(t, 16)`、`length(xs)` 与 `strip(t)`；否则只用 `hint` 列出该函数的参数，例如 `JSON.stringify(x, 2)`，它的第二个参数并不是 `indent`。对于 `starts_with`、`ends_with`、`contains`、`map`、`filter`、`push` 这一类，`hint` 给出对应的写法，实参较短时直接代入：`t.startsWith("a")` 写作 `t starts "a"`，`contains(xs, x)` 写作 `x in xs`，`xs.map(x => x + 1)` 写作 `[x + 1 for x in xs]`，`xs.push(x)` 写作 `xs + [x]`，在步骤中则写作 `set xs += [x]`。如果文件中的函数或挂载点提供的事实正好叫这个名称，则按该函数或事实处理。
 - 实参个数不符，或加载时即可判定实参类型不符（见[加载时的类型推导](types.md)），加载文件时直接报 `bad_arguments` 错误。
 - **读取 CSV。** 每行以 `\n` 或 `\r\n` 结束。`sep` 是字段之间的分隔符，只能是一个字符，省略时为逗号。以 `"` 开头的字段到与它配对的 `"` 为止，中间可以换行，连写的两个引号表示一个引号；出现在其他位置的引号只是普通字符。空行和文本开头的 BOM 会被忽略。字段不会自动识别为数字或日期，需要时自行转换，例如 `int(row.size)`。凡是会悄悄丢失字段的情况，都以 `bad_input` 失败并指出所在的行：对 `csv.parse` 而言，是某行的字段数与第一行不同，或第一行有重复的字段名；对两个函数而言，是引号没有闭合，或闭合引号之后紧跟着其他字符。

@@ -67,17 +67,17 @@ action main(path: text, key_file: text) {
 
 ## Take a format apart
 
-A binary format says at which place a field stands and how long it is. `slice` cuts it out, and `bytes.int` reads a number, whose order of bytes you always name:
+A binary format says at which place a field stands and how long it is. `bytes.part` takes it out, and `bytes.int` reads a number, whose order of bytes you always name. Where the data is too short `bytes.part` fails with `bad_input`, so a file that was cut off is not read as wrong numbers.
 
 ```cotl
 let PNG = x"89504e47 0d0a1a0a"
 
 # The width and the height of a picture, by the first 24 bytes of its file.
 fn size_of(head: bytes) {
-  if not (head starts PNG) or len(head) < 24 { fail "this is no PNG" }
+  if not (head starts PNG) { fail "this is no PNG" }
   return {
-    width: bytes.int(slice(head, 16, 20), order="big"),
-    height: bytes.int(slice(head, 20, 24), order="big"),
+    width: bytes.int(bytes.part(head, 16, 4), order="big"),
+    height: bytes.int(bytes.part(head, 20, 4), order="big"),
   }
 }
 
@@ -98,16 +98,14 @@ Where each part says how long the next one is, go on with what is left:
 action main(path: text) {
   let rest = file.bytes(path)
   while len(rest) > 0 {
-    if len(rest) < 4 { fail "the last length is cut off" }
-    let end = 4 + bytes.int(slice(rest, 0, 4), order="big")
-    if len(rest) < end { fail "the last part is cut off" }
-    out.print hex.encode(slice(rest, 4, end))
-    set rest = slice(rest, end)
+    let size = bytes.int(bytes.part(rest, 0, 4), order="big")
+    out.print hex.encode(bytes.part(rest, 4, size))
+    set rest = slice(rest, 4 + size)
   }
 }
 ```
 
-`slice` of bytes counts one unit and copies nothing worth the name, so this loop takes time in proportion to the file, also where the parts are many.
+`bytes.part`, and `slice` of bytes, count one unit each and copy nothing worth the name, so this loop takes time in proportion to the file, also where the parts are many.
 
 ## Put one together
 

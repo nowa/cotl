@@ -206,6 +206,11 @@ const GIVES: &[(&str, &str)] = &[
     ("bytes.list(x\"00 7f ff\")", "[0, 127, 255]"),
     ("bytes.of([0, 127, 255])", "x\"007fff\""),
     ("bytes.of([])", "x\"\""),
+    ("bytes.part(x\"00 02 6f 6b\", 2, 2)", "x\"6f6b\""),
+    ("bytes.part(x\"00 02 6f 6b\", 0, count=4)", "x\"00026f6b\""),
+    ("bytes.part(x\"00 02\", 2, 0)", "x\"\""),
+    ("bytes.part(x\"\", 0, 0)", "x\"\""),
+    ("bytes.part(x\"00 02 6f\", 2, 2) ?? x\"ff\"", "x\"ff\""),
     ("bytes.int(x\"01 02\", \"big\")", "258"),
     ("bytes.int(x\"01 02\", \"little\")", "513"),
     ("bytes.int(x\"ff\", \"big\", signed=true)", "-1"),
@@ -279,6 +284,39 @@ const FAILS: &[(&str, &str, &str)] = &[
         "wrong_kind",
         "bad_arguments",
     ),
+    // So many bytes or none at all, also where the end is past every int.
+    ("bytes.part(x\"00 02 6f\", 2, 2)", "bad_input", ""),
+    ("bytes.part(x\"00 02\", 3, 0)", "bad_input", ""),
+    (
+        "bytes.part(x\"00 02\", 1, 9223372036854775807)",
+        "bad_input",
+        "",
+    ),
+    (
+        "bytes.part(x\"00 02\", 9223372036854775807, 9223372036854775807)",
+        "bad_input",
+        "",
+    ),
+    (
+        "bytes.part(x\"00 02\", -1, 1)",
+        "bad_input",
+        "bad_arguments",
+    ),
+    (
+        "bytes.part(x\"00 02\", 1, -1)",
+        "bad_input",
+        "bad_arguments",
+    ),
+    ("bytes.part(x\"00 02\", 0 - 1, 1)", "bad_input", ""),
+    ("bytes.part(x\"00 02\", 1, 0 - 1)", "bad_input", ""),
+    // What is no bytes and no int is told of before what is too short.
+    ("bytes.part(x\"00 02\", 9, {a: none}.a)", "not_there", ""),
+    (
+        "bytes.part(x\"00 02\", 9, \"1\")",
+        "wrong_kind",
+        "bad_arguments",
+    ),
+    ("bytes.part([0, 2], 0, 1)", "wrong_kind", "bad_arguments"),
     ("utf8.decode(x\"61 ff\")", "bad_input", ""),
     (
         "utf8.decode(x\"61\", invalid=\"drop\")",
@@ -469,6 +507,7 @@ fn a_signature_that_is_compared_is_told() {
         "header ends hex.encode(mac)",
         "(let made = hex.encode(mac); made == header)",
         "upper(hex.encode(slice(mac, 0, 16))) == header",
+        "bytes.part(mac, 0, 16) == x\"00\"",
     ] {
         assert_eq!(told(value), "compared_signature", "{value}");
     }
@@ -497,6 +536,7 @@ fn the_units_of_bytes() {
         // A `slice` counts one beside its use, however long it is.
         ("slice(long, 1)", 1 + 1 + 4),
         ("len(slice(long, 1))", 2 + 1),
+        ("len(bytes.part(long, 1, 199))", 2 + 1),
         ("bytes.list(slice(long, 0, 20))", 1 + 20 + 2),
         // Up to the first cut, which is within the first piece.
         ("len(split(long, x\"00\", max=2))", 2 + 1 + 2),
@@ -530,6 +570,7 @@ fn a_part_that_goes_to_a_host_counts_its_length() {
     };
     let part = |to: u32| of(&format!("echo.took(slice(whole, 1, {to}))"));
     assert_eq!(part(700) - part(60), 699u64.div_ceil(64));
+    assert_eq!(of("echo.took(bytes.part(whole, 1, 699))"), part(700));
     // A part that the value itself holds twice is copied once.
     let twice = of("echo.took((let part = slice(whole, 1, 700); [part, part]))");
     let once = of("echo.took((let part = slice(whole, 1, 700); [part, 0]))");
@@ -1058,6 +1099,8 @@ fn a_part_holds_what_it_was_taken_from_until_it_is_copied() {
     // With a longer one, the 64,001 bytes are 1,001 units where the one was one.
     let long = "let part = slice(whole, 0, 6400)";
     assert_eq!(last_of(&[long, more]), alone + 1_000);
+    let as_a_whole = "let part = bytes.part(whole, 0, 6400)";
+    assert_eq!(last_of(&[as_a_whole, more]), alone + 1_000);
     // So also where the part was taken from a part that is gone.
     let inner = [
         "let part = slice(whole, 0, 8000)",

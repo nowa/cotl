@@ -67,17 +67,17 @@ action main(path: text, key_file: text) {
 
 ## 解析二进制格式
 
-二进制格式规定每个字段的位置和长度。用 `slice` 取出一段，用 `bytes.int` 读取其中的整数；字节序必须写明：
+二进制格式规定每个字段的位置和长度。用 `bytes.part` 取出一段，用 `bytes.int` 读取其中的整数；字节序必须写明。数据不够时 `bytes.part` 以 `bad_input` 失败，被截断的文件不会读出错误的数。
 
 ```cotl
 let PNG = x"89504e47 0d0a1a0a"
 
 # The width and the height of a picture, by the first 24 bytes of its file.
 fn size_of(head: bytes) {
-  if not (head starts PNG) or len(head) < 24 { fail "this is no PNG" }
+  if not (head starts PNG) { fail "this is no PNG" }
   return {
-    width: bytes.int(slice(head, 16, 20), order="big"),
-    height: bytes.int(slice(head, 20, 24), order="big"),
+    width: bytes.int(bytes.part(head, 16, 4), order="big"),
+    height: bytes.int(bytes.part(head, 20, 4), order="big"),
   }
 }
 
@@ -98,16 +98,14 @@ action main(files: list) {
 action main(path: text) {
   let rest = file.bytes(path)
   while len(rest) > 0 {
-    if len(rest) < 4 { fail "the last length is cut off" }
-    let end = 4 + bytes.int(slice(rest, 0, 4), order="big")
-    if len(rest) < end { fail "the last part is cut off" }
-    out.print hex.encode(slice(rest, 4, end))
-    set rest = slice(rest, end)
+    let size = bytes.int(bytes.part(rest, 0, 4), order="big")
+    out.print hex.encode(bytes.part(rest, 4, size))
+    set rest = slice(rest, 4 + size)
   }
 }
 ```
 
-对字节使用 `slice` 固定计 1 步，也基本不复制内容，因此即使分成很多段，这个循环的耗时也只与文件大小成正比。
+`bytes.part` 与用于字节的 `slice` 固定计 1 步，也基本不复制内容，因此即使分成很多段，这个循环的耗时也只与文件大小成正比。
 
 ## 拼接字节
 

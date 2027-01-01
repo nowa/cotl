@@ -126,7 +126,8 @@ toml.parse(t)  toml.text(record)
 re.find(t, pattern)  re.all(t, pattern)  re.replace(t, pattern, new, exactly?)
 utf8.encode(t)  utf8.decode(b, invalid?)  hex.encode(b)  hex.decode(t)  base64.encode(b, url?)  base64.decode(t, url?)
 hash.sha256(b)  hash.hmac_sha256(b, key)  hash.same(a, b)
-bytes.list(b)  bytes.of(list)  bytes.int(b, order, signed?)  bytes.of_int(n, size, order, signed?)
+bytes.list(b)  bytes.of(list)  bytes.part(b, from, count)
+bytes.int(b, order, signed?)  bytes.of_int(n, size, order, signed?)
 time.parse(t)  time.text(time)
 ```
 

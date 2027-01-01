@@ -416,7 +416,7 @@ impl<'l> Look<'l, '_, '_> {
                 Node::Call { function, args, .. }
                     if matches!(
                         FUNCTIONS[*function as usize].name,
-                        "hex.encode" | "base64.encode" | "lower" | "upper" | "slice"
+                        "hex.encode" | "base64.encode" | "lower" | "upper" | "slice" | "bytes.part"
                     ) =>
                 {
                     open.extend(args.first().map(|at| (form, *at)));

@@ -183,7 +183,8 @@ action serve(port: int = 8000) {
 | `sys.stdin.buffer.read()`、`sys.stdout.buffer.write(b)` | `script.bytes`、`out.write b` |
 | 由用户在终端输入的 `sys.stdin.read()`，以及 shell 的 `message=$(cat)` | `ask.text "Message" lines=true as message` |
 | `subprocess.check_output([…])`，输出不是文本时 | `proc.bytes […] as b` |
-| `hmac.compare_digest(a, b)`、`int.from_bytes(b[:4], "big")` | `hash.same(a, b)`、`bytes.int(slice(b, 0, 4), order="big")` |
+| `hmac.compare_digest(a, b)`、`int.from_bytes(b[:4], "big")` | `hash.same(a, b)`、`bytes.int(bytes.part(b, 0, 4), order="big")` |
+| `struct.unpack_from(">I", b, 16)` | `bytes.int(bytes.part(b, 16, 4), order="big")` |
 | 用 `@dataclass`、`TypedDict` 或 pydantic 模型写明读入数据的字段 | `record item { name: text, size: int = 0 }`，再用 `item(json.parse(t))` 读取 |
 | 带方法的 `class`，以及把函数赋给变量传递 | 不支持：用记录表示结构化数据，直接调用文件顶层定义的函数 |
 | `requests`、`urllib` | 版本 0 暂未内置网络包：改用 `proc.read ["curl", "-fsS", url]` |
