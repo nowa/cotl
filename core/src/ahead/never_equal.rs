@@ -12,7 +12,7 @@
 use super::{BYTES, DURATION, INT, LIST, Look, NONE, NUMBER, TEXT, kinds_of, written_text};
 use crate::finding::{Code, Found};
 use crate::flow::{Var, Write};
-use crate::form::{At, Body, Callee, Form, Node, Part, Rule};
+use crate::form::{At, Body, Callee, Form, Node, Rule};
 use crate::functions::{FUNCTIONS, KindSet};
 use crate::host::{Mounted, nearest_within};
 use crate::json::Json;
@@ -432,10 +432,12 @@ impl<'l> Look<'l, '_, '_> {
                 } => open.extend([(form, *otherwise), (form, *then)]),
                 Node::Let { then, .. } => open.push((form, *then)),
                 Node::TextWith(parts) => {
-                    open.extend(parts.iter().rev().filter_map(|part| match part {
-                        Part::Value(value) => Some((form, *value)),
-                        Part::Text(_) => None,
-                    }));
+                    open.extend(
+                        parts
+                            .iter()
+                            .rev()
+                            .filter_map(|part| Some((form, part.value()?))),
+                    );
                 }
                 _ => {}
             }

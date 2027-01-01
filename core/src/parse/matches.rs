@@ -45,7 +45,7 @@ impl Parser<'_> {
                     return on_line(token) && !(by == 2 && self.is_of_example(first));
                 }
                 Kind::Mark(Mark::CurlyOpen | Mark::RoundOpen | Mark::SquareOpen)
-                | Kind::ValueOpen => open += 1,
+                | Kind::ValueOpen(_) => open += 1,
                 Kind::TextOpen if open > 0 || !complete => open += 1,
                 Kind::Mark(Mark::CurlyClose | Mark::RoundClose | Mark::SquareClose)
                 | Kind::ValueClose

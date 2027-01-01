@@ -3883,8 +3883,109 @@
               "value": "'"
             }
           ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "\"\"\""
+            },
+            {
+              "type": "REPEAT",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_text_piece"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_quotes"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_escape_in_block"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "STRING",
+              "value": "\"\"\""
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "'''"
+            },
+            {
+              "type": "REPEAT",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_text_as_it_is"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_single_quotes"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "STRING",
+              "value": "'''"
+            }
+          ]
         }
       ]
+    },
+    "_quotes": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "\"\"?"
+      }
+    },
+    "_single_quotes": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "''?"
+      }
+    },
+    "_escape_in_block": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "escape"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_line_goes_on"
+          },
+          "named": true,
+          "value": "escape"
+        }
+      ]
+    },
+    "_line_goes_on": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "\\\\\\r?\\n"
+      }
     },
     "_text_piece": {
       "type": "IMMEDIATE_TOKEN",
@@ -3916,59 +4017,172 @@
       }
     },
     "text_with_values": {
-      "type": "SEQ",
+      "type": "CHOICE",
       "members": [
         {
-          "type": "STRING",
-          "value": "f\""
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "f\""
+            },
+            {
+              "type": "REPEAT",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_text_with_values_piece"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "escape"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_of_braces"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "STRING",
+              "value": "\""
+            }
+          ]
         },
         {
-          "type": "REPEAT",
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "f'"
+            },
+            {
+              "type": "REPEAT",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_as_it_is_with_values"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_of_braces"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "STRING",
+              "value": "'"
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "f\"\"\""
+            },
+            {
+              "type": "REPEAT",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_text_with_values_piece"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_quotes"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_escape_in_block"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_of_braces"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "STRING",
+              "value": "\"\"\""
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "f'''"
+            },
+            {
+              "type": "REPEAT",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_as_it_is_with_values"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_single_quotes"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "_of_braces"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "STRING",
+              "value": "'''"
+            }
+          ]
+        }
+      ]
+    },
+    "_of_braces": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "ALIAS",
           "content": {
             "type": "CHOICE",
             "members": [
               {
-                "type": "SYMBOL",
-                "name": "_text_with_values_piece"
-              },
-              {
-                "type": "SYMBOL",
-                "name": "escape"
-              },
-              {
-                "type": "ALIAS",
+                "type": "IMMEDIATE_TOKEN",
                 "content": {
-                  "type": "CHOICE",
-                  "members": [
-                    {
-                      "type": "IMMEDIATE_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "{{"
-                      }
-                    },
-                    {
-                      "type": "IMMEDIATE_TOKEN",
-                      "content": {
-                        "type": "STRING",
-                        "value": "}}"
-                      }
-                    }
-                  ]
-                },
-                "named": true,
-                "value": "escape"
+                  "type": "STRING",
+                  "value": "{{"
+                }
               },
               {
-                "type": "SYMBOL",
-                "name": "value_in_text"
+                "type": "IMMEDIATE_TOKEN",
+                "content": {
+                  "type": "STRING",
+                  "value": "}}"
+                }
               }
             ]
-          }
+          },
+          "named": true,
+          "value": "escape"
         },
         {
-          "type": "STRING",
-          "value": "\""
+          "type": "SYMBOL",
+          "name": "value_in_text"
         }
       ]
     },
@@ -3980,6 +4194,17 @@
         "content": {
           "type": "PATTERN",
           "value": "[^\"\\\\{}]+"
+        }
+      }
+    },
+    "_as_it_is_with_values": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 1,
+        "content": {
+          "type": "PATTERN",
+          "value": "[^'{}]+"
         }
       }
     },

@@ -26,6 +26,7 @@ A value never uses an action, and a step never stands inside a value. Run the st
 ```text
 "a text, with \n \t \" \\ \u{1F600}"     'raw text: no backslash escapes'
 f"a text with {name} and {len(xs) + 1} inside"     # {{ and }} write literal braces
+f'<a href="{link}">{title}</a>'                    # double quotes as they are, and no escapes
 re"^git\s+push"                                    # RE2 pattern for matches and re.*
 x"89 50 4e 47"                                     # bytes, two hexadecimal digits for each
 12   0.5   true   false   none   200ms   30s   10m   2h   1d
@@ -65,6 +66,35 @@ example [x * 2 for x in [1, 2, 3] where x != 2] gives [2, 6]
 example count x in [1, 2, 3] where x > 1 gives 2
 example {(x): len(x) for x in ["a", "bb"]} gives {a: 1, bb: 2}
 ```
+
+### Texts of several lines
+
+A text block stands between three quotes. The white space before its last quotes is its margin, which is taken away from each line, so the text stands where the code around it stands and holds none of its indentation. In a block with values, a value of several lines goes to where its braces stand:
+
+```cotl
+# A page with an entry for each name.
+fn page(title: text, names: list) =
+  let rows = [f'<li class="name">{name}</li>' for name in names]
+  f"""
+  <h1>{title}</h1>
+  <ul>
+    {join(rows, "\n")}
+  </ul>
+  """
+
+example page("Crew", ["ana", "bo"]) gives """
+  <h1>Crew</h1>
+  <ul>
+    <li class="name">ana</li>
+    <li class="name">bo</li>
+  </ul>
+  """
+```
+
+- The value does not end with a line end. An empty line before the last quotes adds one.
+- `"""` and `f"""` read the escapes of double quotes, and a `\` at the end of a line takes the line end away. `'''` and `f'''` take each backslash as it is.
+- `f'…'` is for a text of one line that is full of double quotes, as the entries above are.
+- `cotl fmt` moves the margin with the code, and the value stays. [Syntax](../reference/syntax.md) has all the rules.
 
 ### Failure codes and `??`
 

@@ -11,9 +11,11 @@
 
 use std::cell::OnceCell;
 
+use crate::failure::Work;
 use crate::flow::{Flow, Var, Write};
 use crate::form::{At, FieldKey, Form, Node, Part};
 use crate::ops;
+use crate::pack::Limits;
 use crate::tables::HashMap;
 use crate::tree::Operator;
 use crate::value::{Record, Text, Value};
@@ -269,6 +271,10 @@ impl<'a> Names<'a> {
                         Part::Value(value) => {
                             known.push(self.look(form_at, *value, left).into_text());
                         }
+                        Part::Aligned(aligned) => {
+                            let said = self.look(form_at, aligned.0, left).into_text();
+                            known.push(left.aligned(said, &aligned.1));
+                        }
                     }
                 }
                 text(known.into_iter().flatten())
@@ -313,6 +319,23 @@ impl Left {
             .find(|&cut| begins.is_char_boundary(cut))
             .unwrap_or(0);
         vec![Some(begins[..cut].into()), None]
+    }
+
+    /// What a value of a text block is, whose later lines get the white space before its
+    /// braces. Where a part of it is computed, where its lines end is not known, and nothing
+    /// is said of it.
+    fn aligned(&mut self, said: Vec<Option<Text>>, white: &Text) -> Vec<Option<Text>> {
+        let [Some(whole)] = said.as_slice() else {
+            return if said.is_empty() { said } else { vec![None] };
+        };
+        let mut text = whole.as_str().to_owned();
+        let free = Work::new(None, Limits::default());
+        let is_read = ops::align(&mut text, 0, white.as_str(), &free).is_ok();
+        if is_read && self.takes(text.len() - whole.len()) {
+            vec![Some(text.as_str().into())]
+        } else {
+            vec![None]
+        }
     }
 
     fn keep(&mut self, value: &Value) -> Shape {

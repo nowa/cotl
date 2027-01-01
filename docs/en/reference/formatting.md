@@ -33,7 +33,7 @@ cotl fmt [--check] FILE … | -
 
 ## How a line ends
 
-- A line ends as the first line of the file does that ends outside a text in quotes: with a line feed, or with a carriage return and a line feed. Where no line ends outside a text in quotes, a line ends with a line feed. The ends of lines inside a text in quotes are a part of what the text says, and say nothing of the others.
+- A line ends as the first line of the file does that ends outside a text in quotes: with a line feed, or with a carriage return and a line feed. Where no line ends outside a text in quotes, a line ends with a line feed. The ends of lines inside a text in quotes are a part of what the text says, and say nothing of the others. Those of a text block are no part of it, and are as the others.
 - The last line ends as every line does, and nothing follows it. A file without a token and without a comment is written as nothing.
 - No space or tab stands at the end of a line, outside a text in quotes.
 - The mark that some editors put at the head of a file of UTF-8 stays where it is.
@@ -76,6 +76,13 @@ on command when not quiet and (event.exit_status ?? 1) != 0
   }
 ```
 
+## Text blocks
+
+- The value of a text block stays, and only its margin changes. Where the first quotes, or the `f` before them, are the first token of their line, the margin is the indentation of that line. Elsewhere it is one step more than that of the line on which the first quotes stand, wherever the step or the item around them begins.
+- Each line of the text and the line of the last quotes begin with the new margin. What stands behind it is kept character by character, white space at the end of a line and tabs included. A line that is an empty line of the value is written empty.
+- The lines of the text end as the other lines of the file do: their ends are no part of the value.
+- No other text is made a text block.
+
 ## Between two tokens of a line
 
 One space stands between two tokens of a line, and none in these places. The first row that fits says it.
@@ -113,7 +120,7 @@ One space stands between two tokens of a line, and none in these places. The fir
 
 ## What is not touched
 
-A text in quotes is written as it is, with the line ends and the spaces in it, and so are the values of a text with values. A token is written as it is: no quote is changed, no `;` goes, and no bracket.
+A text in quotes is written as it is, with the line ends and the spaces in it, and so are the values of a text with values. Only the margin of a text block moves with the code ([Text blocks](#text-blocks)). A token is written as it is: no quote is changed, no `;` goes, and no bracket.
 
 ## In an editor
 

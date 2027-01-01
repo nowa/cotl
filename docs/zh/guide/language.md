@@ -26,6 +26,7 @@ description: "浓缩于单页的 cotl 完整语法、数据类型、内置函数
 ```text
 "支持转义 \n \t \" \\ \u{1F600}"          '原始字符串：不解析反斜杠'
 f"内插值 {name} 与 {len(xs) + 1}"        # {{ 与 }} 表示字面花括号
+f'<a href="{link}">{title}</a>'          # 双引号原样书写，不解析转义
 re"^git\s+push"                          # RE2 正则字面量，用于 matches 与 re.*
 x"89 50 4e 47"                           # 字节，每个字节两位十六进制数字
 12   0.5   true   false   none   200ms   30s   10m   2h   1d
@@ -65,6 +66,35 @@ example [x * 2 for x in [1, 2, 3] where x != 2] gives [2, 6]
 example count x in [1, 2, 3] where x > 1 gives 2
 example {(x): len(x) for x in ["a", "bb"]} gives {a: 1, bb: 2}
 ```
+
+### 多行文本
+
+文本块写在三个引号之间。结尾引号之前的空白是边距，每一行都会去掉它，因此正文可以跟着代码一起缩进，而缩进不进入值。带值的文本块里，多行的值会对齐到花括号所在的位置：
+
+```cotl
+# A page with an entry for each name.
+fn page(title: text, names: list) =
+  let rows = [f'<li class="name">{name}</li>' for name in names]
+  f"""
+  <h1>{title}</h1>
+  <ul>
+    {join(rows, "\n")}
+  </ul>
+  """
+
+example page("Crew", ["ana", "bo"]) gives """
+  <h1>Crew</h1>
+  <ul>
+    <li class="name">ana</li>
+    <li class="name">bo</li>
+  </ul>
+  """
+```
+
+- 值的末尾没有换行；在结尾引号前留一个空行，就会多出一个换行。
+- `"""` 与 `f"""` 识别双引号的转义序列，行尾的 `\` 表示此处不换行；`'''` 与 `f'''` 原样保留反斜杠。
+- `f'…'` 适合书写含有大量双引号的单行文本，如上面的列表项。
+- `cotl fmt` 让边距随代码移动，值不变。全部规则见[语法](../reference/syntax.md)。
 
 ### 求值失败码与 `??` 运算符
 

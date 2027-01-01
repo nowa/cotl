@@ -1072,6 +1072,30 @@ pub fn show(value: &Value, zone: &dyn Zone, out: &mut String) -> Fallible<()> {
     Ok(())
 }
 
+/// Puts white space before each later line of what stands in a text from `begins` on, as a
+/// text block does for a value of several lines. An empty line gets none.
+pub(crate) fn align(out: &mut String, begins: usize, white: &str, work: &Work) -> Fallible<()> {
+    let (_, lines) = out[begins..].split_once('\n').unwrap_or_default();
+    let held = |line: &&str| !matches!(*line, "" | "\n");
+    // A short value may have as many lines as a text has room for: they are counted first.
+    let many = lines.split_inclusive('\n').filter(held).count();
+    if many == 0 {
+        return Ok(());
+    }
+    let long = (out.len() as u64).saturating_add((many as u64).saturating_mul(white.len() as u64));
+    work.text_fits(usize::try_from(long).unwrap_or(usize::MAX))?;
+    let lines = lines.to_owned();
+    out.truncate(out.len() - lines.len());
+    out.reserve(lines.len() + many * white.len());
+    for line in lines.split_inclusive('\n') {
+        if held(&line) {
+            out.push_str(white);
+        }
+        out.push_str(line);
+    }
+    Ok(())
+}
+
 /// Writes a value as a file writes one, so that what is written, read as a value,
 /// gives the value again: `none`, a text in double quotes with its escapes, a list in
 /// square brackets and a record in braces. A time has no written form of its own and

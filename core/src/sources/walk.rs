@@ -835,10 +835,7 @@ impl<'t, 'a> Walk<'t, 'a> {
                 whole.or(&Of::record(known))
             }
             Node::TextWith(parts) => {
-                let values = parts.iter().filter_map(|part| match part {
-                    Part::Value(value) => Some(*value),
-                    Part::Text(_) => None,
-                });
+                let values = parts.iter().filter_map(Part::value);
                 let values: Vec<At> = values.collect();
                 self.computed(&values, by, now)
             }

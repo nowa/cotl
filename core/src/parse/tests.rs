@@ -385,7 +385,6 @@ fn a_word_that_touches_a_quote_is_told_once() {
     for source in [
         "let p = r\"abc\"\n",
         "let p = t matches r'\\d+'\n",
-        "let p = f'abc'\n",
         "let xs = [\n  \"a\",\n  u\"b\",\n  \"c\"\n]\n",
         "let xs = join(b\"a\", \", \")\n",
         "let xs = {a: b\"x\"}\n",
@@ -399,10 +398,10 @@ fn a_word_that_touches_a_quote_is_told_once() {
         assert_eq!(found.code, Code::Syntax, "{source}");
         assert!(found.fix.is_none() && found.hint.is_some(), "{source}");
     }
-    // Of `f` the finding says which quotes it takes.
+    // Of `x` the finding says which quotes it takes.
     assert_eq!(
-        finding("let p = f'abc'\n").message,
-        "a text with values is written in double quotes"
+        finding("let p = x'00'\n").message,
+        "bytes are written in double quotes"
     );
 }
 

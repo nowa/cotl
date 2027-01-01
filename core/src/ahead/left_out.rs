@@ -311,10 +311,8 @@ impl<'l> Look<'l, '_, '_> {
             }
             Node::TextWith(parts) => {
                 let says = "a text with values takes none that is not written as text";
-                for part in parts {
-                    if let Part::Value(value) = part {
-                        then(*value, Place::says(says));
-                    }
+                for value in parts.iter().filter_map(Part::value) {
+                    then(value, Place::says(says));
                 }
             }
             Node::Search { list, filter, .. } => {

@@ -24,7 +24,7 @@ use crate::flow;
 use crate::form::{At, BlockAt, FieldKey, Form, Given, Node, Order, Param, Part, PatternUse, Row};
 use crate::kinds::{Known, MOST_VERSIONS, OfUse, of_use};
 use crate::tree::{Operator, Quantity};
-use crate::value::{FieldAt, Record, Value};
+use crate::value::{FieldAt, Record, Text, Value};
 
 /// The number of an instruction that is not written yet.
 type Label = u32;
@@ -846,6 +846,18 @@ impl<'a> Maker<'a> {
 
     // ---- a value where it is wanted ----
 
+    /// A value that is put at the end of a text, with white space before its later lines.
+    fn text_show(&mut self, text: u32, value: At, white: Option<&Text>) {
+        let value = self.operand(value);
+        let mut ins = Ins::new(Op::TextShow);
+        (ins.a, ins.b) = (text, value.at);
+        if let Some(white) = white {
+            ins.d = self.constant(&Value::Text(white.clone())).at;
+        }
+        ins.ends = u8::from(value.temp) * ENDS_B;
+        self.emit(ins);
+    }
+
     /// A value for an instruction to read: where it lies, or in a new place.
     fn operand(&mut self, at: At) -> Val {
         if let Some(lies) = self.lies(at) {
@@ -1622,7 +1634,7 @@ impl<'a> Maker<'a> {
                 // Room for what is written, and for a word or a number at each value.
                 let room = parts.iter().map(|part| match part {
                     Part::Text(written) => written.len().min(1 << 12),
-                    Part::Value(_) => 12,
+                    Part::Value(_) | Part::Aligned(_) => 12,
                 });
                 ins.d = room.sum::<usize>().min(1 << 16) as u32;
                 self.emit(ins);
@@ -1635,13 +1647,8 @@ impl<'a> Maker<'a> {
                             (ins.a, ins.b) = (text, written.at);
                             self.emit(ins);
                         }
-                        Part::Value(value) => {
-                            let value = self.operand(*value);
-                            let mut ins = Ins::new(Op::TextShow);
-                            (ins.a, ins.b) = (text, value.at);
-                            ins.ends = u8::from(value.temp) * ENDS_B;
-                            self.emit(ins);
-                        }
+                        Part::Value(value) => self.text_show(text, *value, None),
+                        Part::Aligned(aligned) => self.text_show(text, aligned.0, Some(&aligned.1)),
                     }
                     self.release(step);
                 }

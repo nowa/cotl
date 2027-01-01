@@ -239,7 +239,7 @@ impl<'a> Parser<'a> {
             }
             Kind::Bytes(_) => "bytes".to_owned(),
             Kind::Pattern(_) => "a pattern".to_owned(),
-            Kind::ValueOpen | Kind::ValueClose => "a brace of a text with values".to_owned(),
+            Kind::ValueOpen(_) | Kind::ValueClose => "a brace of a text with values".to_owned(),
             _ => format!("`{}`", self.text_of(token)),
         }
     }

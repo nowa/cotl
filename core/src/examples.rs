@@ -390,26 +390,52 @@ pub(crate) fn condition_text(loaded: &Loaded, rule: usize, source: &str) -> Opti
 /// space where the text has a line end or a comment there, and is kept as it is
 /// written otherwise. A text may go over lines itself: a line end in double quotes,
 /// or in a piece of a text with values, is written as its escape, which is the same
-/// text, and a text in single quotes, which read no escape, as a value is written.
+/// text, and a text in single quotes, which read no escape, as a value is written. A text
+/// block is written so too, since it has no form on one line.
 pub(crate) fn on_one_line(text: &str) -> String {
     use crate::token::Kind;
     let mut said = String::with_capacity(text.len());
     let mut from = 0;
     let lexed = crate::token::lex(text);
+    let read = |index: u32| lexed.texts.get(index as usize).map_or("", String::as_str);
+    // Whether a text that begins with these quotes has no such form on one line.
+    let no_such = |quotes: &str| {
+        quotes.starts_with("\"\"\"")
+            || quotes.starts_with("\'\'\'")
+            || quotes.starts_with('\'') && quotes.contains(['\n', '\r'])
+    };
+    // Of each text with values that is open: whether it is written in double quotes instead.
+    let mut anew: Vec<bool> = Vec::new();
     for token in &lexed.tokens {
         let (start, end) = (token.span.start as usize, token.span.end as usize);
         let (Some(gap), Some(written)) = (text.get(from..start), text.get(start..end)) else {
             continue;
         };
-        if gap.contains(['\n', '#']) {
+        let is_of_text = matches!(
+            token.kind,
+            Kind::TextPiece(_) | Kind::ValueOpen(_) | Kind::TextClose
+        );
+        let is_anew = is_of_text && anew.last() == Some(&true);
+        if is_anew {
+            // Nothing stands between the parts of a text but the margin of a text block.
+        } else if gap.contains(['\n', '#']) {
             said.push(' ');
         } else {
             said.push_str(gap);
         }
         match token.kind {
-            Kind::Text(index) if written.starts_with('\'') && written.contains(['\n', '\r']) => {
-                let read = lexed.texts.get(index as usize).map_or("", String::as_str);
-                ops::write(&Value::text(read), &mut said);
+            Kind::Text(index) if no_such(written) => {
+                ops::write(&Value::text(read(index)), &mut said);
+            }
+            Kind::TextOpen => {
+                let quotes = text.get(start + 1..).unwrap_or_default();
+                anew.push(no_such(quotes));
+                said.push_str(if no_such(quotes) { "f\"" } else { written });
+            }
+            Kind::TextPiece(index) if is_anew => ops::write_inside(read(index), true, &mut said),
+            Kind::TextClose => {
+                anew.pop();
+                said.push_str(if is_anew { "\"" } else { written });
             }
             // A line may end between two bytes, where a space may stand too.
             Kind::Bytes(_) => said.push_str(&written.replace('\n', " ")),

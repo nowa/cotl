@@ -600,7 +600,21 @@ module.exports = grammar({
     text: $ => choice(
       seq('"', repeat(choice($._text_piece, $.escape)), '"'),
       seq('\'', optional($._text_as_it_is), '\''),
+      // Three quotes end a text block wherever they stand, and fewer are its own. That the
+      // last ones stand on a line of their own is told by the reader of the tool, and not
+      // here, as is where a value in braces ends.
+      seq('"""', repeat(choice($._text_piece, $._quotes, $._escape_in_block)), '"""'),
+      seq('\'\'\'', repeat(choice($._text_as_it_is, $._single_quotes)), '\'\'\''),
     ),
+
+    _quotes: _ => token.immediate(/""?/),
+
+    _single_quotes: _ => token.immediate(/''?/),
+
+    // A backslash at the end of a line takes the line end away.
+    _escape_in_block: $ => choice($.escape, alias($._line_goes_on, $.escape)),
+
+    _line_goes_on: _ => token.immediate(/\\\r?\n/),
 
     _text_piece: _ => token.immediate(prec(1, /[^"\\]+/)),
 
@@ -608,18 +622,29 @@ module.exports = grammar({
 
     escape: _ => token.immediate(/\\(["\\nrt]|u\{[0-9a-fA-F]{1,6}\})/),
 
-    text_with_values: $ => seq(
-      'f"',
-      repeat(choice(
-        $._text_with_values_piece,
-        $.escape,
-        alias(choice(token.immediate('{{'), token.immediate('}}')), $.escape),
-        $.value_in_text,
-      )),
-      '"',
+    text_with_values: $ => choice(
+      seq('f"', repeat(choice($._text_with_values_piece, $.escape, $._of_braces)), '"'),
+      seq('f\'', repeat(choice($._as_it_is_with_values, $._of_braces)), '\''),
+      seq(
+        'f"""',
+        repeat(choice($._text_with_values_piece, $._quotes, $._escape_in_block, $._of_braces)),
+        '"""',
+      ),
+      seq(
+        'f\'\'\'',
+        repeat(choice($._as_it_is_with_values, $._single_quotes, $._of_braces)),
+        '\'\'\'',
+      ),
+    ),
+
+    _of_braces: $ => choice(
+      alias(choice(token.immediate('{{'), token.immediate('}}')), $.escape),
+      $.value_in_text,
     ),
 
     _text_with_values_piece: _ => token.immediate(prec(1, /[^"\\{}]+/)),
+
+    _as_it_is_with_values: _ => token.immediate(prec(1, /[^'{}]+/)),
 
     value_in_text: $ => seq(token.immediate('{'), $._value, '}'),
 

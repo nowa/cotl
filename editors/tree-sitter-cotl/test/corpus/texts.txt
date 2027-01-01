@@ -309,3 +309,98 @@ fn d(x: bytes) = x starts x"0d0a"
       left: (name
         (word))
       right: (bytes))))
+
+==================
+A text block ends with three quotes, and holds fewer
+==================
+
+let a = """
+  say "x" and ""
+    a\tb \
+  {c} # no comment
+  """
+let b = '''
+  C:\new\ 'x' '' """
+  '''
+let c = """
+  """ + ""
+let d = join(["""
+  """, '''
+  '''], '')
+
+---
+
+(file
+  (let
+    name: (word)
+    value: (text
+      (escape)
+      (escape)))
+  (let
+    name: (word)
+    value: (text))
+  (let
+    name: (word)
+    value: (sum
+      left: (text)
+      right: (text)))
+  (let
+    name: (word)
+    value: (function_call
+      function: (name
+        (word))
+      (list
+        (text)
+        (text))
+      (text))))
+
+==================
+A text block with values, and one in single quotes
+==================
+
+let a = f"""
+  <p class="{c}">{{\n
+    {join(["a"], "\n")}
+  """
+let b = f'''
+  \n {c} 'x' }}
+  '''
+let c = f'<a b="{c}"/>\n{{'
+let d = f''
+
+---
+
+(file
+  (let
+    name: (word)
+    value: (text_with_values
+      (value_in_text
+        (name
+          (word)))
+      (escape)
+      (escape)
+      (value_in_text
+        (function_call
+          function: (name
+            (word))
+          (list
+            (text))
+          (text
+            (escape))))))
+  (let
+    name: (word)
+    value: (text_with_values
+      (value_in_text
+        (name
+          (word)))
+      (escape)))
+  (let
+    name: (word)
+    value: (text_with_values
+      (value_in_text
+        (name
+          (word)))
+      (escape)))
+  (let
+    name: (word)
+    value: (text_with_values)))

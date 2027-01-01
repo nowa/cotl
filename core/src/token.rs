@@ -82,15 +82,17 @@ pub(crate) enum Kind {
     Bytes(u32),
     /// A pattern, `re` with a text directly after it, as it is written.
     Pattern(u32),
-    /// `f"`, the start of a text with values.
+    /// `f"`, `f'` or `f` before three of them, the start of a text with values.
     TextOpen,
     /// A piece of a text with values that is plain text.
     TextPiece(u32),
-    /// `{` in a text with values: the tokens of a value follow.
-    ValueOpen,
+    /// `{` in a text with values: the tokens of a value follow. With `true` nothing but
+    /// white space stands before it on its line of a text block: the later lines of the
+    /// value then get that white space.
+    ValueOpen(bool),
     /// The `}` that ends such a value.
     ValueClose,
-    /// The quote that ends a text with values.
+    /// The quotes that end a text with values.
     TextClose,
     Mark(Mark),
     /// The end of the file.
@@ -197,7 +199,7 @@ impl Token {
         match self.kind {
             Kind::Mark(Mark::RoundOpen | Mark::SquareOpen | Mark::CurlyOpen)
             | Kind::TextOpen
-            | Kind::ValueOpen => Some(true),
+            | Kind::ValueOpen(_) => Some(true),
             Kind::Mark(Mark::RoundClose | Mark::SquareClose | Mark::CurlyClose)
             | Kind::TextClose
             | Kind::ValueClose => Some(false),
@@ -280,6 +282,8 @@ struct Lexer<'a> {
     found: Kept,
 }
 
+pub(crate) mod block;
+
 /// A text whose end is not there, told of at its first quote with what stands before it.
 fn unclosed(start: usize, quote: usize, message: &str) -> Found {
     Found::syntax(Span::new(start, start + quote), message)
@@ -355,6 +359,7 @@ impl Lexer<'_> {
                 b'\r' if self.returns_alone(0) => self.lone_return(),
                 b' ' | b'\t' | b'\r' => self.at += 1,
                 b'#' => self.comment(),
+                b'"' | b'\'' if self.are_three() => self.block(start, false),
                 b'"' => self.double(start),
                 b'\'' => self.single(start),
                 b'0'..=b'9' => self.number(start),
@@ -417,12 +422,16 @@ impl Lexer<'_> {
         while matches!(self.peek(0), b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_') {
             self.at += 1;
         }
+        if !matches!(self.peek(0), b'"' | b'\'') {
+            return self.push(Kind::Word, start);
+        }
         match (&self.source[start..self.at], self.peek(0)) {
-            ("f", b'"') => self.with_values(start),
+            ("f", b'"' | b'\'') if self.are_three() => self.block(start, true),
+            ("f", b'"' | b'\'') => self.with_values(start),
+            ("re" | "x", b'"' | b'\'') if self.are_three() => self.block_of_no_text(start),
             ("re", b'"' | b'\'') => self.pattern(start),
             ("x", b'"') => self.hexadecimal(start),
-            (_, b'"' | b'\'') => self.touches(start),
-            _ => self.push(Kind::Word, start),
+            _ => self.touches(start),
         }
     }
 
@@ -442,11 +451,7 @@ impl Lexer<'_> {
             self.push(Kind::Word, start);
             return;
         }
-        let found = if word == "f" {
-            let quote = Span::new(self.at, self.at + 1);
-            Found::syntax(quote, "a text with values is written in double quotes")
-                .hint("f\"…\" reads {VALUE}; a text in single quotes is taken as it is")
-        } else if word == "x" {
+        let found = if word == "x" {
             let quote = Span::new(self.at, self.at + 1);
             Found::syntax(quote, "bytes are written in double quotes").hint(OF_BYTES)
         } else {
@@ -869,9 +874,9 @@ impl Lexer<'_> {
         };
     }
 
-    /// A text with values: `f` with a text in double quotes directly after it. Its plain
-    /// pieces and the tokens of its values follow one another, between
-    /// [`Kind::TextOpen`] and [`Kind::TextClose`].
+    /// A text with values: `f` with a text in quotes directly after it. Its plain pieces and
+    /// the tokens of its values follow one another, between [`Kind::TextOpen`] and
+    /// [`Kind::TextClose`].
     fn with_values(&mut self, start: usize) {
         let out = &self.out;
         let before = (
@@ -882,12 +887,10 @@ impl Lexer<'_> {
         );
         let (line, first) = (self.line, self.first);
         let slashes = self.slashes.len();
+        let quote = self.peek(0);
         self.at += 1;
-        if self.pieces(start) {
-            // A text in the braces of another leaves it to that one.
-            if self.depth == 0 && !self.slashes.is_empty() {
-                self.slashes_told();
-            }
+        if self.pieces(start, quote) {
+            self.slashes_told();
             return;
         }
         // What was read to the end of the file was no part of this text: it is read again
@@ -957,8 +960,11 @@ impl Lexer<'_> {
     }
 
     /// Tells of the backslashes before quotes in the braces of a text, at the first of them.
-    /// The fix takes them all away.
+    /// The fix takes them all away. A text in the braces of another leaves it to that one.
     fn slashes_told(&mut self) {
+        if self.depth > 0 {
+            return;
+        }
         let slashes = std::mem::take(&mut self.slashes);
         let (Some(first), Some(last)) = (slashes.first(), slashes.last()) else {
             return;
@@ -977,16 +983,28 @@ impl Lexer<'_> {
 
     /// The pieces of a text with values, to its closing quote. It says whether the text
     /// has one.
-    fn pieces(&mut self, start: usize) -> bool {
+    fn pieces(&mut self, start: usize, quote: u8) -> bool {
         self.push(Kind::TextOpen, start);
         let mut piece = String::new();
         let mut from = self.at;
+        let is_double = quote == b'"';
+        let mut raw = None;
         loop {
             let here = self.at;
             match (self.peek(0), self.peek(1)) {
                 (0, _) if self.at >= self.bytes.len() => return false,
-                (b'"', _) => break,
-                (b'\\', _) => self.escape(&mut piece),
+                (b, _) if b == quote => break,
+                (b'\\', _) if is_double => self.escape(&mut piece),
+                // In single quotes it is a backslash, and one that was most likely meant as
+                // the beginning of an escape is told of once.
+                (b'\\', next) => {
+                    let is_word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+                    if matches!(next, b'n' | b'r' | b't') && !is_word(self.peek(2)) {
+                        raw = raw.or(Some(here));
+                    }
+                    piece.push('\\');
+                    self.at += 1;
+                }
                 (b'{', b'{') => {
                     piece.push('{');
                     self.at += 2;
@@ -996,42 +1014,60 @@ impl Lexer<'_> {
                     self.at += 2;
                 }
                 (b'}', _) => {
-                    self.found(
-                        Found::syntax(
-                            Span::new(here, here + 1),
-                            "a single `}` in a text with values",
-                        )
-                        .fix("}}"),
-                    );
-                    piece.push('}');
-                    self.at += 1;
+                    self.lone_brace(&mut piece);
                 }
                 (b'{', _) => {
                     self.piece(&mut piece, from);
-                    self.at += 1;
-                    self.push(Kind::ValueOpen, here);
-                    if self.depth >= DEPTH {
+                    if !self.value_in_braces(false) {
                         return false;
                     }
-                    self.depth += 1;
-                    let closed = self.tokens(true);
-                    self.depth -= 1;
-                    if !closed {
-                        return false;
-                    }
-                    self.at += 1;
-                    self.push(Kind::ValueClose, self.at - 1);
                     from = self.at;
                 }
                 _ => self.characters(&mut piece, |byte| {
-                    matches!(byte, 0 | b'"' | b'\\' | b'{' | b'}')
+                    matches!(byte, 0 | b'\\' | b'{' | b'}') || byte == quote
                 }),
             }
         }
         self.piece(&mut piece, from);
         self.at += 1;
         self.push(Kind::TextClose, self.at - 1);
+        if let Some(at) = raw {
+            let escape = Span::new(at, at + 2);
+            let written = escape.of(self.source);
+            let message = format!(
+                "`{written}` is these characters as they are: single quotes read no backslash"
+            );
+            self.found(Found::warning(Code::RawEscape, escape, message).hint(format!(
+                "f\"…\", in double quotes, reads the escape; f\"…\\{written}…\" and a text block f\'\'\' have the two characters"
+            )));
+        }
         true
+    }
+
+    /// A `}` in a text with values that no `{` opens.
+    fn lone_brace(&mut self, piece: &mut String) {
+        let span = Span::new(self.at, self.at + 1);
+        self.found(Found::syntax(span, "a single `}` in a text with values").fix("}}"));
+        piece.push('}');
+        self.at += 1;
+    }
+
+    /// `{VALUE}` in a text with values: whether the brace that ends it is there.
+    fn value_in_braces(&mut self, is_aligned: bool) -> bool {
+        let here = self.at;
+        self.at += 1;
+        self.push(Kind::ValueOpen(is_aligned), here);
+        if self.depth >= DEPTH {
+            return false;
+        }
+        self.depth += 1;
+        let closed = self.tokens(true);
+        self.depth -= 1;
+        if closed {
+            self.at += 1;
+            self.push(Kind::ValueClose, self.at - 1);
+        }
+        closed
     }
 
     /// Ends a plain piece of a text with values, if it holds anything.
@@ -1645,14 +1681,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 TextOpen,
-                ValueOpen,
+                ValueOpen(false),
                 Word,
                 Mark(super::Mark::RoundOpen),
                 Word,
                 Mark(super::Mark::RoundClose),
                 ValueClose,
                 TextPiece(0),
-                ValueOpen,
+                ValueOpen(false),
                 Word,
                 Mark(super::Mark::RoundOpen),
                 Word,
@@ -1673,7 +1709,7 @@ mod tests {
             kinds(r#"f"{ {a: 1}.a }""#),
             [
                 TextOpen,
-                ValueOpen,
+                ValueOpen(false),
                 Mark(super::Mark::CurlyOpen),
                 Word,
                 Mark(super::Mark::Colon),

@@ -125,7 +125,7 @@ fn ends_a_value(token: &Token, source: &str) -> bool {
             mark,
             Mark::RoundClose | Mark::SquareClose | Mark::CurlyClose
         ),
-        Kind::TextOpen | Kind::TextPiece(_) | Kind::ValueOpen | Kind::ValueClose | Kind::End => {
+        Kind::TextOpen | Kind::TextPiece(_) | Kind::ValueOpen(_) | Kind::ValueClose | Kind::End => {
             false
         }
     }

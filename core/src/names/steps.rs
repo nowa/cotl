@@ -388,12 +388,8 @@ impl<'a> Finder<'a> {
             let ValueKind::TextWith(parts) = &code.kind else {
                 continue;
             };
-            let values: Vec<&str> = parts
-                .iter()
-                .filter_map(|part| match part {
-                    TextPart::Value(value) => Some(value.span.of(self.source)),
-                    TextPart::Text(_) => None,
-                })
+            let values: Vec<&str> = (parts.iter().filter_map(TextPart::value))
+                .map(|value| value.span.of(self.source))
                 .collect();
             let Some(first) = values.first() else {
                 continue;

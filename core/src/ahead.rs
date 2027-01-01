@@ -1501,10 +1501,8 @@ impl<'h> Look<'_, 'h, '_> {
                 self.alone(*value, NEGATIVE, takes);
             }
             Node::TextWith(parts) => {
-                for part in parts {
-                    if let Part::Value(value) = part {
-                        self.in_text(*value);
-                    }
+                for value in parts.iter().filter_map(Part::value) {
+                    self.in_text(value);
                 }
             }
             Node::Record(fields) => {

@@ -165,7 +165,8 @@ pub(crate) enum Op {
     TextNew,
     /// The text `v[b]` is put at the end of the text `v[a]`.
     TextPut,
-    /// `v[b]` as a text is put at the end of the text `v[a]`.
+    /// `v[b]` as a text is put at the end of the text `v[a]`. Where `d` names a place, each
+    /// of its later lines has the white space `v[d]` before it.
     TextShow,
     /// The text `v[a]` is made: it is counted.
     TextDone,

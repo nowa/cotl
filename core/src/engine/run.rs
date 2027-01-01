@@ -1237,6 +1237,7 @@ impl Doing<'_> {
                     self.work.through_text(whole.len())?;
                 }
             }
+            _ if ins.d != 0 => self.text_aligned(ins)?,
             _ => {
                 // The text is taken out of its place while it is added to, so that the
                 // value is read where it lies.
@@ -1260,6 +1261,26 @@ impl Doing<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Adds a value to a text, with white space before each of its later lines.
+    #[inline(never)]
+    fn text_aligned(&mut self, ins: &Ins) -> Fallible<()> {
+        let Value::Text(mut whole) = take(self.v.at_mut(ins.a)) else {
+            return Err(broken("a text that is put together, and is none"));
+        };
+        let (begins, text) = (whole.len(), whole.characters_mut());
+        let mut shown = ops::show(self.v.get(ins.b), self.zone, text);
+        if let Value::Text(white) = self.v.get(ins.d) {
+            shown = shown.and_then(|()| ops::align(text, begins, white.as_str(), self.work));
+        }
+        let long = whole.len();
+        self.v.put(ins.a, Value::Text(whole));
+        shown?;
+        if ins.ends & ENDS_B != 0 {
+            self.v.put(ins.b, Value::None);
+        }
+        self.work.text_fits(long)
     }
 
     /// A use of a function of the language.

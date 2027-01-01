@@ -364,7 +364,52 @@
           "end": "\""
         },
         {
-          "comment": "A text with values.",
+          "comment": "Text blocks, which three quotes end. They stand before the texts that one quote ends.",
+          "name": "string.interpolated.cotl",
+          "begin": "(?<![A-Za-z0-9_])f\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "include": "#line_goes_on"
+            },
+            {
+              "include": "#escape"
+            },
+            {
+              "include": "#braces_of_text"
+            }
+          ]
+        },
+        {
+          "name": "string.interpolated.cotl",
+          "begin": "(?<![A-Za-z0-9_])f'''",
+          "end": "'''",
+          "patterns": [
+            {
+              "include": "#braces_of_text"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.cotl",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "include": "#line_goes_on"
+            },
+            {
+              "include": "#escape"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.cotl",
+          "begin": "'''",
+          "end": "'''"
+        },
+        {
+          "comment": "Texts with values.",
           "name": "string.interpolated.cotl",
           "begin": "(?<![A-Za-z0-9_])f\"",
           "end": "\"",
@@ -373,31 +418,17 @@
               "include": "#escape"
             },
             {
-              "name": "constant.character.escape.cotl",
-              "match": "\\{\\{|\\}\\}"
-            },
+              "include": "#braces_of_text"
+            }
+          ]
+        },
+        {
+          "name": "string.interpolated.cotl",
+          "begin": "(?<![A-Za-z0-9_])f'",
+          "end": "'",
+          "patterns": [
             {
-              "name": "meta.embedded.line.cotl",
-              "begin": "\\{",
-              "end": "\\}",
-              "beginCaptures": {
-                "0": {
-                  "name": "punctuation.section.embedded.begin.cotl"
-                }
-              },
-              "endCaptures": {
-                "0": {
-                  "name": "punctuation.section.embedded.end.cotl"
-                }
-              },
-              "patterns": [
-                {
-                  "include": "#braces"
-                },
-                {
-                  "include": "#values"
-                }
-              ]
+              "include": "#braces_of_text"
             }
           ]
         },
@@ -418,6 +449,43 @@
           "end": "'"
         }
       ]
+    },
+    "braces_of_text": {
+      "comment": "Braces that are written twice, and a value in braces.",
+      "patterns": [
+        {
+          "name": "constant.character.escape.cotl",
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "name": "meta.embedded.line.cotl",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.begin.cotl"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.end.cotl"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#braces"
+            },
+            {
+              "include": "#values"
+            }
+          ]
+        }
+      ]
+    },
+    "line_goes_on": {
+      "comment": "A backslash at the end of a line of a text block takes the line end away.",
+      "name": "constant.character.escape.cotl",
+      "match": "\\\\$"
     },
     "escape": {
       "patterns": [

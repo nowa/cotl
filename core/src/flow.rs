@@ -706,11 +706,7 @@ pub(crate) fn parts(node: &Node, into: &mut Vec<At>) {
             }
         }
         Node::TextWith(parts) => {
-            for part in parts {
-                if let Part::Value(value) = part {
-                    into.push(*value);
-                }
-            }
+            into.extend(parts.iter().filter_map(Part::value));
         }
         Node::Search { list, filter, .. } => {
             into.push(*list);

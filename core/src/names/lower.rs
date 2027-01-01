@@ -1175,9 +1175,21 @@ impl<'a> Lower<'a> {
             ValueKind::Text { text, .. } => Node::Constant(Value::text(&**text)),
             ValueKind::Bytes(bytes) => Node::Constant(Value::bytes(&**bytes)),
             ValueKind::TextWith(parts) => {
+                let mut white = "";
                 let parts = parts.iter().map(|part| match part {
                     TextPart::Text(text) => Part::Text(Text::new(&**text)),
-                    TextPart::Value(value) => Part::Value(self.value(value)),
+                    TextPart::Aligns(text) => {
+                        white = text.rsplit('\n').next().unwrap_or_default();
+                        Part::Text(Text::new(&**text))
+                    }
+                    TextPart::Value(value) => {
+                        let (value, white) = (self.value(value), std::mem::take(&mut white));
+                        if white.is_empty() {
+                            Part::Value(value)
+                        } else {
+                            Part::Aligned(Box::new((value, Text::new(white))))
+                        }
+                    }
                 });
                 Node::TextWith(parts.collect())
             }

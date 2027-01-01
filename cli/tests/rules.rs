@@ -543,6 +543,25 @@ on http.post "/d" {
 }
 "#;
 
+/// A text block has no form on one line, and is written as the text that it is.
+#[test]
+fn the_condition_of_a_trial_is_one_line_where_it_has_a_text_block() {
+    let scratch = Scratch::new("blocks-over-lines");
+    let file = scratch.file(
+        "job.cotl",
+        "on job when event.line != \"\"\"\n  a \\\n  \"b\"\n    c\n  \"\"\"\n    and event.line != f'''  \n    {event.line}\n      {{\"{len(\"\")}\\n}}\n    ''' + f'\n\"{1}' {\n  out.print \"x\"\n}\n",
+    );
+    let tried = Command::new(env!("CARGO_BIN_EXE_cotl"))
+        .env_clear()
+        .args(["try", &format!("{file}:1"), "--place", "serve"])
+        .args(["--lines", "job", "--event", r#"{"line": "q"}"#])
+        .ended();
+    assert_eq!(err(&tried), "");
+    let said = out(&tried);
+    let when = r#"when event.line != "a \"b\"\n  c" and event.line != f"{event.line}\n  {{\"{len("")}\\n}}" + f"\n\"{1}""#;
+    assert_eq!(said.lines().nth(1), Some(when), "{said}");
+}
+
 #[test]
 fn a_rule_is_listed_once_and_named_on_one_line() {
     let scratch = Scratch::new("once");
