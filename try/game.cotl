@@ -1,0 +1,316 @@
+# Plays Open Hand by chance, and holds what it does against what its rules promise.
+#
+#   experiments/run.py 2027-01-a-card-game-with-cotl-inside game.cotl ACTION FOLDER …
+#
+# FOLDER is `examples/open-hand` of cotl's repository, in which `cargo build --release` was done. The
+# program answers questions in JSON, one on each line, as the page asks them. An answer holds the
+# whole state of the game as it is saved, so two answers with one SHA-256 are one state.
+let first_seed = 20270102
+
+# Plays games by chance. Keeps what was asked in `games.jsonl` and the SHA-256 of each answer.
+action play(folder, games: int = 1000) {
+  let all = levels(folder)
+  _begin folder as program
+  let kept = []
+  let sums = []
+  let sizes = []
+  let counts = {}
+  for number in range(games) {
+    let level = number % len(all)
+    let chances = random.numbers(64, 1000000, first_seed + number)
+    let turn = 0
+    let asks = []
+    _ask program question=opened(all[level]) as last
+    set sums += [last.sum]
+    while turn < len(chances) {
+      let question = by_chance(last.told, chances[turn])
+      if question == none { break }
+      _ask program question=question as answer
+      set last = answer
+      set sums += [last.sum]
+      set sizes += [len(last.told.save)]
+      set asks += [question]
+      set counts[last.told.end.kind] = (counts[last.told.end.kind] ?? 0) + 1
+      set turn += 1
+    }
+    if last.told.won { set counts["won"] = (counts["won"] ?? 0) + 1 }
+    set kept += [{level: level, asks: asks}]
+  }
+  proc.stop program
+  let sorted = sort(sizes)
+  out.print f"{games} games of {len(all)} levels: {len(sums)} answers"
+  for entry in entries(counts) { out.print f"  {entry.key}: {entry.value}" }
+  out.print f"a save has {sorted[0]} to {sorted[-1]} bytes, half of them up to {sorted[int(len(sorted) / 2)]}"
+  file.write kept_at("games.jsonl") text=join([json.text(one) + "\n" for one in kept])
+  _keep_sums sums
+}
+
+# Asks the questions of `games.jsonl` again, of a program of its own.
+action again(folder, games) {
+  let all = levels(folder)
+  _begin folder as program
+  let sums = []
+  for line in file.lines(games) {
+    let game = json.parse(line)
+    for question in [opened(all[game.level])] + game.asks {
+      _ask program question=question as answer
+      set sums += [answer.sum]
+    }
+  }
+  proc.stop program
+  _keep_sums sums
+}
+
+# Ends the program with KILL each time that a card waits. Another program goes on from the save.
+action killed(folder, games) {
+  let all = levels(folder)
+  _begin folder as program
+  let sums = []
+  let ended = 0
+  for line in file.lines(games) {
+    let game = json.parse(line)
+    _ask program question=opened(all[game.level]) as last
+    set sums += [last.sum]
+    for question in game.asks {
+      if last.told.waiting != none {
+        proc.stop program signal="KILL"
+        _begin folder as program_now
+        set program = program_now
+        set ended += 1
+        _ask program question=merge(opened(all[game.level]), {save: last.told.save}) as read
+        if state(read.told) != state(last.told) {
+          script.fail f"the state after the save was read is another one: {json.text(question)}"
+        }
+      }
+      _ask program question=question as answer
+      set last = answer
+      set sums += [last.sum]
+    }
+  }
+  proc.stop program
+  out.print f"ended with KILL and begun anew {ended} times, each with the state as it was"
+  _keep_sums sums
+}
+
+# Reads each save in which a card waits with another text of that card.
+action changed(folder, games) {
+  let all = levels(folder)
+  _begin folder as program
+  let tried = 0
+  for line in file.lines(games) {
+    let game = json.parse(line)
+    let level = all[game.level]
+    _ask program question=opened(level) as last
+    let before = last.told
+    for question in game.asks {
+      if last.told.waiting == none { set before = last.told }
+      _ask program question=question as answer
+      set last = answer
+      if last.told.waiting == none { continue }
+      let card = last.told.waiting.card
+      let text = level.cards[card] + "# another text\n"
+      let other = merge(opened(level), {cards: merge(level.cards, {(card): text}), save: last.told.save})
+      _ask program question=other as read
+      if read.told.taken_back != card or table(read.told) != table(before) {
+        script.fail f"`{card}` was not taken back: {json.text(read.told)}"
+      }
+      set tried += 1
+      _ask program question=merge(opened(level), {save: last.told.save})
+    }
+  }
+  proc.stop program
+  out.print f"{tried} cards waited and had another text when the save was read: each was taken back, the table was"
+  out.print "as before the card, and the answer said so"
+}
+
+# Asks for the preview of each card before it is played, and holds what then happens against it.
+action foreseen(folder, games) {
+  let all = levels(folder)
+  _begin folder as program
+  let counts = {}
+  let ways = 0
+  for line in file.lines(games) {
+    let game = json.parse(line)
+    _ask program question=opened(all[game.level])
+    let shown = []
+    let on = 0
+    let answers = []
+    let events = []
+    for question in game.asks {
+      if question.do == "play" {
+        _ask program question={do: "preview", card: question.card} as preview
+        set shown = preview.told.ways
+        set ways += len(shown)
+        set on = question.on
+        set answers = []
+        set events = []
+      } else { set answers += [question.stack] }
+      _ask program question=question as answer
+      let told = answer.told
+      set events += told.events
+      if told.end.kind == "waits" { continue }
+      let way = first one in shown where one.on == on and one.answers == answers
+      if [way.events, way.end, way.stacks, way.force] != [events, told.end, told.stacks, told.force] {
+        script.fail f"{json.text(question)} was shown as {json.text(way)} and gave {json.text([events, told.end, told.stacks, told.force])}"
+      }
+      set counts[told.end.kind] = (counts[told.end.kind] ?? 0) + 1
+    }
+  }
+  proc.stop program
+  out.print f"{sum(values(counts))} cards were played as their preview showed them, one of {ways} ways in all"
+  for entry in entries(counts) { out.print f"  {entry.key}: {entry.value}" }
+}
+
+let endless = {
+  "a loop that does nothing": "while true {\n    let _n = 1\n  }",
+  "a loop that adds blocks": "while true {\n    add 1 at=stack\n  }",
+  "13 knocks": "for _n in range(13) {\n    knock 0 at=stack\n  }",
+  "4 questions": "while true {\n    knock 1 at=stack else pass\n    pick other_than=stack as _s else pass\n  }",
+}
+
+# Writes cards that go past a limit, and plays each in the place of every card of every level.
+action limits(folder) {
+  let all = levels(folder)
+  _begin folder as program
+  let limits_met = {}
+  for level in all {
+    for card in unique(level.level.hand) {
+      for entry in entries(endless) {
+        _ask program question=opened(level)
+        let text = f"action play(stack) {{\n  {entry.value}\n}}\n"
+        _ask program question={do: "change", card: card, text: text} as before
+        _ask program question={do: "play", card: card, on: 0} as last
+        while last.told.end.kind == "waits" {
+          _ask program question={do: "choose", stack: last.told.waiting.of[0]} as answer
+          set last = answer
+        }
+        if last.told.end.kind != "past_limit" or last.told.save != before.told.save {
+          script.fail f"{entry.key}, {level.level.level}, {card}: {json.text(last.told.end)}"
+        }
+        let why = f"{entry.key}: {last.told.end.why}"
+        set limits_met[why] = (limits_met[why] ?? 0) + 1
+      }
+    }
+  }
+  proc.stop program
+  for entry in entries(limits_met) { out.print f"{entry.value} times, and the save was byte for byte the one before the card: {entry.key}" }
+}
+
+# Times the program over all questions at once, five times, beside the questions that open a level alone.
+action times(folder, games) {
+  let all = levels(folder)
+  let asked = [json.parse(line) for line in lines(file.read(games))]
+  let opens = [opened(all[game.level]) for game in asked]
+  let whole = flat([[opened(all[game.level])] + game.asks for game in asked])
+  # A preview runs a card once for each stack and each answer.
+  let previews = flat([[opened(all[game.level])] + [{do: "preview", card: card} for card in unique(all[game.level].level.hand)] for game in asked])
+  for entry in entries({opens: opens, "opens and plays": whole, "opens and previews": previews}) {
+    file.temp as questions
+    file.write questions text=join([json.text(one) + "\n" for one in entry.value])
+    let took = []
+    for _round in range(5) {
+      let from = clock.now
+      proc.run [tool(folder), "talk"] from=questions output="drop"
+      set took += [(clock.now - from) / 1ms]
+    }
+    let sorted = sort(took)
+    out.print f"{entry.key}: {len(entry.value)} questions in {text(sorted[0], digits=1)} to {text(sorted[-1], digits=1)} ms, {text(sorted[2] * 1000 / len(entry.value), digits=1)} µs for each in the middle round"
+  }
+}
+
+# Asks the questions of `games.jsonl` in a browser without a window, of the module of the page.
+action browser(folder, games, program = "chromium") {
+  let all = levels(folder)
+  let module = path.join([folder, "target", "wasm32-unknown-unknown", "release", "open_hand_wasm.wasm"])
+  file.temp dir=true as place
+  let page = path.join(place, "page.html")
+  let parts = {
+    "RULES": base64.encode(file.bytes(module)),
+    "OPENS": json.text([opened(level) for level in all]),
+    "GAMES": f"[{join(lines(file.read(games)), ",")}]",
+  }
+  let text = file.read(path.join(script.dir, "page.html"))
+  for entry in entries(parts) {
+    set text = replace(text, f"<!--{entry.key}-->", replace(entry.value, "</", "<\\/"), exactly=1)
+  }
+  file.write page text=text
+  proc.read [program, "--version"] as version
+  out.print version
+  proc.read [
+    program, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={path.join(place, "profile")}",
+    "--virtual-time-budget=600000", "--dump-dom", f"file://{page}",
+  ] errors="drop" within=5m as shown
+  let said = re.find(shown, re"(?s)<pre>(.*?)</pre>").groups[0]
+  let sums = [line for line in lines(said) where line matches re"^[0-9a-f]{64}$"]
+  for line in lines(said) where line not in sums { out.print line }
+  _keep_sums sums
+}
+
+# Whether files of sums are the same, line by line.
+action same(files: words) {
+  let first_file = lines(file.read(files[0]))
+  for name in files {
+    let now = lines(file.read(name))
+    let other = count at in range(min([len(now), len(first_file)])) where now[at] != first_file[at]
+    out.print f"{path.name(path.parent(name))}/{path.name(name)}: {len(now)} sums, {other} other than in the first, SHA-256 {file.sha256(name)}"
+    if other > 0 or len(now) != len(first_file) { script.fail "they are not the same" }
+  }
+}
+
+action _begin(folder) {
+  proc.start [tool(folder), "talk"] input_open=true output="read" as program
+  return program
+}
+
+action _ask(program: record, question: record) {
+  proc.write program text=json.text(question) + "\n"
+  for line in proc.lines(program) {
+    let told = json.parse(line)
+    if "wrong" in told { fail f"{json.text(question)}: {told.wrong}" }
+    return {told: told, sum: hex.encode(hash.sha256(utf8.encode(line)))}
+  }
+  fail "the program has ended"
+}
+
+action _keep_sums(sums: list) {
+  let to = kept_at("answers.sha256")
+  file.write to text=join([one + "\n" for one in sums])
+  out.print f"{len(sums)} answers, and the SHA-256 of all their sums is {file.sha256(to)}"
+}
+
+fn kept_at(name) = path.join(env("COTTY_RUN"), name)
+
+fn tool(folder) = path.join([folder, "target", "release", "open-hand"])
+
+# The levels in their order, each with the texts of its cards.
+fn levels(folder) {
+  let all = []
+  for name in sort(file.glob(path.join(folder, "levels/*.json"))) {
+    let level = json.parse(file.read(name))
+    let cards = {(card): file.read(path.join([folder, "cards", card + ".cotl"])) for card in unique(level.hand + level.pile)}
+    set all += [{level: level, cards: cards}]
+  }
+  return all
+}
+
+fn opened(level) = {do: "open", level: level.level, cards: level.cards}
+
+fn table(told) = [told.stacks, told.force, told.hand, told.pile]
+
+fn state(told) = without(told, ["events", "end", "taken_back"])
+
+# What is asked next: one of all that may be, or none where the game is at its end.
+fn by_chance(told, chance) {
+  if told.waiting != none {
+    let may = told.waiting.of + [none]
+    return {do: "choose", stack: may[chance % len(may)]}
+  }
+  let costs = {(card.name): card.cost for card in told.cards}
+  let cards = [card for card in told.hand where costs[card] <= told.force]
+  let stacks = [at for at in range(len(told.stacks)) where told.stacks[at] > 0]
+  if told.won or cards == [] or stacks == [] { return none }
+  return {do: "play", card: cards[chance % len(cards)], on: stacks[int(chance / 1000) % len(stacks)]}
+}
+
+example by_chance({waiting: {of: [1]}}, 3) gives {do: "choose", stack: none}
+example by_chance({waiting: none, won: true, cards: [], hand: [], stacks: [0], force: 1}, 3) gives none

@@ -1,4 +1,0 @@
-action main() {
-  for line in file.lines("pipe") { out.print line }
-  out.print "the end"
-}

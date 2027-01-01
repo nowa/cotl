@@ -1,3 +1,0 @@
-#!/bin/sh
-for a in "$@"; do printf '%s\n--\n' "$a"; done > "$OUT/$1.args"
-cat > "$OUT/$1.in"

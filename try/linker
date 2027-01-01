@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-# Links as `cc` does, and leaves the names of the functions in the program.
-args=()
-for arg in "$@"; do
-  case "$arg" in -Wl,--strip-all|-Wl,--strip-debug|-s) ;; *) args+=("$arg") ;; esac
-done
-exec cc "${args[@]}"

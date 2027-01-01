@@ -1,0 +1,1000 @@
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 1}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 2}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hammer", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "flatten", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 2}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "momentum", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hammer", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hammer", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 0}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "momentum", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hammer", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hammer", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hammer", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 2}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 0}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 2}, {"do": "play", "card": "hammer", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 0}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 0}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "momentum", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "flatten", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "momentum", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "flatten", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "momentum", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "sweep", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": null}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "flatten", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chain", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 2}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}]}
+{"level": 4, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 1}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "flatten", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 1}, {"do": "play", "card": "flatten", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 2}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 1}, {"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "gift", "on": 0}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 2}, {"do": "choose", "stack": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 7, "asks": [{"do": "play", "card": "momentum", "on": 0}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "topple", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 1}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 1}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hammer", "on": 1}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "flatten", "on": 0}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chisel", "on": 1}, {"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "hammer", "on": 2}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": 1}, {"do": "play", "card": "sweep", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 4, "asks": [{"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "sweep", "on": 0}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "hit", "on": 2}]}
+{"level": 6, "asks": [{"do": "play", "card": "deposit", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "momentum", "on": 1}]}
+{"level": 8, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}, {"do": "play", "card": "hit", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": 0}, {"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}, {"do": "play", "card": "chisel", "on": 0}]}
+{"level": 11, "asks": [{"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "hammer", "on": 0}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}]}
+{"level": 4, "asks": [{"do": "play", "card": "hammer", "on": 1}, {"do": "play", "card": "halve", "on": 0}]}
+{"level": 5, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "flatten", "on": 2}, {"do": "play", "card": "sweep", "on": 1}]}
+{"level": 6, "asks": [{"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 7, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 1}, {"do": "play", "card": "momentum", "on": 0}]}
+{"level": 8, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "die", "on": 1}, {"do": "play", "card": "die", "on": 0}]}
+{"level": 9, "asks": [{"do": "play", "card": "topple", "on": 1}, {"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "gift", "on": 1}, {"do": "play", "card": "halve", "on": 1}]}
+{"level": 10, "asks": [{"do": "play", "card": "hammer", "on": 0}, {"do": "play", "card": "chain", "on": 0}, {"do": "choose", "stack": null}, {"do": "play", "card": "chisel", "on": 1}]}
+{"level": 11, "asks": [{"do": "play", "card": "flatten", "on": 0}, {"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "sweep", "on": 2}, {"do": "play", "card": "hammer", "on": 2}]}
+{"level": 0, "asks": [{"do": "play", "card": "hit", "on": 0}]}
+{"level": 1, "asks": [{"do": "play", "card": "halve", "on": 0}, {"do": "play", "card": "hit", "on": 0}]}
+{"level": 2, "asks": [{"do": "play", "card": "hit", "on": 0}, {"do": "play", "card": "topple", "on": 1}]}
+{"level": 3, "asks": [{"do": "play", "card": "chain", "on": 1}, {"do": "choose", "stack": null}, {"do": "play", "card": "hit", "on": 0}]}
