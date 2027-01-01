@@ -1,5 +1,5 @@
 diff --git c/cli/tests/run.rs w/cli/tests/run.rs
-index 6426f011..693bf637 100644
+index 6426f011..92b269e5 100644
 --- c/cli/tests/run.rs
 +++ w/cli/tests/run.rs
 @@ -1239,6 +1239,38 @@ action _reads(n: int) {{
@@ -41,8 +41,62 @@ index 6426f011..693bf637 100644
  /// A pipe that the script was given by its number is open in the program that gave it too, and
  /// the reads of that program wait as they did.
  #[test]
+@@ -1294,18 +1326,21 @@ fn a_deferred_step_waits_at_a_pipe_until_one_more_signal() {
+     let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+     assert!(made.success());
+     let pipe = pipe.to_str().unwrap();
+-    let script = scratch.script(&format!(
+-        "proc.start [\"sh\", \"-c\", \"trap '' INT; sleep 1.2; echo late > {pipe}\"]\n  \
+-         defer {{ out.print file.read(\"{pipe}\") }}\n  \
+-         while true {{ let x = 1 }}"
+-    ));
+-    let (ended, _) = interrupted(&script, &[300]);
++    let writes_after = |seconds: &str| {
++        scratch.script(&format!(
++            "proc.start [\"sh\", \"-c\", \"trap '' INT; sleep {seconds}; echo late > {pipe}\"]\n  \
++             defer {{ out.print file.read(\"{pipe}\") }}\n  \
++             while true {{ let x = 1 }}"
++        ))
++    };
++    // Where the system does not say that a program takes signals, they come a second later.
++    let (ended, _) = interrupted(&writes_after("2.2"), &[300]);
+     assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
+     assert_eq!(out(&ended), "late\n\n", "{}", err(&ended));
+-    let (ended, took) = interrupted(&script, &[300, 600]);
++    let (ended, took) = interrupted(&writes_after("20"), &[300, 600]);
+     assert_eq!(ended.status.code(), Some(130), "{}", err(&ended));
+     assert_eq!(out(&ended), "", "{}", err(&ended));
+-    assert!(took < Duration::from_secs(1), "{took:?}");
++    assert!(took < Duration::from_secs(10), "{took:?}");
+ }
+ 
+ #[test]
+diff --git c/docs/en/releases/_index.md w/docs/en/releases/_index.md
+index 3546bccc..83c5344b 100644
+--- c/docs/en/releases/_index.md
++++ w/docs/en/releases/_index.md
+@@ -14,6 +14,7 @@ Every version is a commit of the [repository](https://github.com/nowa/cotl), and
+ ### Mended
+ 
+ - **A signal ends a run that reads a pipe at once.** `file.read`, `file.bytes`, `file.sha256` and `file.hmac_sha256` of a pipe waited until something had written into it and closed it, and `file.lines` until something had opened it. A script that got TERM, INT or HUP meanwhile ended only then, and now it ends as it does anywhere else, with its deferred steps. This is so with `cotl serve` too, and for a path such as `/dev/fd/3`. It is so as well where several uses in threads, or several programs, read one pipe: one of them took what came, and a `file.lines` of another then held the run until the pipe was closed. Its deferred steps came only then, and after 15 s not at all.
++- **On macOS the lines of a pipe with a name come to their end.** `file.lines` of such a pipe, and `script.lines` with one as the standard input, went on waiting when the last program that wrote into it had closed it, so the loop never ended.
+ 
+ ## 0.2.2-alpha.1
+ 
+diff --git c/docs/zh/releases/_index.md w/docs/zh/releases/_index.md
+index ca1f7589..de5d0097 100644
+--- c/docs/zh/releases/_index.md
++++ w/docs/zh/releases/_index.md
+@@ -14,6 +14,7 @@ description: "cotl 各版本的变化。"
+ ### 修复
+ 
+ - **读取管道时，终止信号会立即结束运行。** 此前用 `file.read`、`file.bytes`、`file.sha256` 与 `file.hmac_sha256` 读取管道时，要等写入方写完并关闭管道；`file.lines` 则要等到有程序打开管道。在此期间收到 TERM、INT 或 HUP 的脚本，也要等到那时才结束。现在它与在其他步骤中收到信号时一样，立即结束并执行延迟步骤。`cotl serve` 以及 `/dev/fd/3` 这样的路径也是如此。多个并行的调用或多个程序读取同一个管道时也是如此：此前写入的内容被其中一个读走后，另一个 `file.lines` 会让运行一直停到管道关闭；延迟步骤到那时才执行，超过 15 秒则不再执行。
++- **在 macOS 上，按行读取命名管道能读到末尾。** 此前用 `file.lines` 读取命名管道，或以命名管道为标准输入而使用 `script.lines` 时，最后一个写入方关闭管道后仍会一直等待，循环不会结束。
+ 
+ ## 0.2.2-alpha.1
+ 
 diff --git c/run/src/sys.rs w/run/src/sys.rs
-index d5c51a8f..7007e543 100644
+index d5c51a8f..77ac2fd7 100644
 --- c/run/src/sys.rs
 +++ w/run/src/sys.rs
 @@ -31,14 +31,18 @@ use std::cell::Cell;
@@ -65,7 +119,7 @@ index d5c51a8f..7007e543 100644
  
  /// The most threads that take signals: the loop of the host, and 64 that do uses
  /// apart, which is the most uses that the place `run` lets go on at a time.
-@@ -751,6 +755,96 @@ fn polled(asked: &mut [libc::pollfd], timeout: i32) -> io::Result<()> {
+@@ -751,6 +755,115 @@ fn polled(asked: &mut [libc::pollfd], timeout: i32) -> io::Result<()> {
      if asked.len() > 1 && REFUSES.get() {
          return Err(io::Error::from_raw_os_error(libc::EINVAL));
      }
@@ -82,7 +136,10 @@ index d5c51a8f..7007e543 100644
 +
 +/// As [`polled`], where one of the files is a pipe with a name. `poll` of macOS, and `kqueue` as
 +/// well, say that something lies in such a pipe and never that the last who wrote into it has
-+/// closed it, so a reader of it would wait for its end without one. `select` says it.
++/// closed it, so a reader of it would wait for its end without one. `select` says it, but once
++/// only, and so to one of those that read the pipe. A read that does not wait is given the end as
++/// often as it asks: a pipe that is read so counts as ready after each piece of the wait, and its
++/// reader finds the end there, or nothing and waits on.
 +#[cfg(target_os = "macos")]
 +fn polled_to_the_end(asked: &mut [libc::pollfd], timeout: i32) -> io::Result<()> {
 +    let until = u64::try_from(timeout)
@@ -107,8 +164,17 @@ index d5c51a8f..7007e543 100644
 +        let piece = left.map_or(LOOKS_FOR_THE_END, |left| left.min(LOOKS_FOR_THE_END));
 +        // A part of a millisecond is waited for as a whole one, and no time is none.
 +        poll(asked, piece.as_micros().div_ceil(1000) as i32)?;
-+        let is_over = left.is_some_and(|left| left <= piece);
-+        if is_over || asked.iter().any(|file| file.revents != 0) {
++        if asked.iter().any(|file| file.revents != 0) {
++            return Ok(());
++        }
++        let mut is_over = left.is_some_and(|left| left <= piece);
++        for file in asked.iter_mut() {
++            if is_named_pipe(file) && !reads_wait(file.fd) {
++                file.revents |= libc::POLLIN;
++                is_over = true;
++            }
++        }
++        if is_over {
 +            return Ok(());
 +        }
 +    }
@@ -126,6 +192,13 @@ index d5c51a8f..7007e543 100644
 +    // SAFETY: as above, for a file that is open for as long as its borrow lives.
 +    let is_known = unsafe { libc::fstat(asked.fd, &raw mut about) } == 0;
 +    is_known && about.st_mode & libc::S_IFMT == libc::S_IFIFO && about.st_dev != 0
++}
++
++/// Whether a read of a file waits where nothing lies there.
++#[cfg(target_os = "macos")]
++fn reads_wait(file: RawFd) -> bool {
++    // SAFETY: `fcntl` is asked for the flags of a file, and takes no pointer.
++    unsafe { libc::fcntl(file, libc::F_GETFL) & libc::O_NONBLOCK == 0 }
 +}
 +
 +/// Whether a read of a file would not wait, as `select` has it.
@@ -162,7 +235,7 @@ index d5c51a8f..7007e543 100644
      // SAFETY: `poll` reads and writes the entries that it is given the count of,
      // and each names a file that is open for as long as its borrow lives.
      let ready = unsafe { libc::poll(asked.as_mut_ptr(), asked.len() as libc::nfds_t, timeout) };
-@@ -2595,6 +2689,76 @@ mod tests {
+@@ -2595,6 +2708,95 @@ mod tests {
          assert_eq!(wait(&[quiet.as_fd()], None), [true]);
      }
  
@@ -190,7 +263,9 @@ index d5c51a8f..7007e543 100644
 +            let of = |file: std::os::fd::OwnedFd| std::fs::File::from(file);
 +            (of(reads.into()), of(writes.into()))
 +        };
-+        for (mut reads, mut writes) in [with_name(), without()] {
++        // The system of a Mac tells the end of a pipe with a name once.
++        let is_told_once = cfg!(target_os = "macos");
++        for ((mut reads, mut writes), again) in [(with_name(), !is_told_once), (without(), true)] {
 +            let (_held, _quiet) = io::pipe().expect("a pipe");
 +            let ready = |file: &std::fs::File, millis| wait(&[_held.as_fd(), file.as_fd()], millis);
 +            assert_eq!(ready(&reads, Some(0)), [false, false]);
@@ -208,8 +283,6 @@ index d5c51a8f..7007e543 100644
 +            });
 +            assert_eq!(ready(&reads, Some(60_000)), [false, true]);
 +            closes.join().expect("the thread ends");
-+            assert_eq!(reads.read(&mut room).expect("read"), 0);
-+            assert_eq!(ready(&reads, Some(0)), [false, true]);
 +            #[cfg(target_os = "macos")]
 +            {
 +                // The host has files of such numbers where it watches many.
@@ -220,6 +293,25 @@ index d5c51a8f..7007e543 100644
 +                // SAFETY: the file was made by the call above, and nothing else has it.
 +                let high = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(high) };
 +                assert_eq!(ready(&high, Some(0)), [false, true]);
++            }
++            assert_eq!(reads.read(&mut room).expect("read"), 0);
++            assert_eq!(ready(&reads, Some(0)), [false, again]);
++        }
++        // Each that reads a pipe without a wait comes to its end.
++        let (one, writes) = with_name();
++        let other = std::fs::File::open(&name).expect("to read");
++        drop(writes);
++        for mut file in [one, other] {
++            no_wait(file.as_fd()).expect("the flag is set");
++            let before = Instant::now();
++            loop {
++                assert!(before.elapsed() < Duration::from_secs(60), "no end");
++                wait(&[file.as_fd()], Some(1_000));
++                match file.read(&mut [0; 4]) {
++                    Ok(0) => break,
++                    Err(error) => assert_eq!(error.kind(), io::ErrorKind::WouldBlock),
++                    Ok(_) => panic!("nothing was written"),
++                }
 +            }
 +        }
 +        // A wait for what has no name is not cut into pieces.

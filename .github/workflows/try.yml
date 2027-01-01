@@ -4,12 +4,25 @@ on:
     branches: [mac-try]
 permissions:
   contents: read
+env:
+  RUST: 1.100.1
+  BASE: b6f91983f9a270e201d8cdc16280b2cbaf2bbb52
 jobs:
-  probe:
-    runs-on: macos-15
-    timeout-minutes: 5
+  pipes:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - run: cc -o "$RUNNER_TEMP/probe" try/probe2.c && cd "$RUNNER_TEMP" && ./probe
+      - run: |
+          cp try/pipe-reads.patch "$RUNNER_TEMP/piece.patch"
+          git checkout -q --detach "$BASE"
+          git apply "$RUNNER_TEMP/piece.patch"
+          rustup toolchain install "$RUST" --profile minimal
+          rustup run "$RUST" cargo test --locked -p cotl-run -p cotl --lib --test run --test programs --test replay --test serve --no-fail-fast
