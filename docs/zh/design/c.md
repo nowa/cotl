@@ -11,7 +11,16 @@ description: "C 接口：一个头文件和一个库，让 C 程序以及任何�
 
 ## 获取库
 
-从 0.2.4 起，每个版本都为 Linux、macOS 与 Windows 提供压缩包，内含 `cotl.h`、动态库、静态库与许可证。在其他系统上，或需要从源码构建时，运行 `cargo build --release -p cotl-c`。使用静态库的程序要定义 `COTL_STATIC`。
+从 0.2.4 起，每个[版本](https://github.com/nowa/cotl/releases)都为 Linux、macOS 与 Windows 提供压缩包 `cotl-c-VERSION-TARGET`，内含 `cotl.h`、动态库、静态库与许可证，解压到任何文件夹都可以使用。编译器通过 `pkg-config` 找到其中的库，程序运行时按 `rpath` 找到它：
+
+```sh
+export PKG_CONFIG_PATH=FOLDER/lib/pkgconfig
+cc program.c $(pkg-config --cflags --libs cotl) -Wl,-rpath,FOLDER/lib
+```
+
+动态库在 Linux 上是 `libcotl.so.0.2`，在 macOS 上是 `libcotl.0.2.dylib`，因此程序可以使用同一条版本线中的任何版本，不会误用其他版本线。使用 Visual Studio 时，头文件在 `FOLDER\include`，链接 `FOLDER\lib\cotl.dll.lib`，并把 `FOLDER\bin\cotl.dll` 放在程序旁边。链接静态库（`libcotl.a` 或 `cotl_static.lib`）的程序要定义 `COTL_STATIC`。
+
+其他系统可以运行 `cargo build --release -p cotl-c`，从源码构建。
 
 头文件适用于 C11、C++11 及以上，每个函数的用途都写在其中。
 

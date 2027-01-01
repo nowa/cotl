@@ -11,7 +11,16 @@ Where your program can start a child process and its rules need no facts, [`cotl
 
 ## The library
 
-Each release from 0.2.4 on has an archive for Linux, macOS and Windows with `cotl.h`, the shared and the static library, and the licenses. Elsewhere, and from the source, `cargo build --release -p cotl-c` makes it. A program that uses the static library defines `COTL_STATIC`.
+Each [release](https://github.com/nowa/cotl/releases) from 0.2.4 on has an archive for Linux, macOS and Windows, `cotl-c-VERSION-TARGET`, with `cotl.h`, the shared and the static library, and the licenses. It may be unpacked anywhere. A compiler finds the library there by `pkg-config`, and the program by the `rpath`:
+
+```sh
+export PKG_CONFIG_PATH=FOLDER/lib/pkgconfig
+cc program.c $(pkg-config --cflags --libs cotl) -Wl,-rpath,FOLDER/lib
+```
+
+The shared library is `libcotl.so.0.2` on Linux and `libcotl.0.2.dylib` on macOS, so a program takes any version of its line, and no other. With Visual Studio, `FOLDER\include` has the header, `FOLDER\lib\cotl.dll.lib` is what is linked, and `FOLDER\bin\cotl.dll` stands beside the program. A program that links the static library, `libcotl.a` or `cotl_static.lib`, defines `COTL_STATIC`.
+
+For another system, `cargo build --release -p cotl-c` makes the library from the source.
 
 The header is for C11 and C++11 and later. Each function stands there with what it does.
 
