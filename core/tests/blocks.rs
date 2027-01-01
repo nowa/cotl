@@ -2,6 +2,7 @@
 //! value of several lines stands in one, what is told of one that is written wrong, and what
 //! is counted.
 
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use cotl_core::{
@@ -466,6 +467,16 @@ fn the_layout_moves_the_margin_and_nothing_else() {
     }
 }
 
+/// How long this thread has worked: what else the machine does adds next to nothing to it.
+/// Where the system does not say so, it is the time on the wall.
+fn worked() -> Duration {
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    let said = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+    let said = said.and_then(|said| said.split(' ').next()?.parse().ok());
+    let on_the_wall = || BEGAN.get_or_init(Instant::now).elapsed();
+    said.map_or_else(on_the_wall, Duration::from_nanos)
+}
+
 /// A text eight times as long takes eight times as long to read, or to refuse. Of one that
 /// was looked through again for each of its parts it would be 64 times.
 #[test]
@@ -478,9 +489,9 @@ fn a_long_block_is_read_once() {
         }
     };
     let read = |source: &str| {
-        let begun = Instant::now();
+        let begun = worked();
         let _ = read_text(source);
-        begun.elapsed()
+        worked().saturating_sub(begun)
     };
     let wide = " ".repeat(2_000);
     // Values at the head of a line whose end is far away.
@@ -519,7 +530,6 @@ fn a_long_block_is_read_once() {
     for source in sources {
         let (short, long) = (source(125_000), source(1_000_000));
         let least = (0..3).map(|_| read(&short)).min().unwrap_or_default();
-        // A machine with other work makes a reading longer, and none shorter.
         let most = least * 20 + Duration::from_millis(50);
         let is_quick = (0..8).any(|_| read(&long) < most);
         assert!(
