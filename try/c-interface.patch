@@ -606,10 +606,10 @@ index 00000000..a4615121
 +#endif
 diff --git c/c/src/entry.rs w/c/src/entry.rs
 new file mode 100644
-index 00000000..f0bec3b2
+index 00000000..5aec9729
 --- /dev/null
 +++ w/c/src/entry.rs
-@@ -0,0 +1,358 @@
+@@ -0,0 +1,356 @@
 +//! What each function of the interface does around its work: it stops a panic, it tells of a
 +//! wrong use, and it holds an object against its thread and against a second use at once.
 +
@@ -750,11 +750,7 @@ index 00000000..f0bec3b2
 +/// # Safety
 +///
 +/// As [`text`].
-+pub(crate) unsafe fn bytes<'a>(
-+    at: *const u8,
-+    len: usize,
-+    what: &str,
-+) -> Result<&'a [u8], Misuse> {
++pub(crate) unsafe fn bytes<'a>(at: *const u8, len: usize, what: &str) -> Result<&'a [u8], Misuse> {
 +    match at.is_null() {
 +        true if len == 0 => Ok(&[]),
 +        true => Err(Misuse(format!("{what} is NULL, and {len} bytes long"))),
@@ -811,7 +807,9 @@ index 00000000..f0bec3b2
 +    pub(crate) fn hold(&self, what: &str) -> Result<(), Misuse> {
 +        match self.0 == this_thread() {
 +            true => Ok(()),
-+            false => Err(Misuse(format!("{what} is used on another thread than its own"))),
++            false => Err(Misuse(format!(
++                "{what} is used on another thread than its own"
++            ))),
 +        }
 +    }
 +}
@@ -970,10 +968,10 @@ index 00000000..f0bec3b2
 +}
 diff --git c/c/src/file.rs w/c/src/file.rs
 new file mode 100644
-index 00000000..fed07043
+index 00000000..dc22ad05
 --- /dev/null
 +++ w/c/src/file.rs
-@@ -0,0 +1,365 @@
+@@ -0,0 +1,368 @@
 +//! A file that is loaded, with those that it uses.
 +
 +use std::cell::Cell;
@@ -1066,6 +1064,11 @@ index 00000000..fed07043
 +            texts: BTreeMap::new(),
 +            wrong: None,
 +        }
++    }
++
++    /// Whether the function was right.
++    pub(crate) fn held(self) -> Result<BTreeMap<String, String>, Misuse> {
++        self.wrong.map_or(Ok(self.texts), Err)
 +    }
 +
 +    /// What the function wrote.
@@ -1181,14 +1184,11 @@ index 00000000..fed07043
 +            let source = text(source, source_len, "the text of the file")?;
 +            let mut files = OfProgram::new(open, open_user);
 +            let loaded = cotl_core::load(name, source, &host.host, &mut files);
-+            if let Some(wrong) = files.wrong {
-+                return Err(wrong);
-+            }
++            let mut texts = files.held()?;
 +            let loaded = match loaded {
 +                Ok(loaded) => loaded,
 +                Err(all) => return Ok((is::FINDINGS, findings(name, &all))),
 +            };
-+            let mut texts = files.texts;
 +            texts.insert(name.to_owned(), source.to_owned());
 +            let warnings = findings(name, loaded.warnings());
 +            let keeps = loaded.keeps();
@@ -1218,17 +1218,18 @@ index 00000000..fed07043
 +///
 +/// As `cotl.h` says.
 +#[unsafe(no_mangle)]
-+pub unsafe extern "C" fn cotl_file_examples(
-+    file: *const cotl_file,
-+    out: *mut cotl_value,
-+) -> c_int {
++pub unsafe extern "C" fn cotl_file_examples(file: *const cotl_file, out: *mut cotl_value) -> c_int {
 +    // SAFETY: C gives a file and a place.
 +    unsafe {
 +        entry(out, || {
 +            at(file, "the file")?.with(|held| {
 +                let (host, source) = (&held.host, &held.texts[&held.name]);
 +                let all = held.loaded.examples(source, &host.host, &host.zone);
-+                let number = if all.is_empty() { is::DONE } else { is::FINDINGS };
++                let number = if all.is_empty() {
++                    is::DONE
++                } else {
++                    is::FINDINGS
++                };
 +                Ok((number, findings(&held.name, &all)))
 +            })
 +        })
@@ -1341,10 +1342,10 @@ index 00000000..fed07043
 +}
 diff --git c/c/src/host.rs w/c/src/host.rs
 new file mode 100644
-index 00000000..733144de
+index 00000000..3be34729
 --- /dev/null
 +++ w/c/src/host.rs
-@@ -0,0 +1,967 @@
+@@ -0,0 +1,969 @@
 +//! A host: a place, its packs, and the functions of the program for its facts and actions.
 +
 +use std::cell::{Cell, RefCell};
@@ -1706,7 +1707,11 @@ index 00000000..733144de
 +    unsafe {
 +        entry(std::ptr::null_mut(), || {
 +            if let Some(of) = host.as_ref() {
-+                if of.ready.get().is_some_and(|ready| Arc::strong_count(ready) > 1) {
++                if of
++                    .ready
++                    .get()
++                    .is_some_and(|ready| Arc::strong_count(ready) > 1)
++                {
 +                    return Err("a file, a run or rules use the host".into());
 +                }
 +                drop(Box::from_raw(host));
@@ -1750,7 +1755,10 @@ index 00000000..733144de
 +#[derive(Debug)]
 +pub(crate) struct Sites {
 +    near: [Cell<*const Site>; NEAR],
-+    #[expect(clippy::vec_box, reason = "`near` points at them, and they do not move")]
++    #[expect(
++        clippy::vec_box,
++        reason = "`near` points at them, and they do not move"
++    )]
 +    all: RefCell<HashMap<usize, Box<Site>>>,
 +}
 +
@@ -1777,13 +1785,7 @@ index 00000000..733144de
 +    }
 +
 +    #[cold]
-+    fn look(
-+        &self,
-+        ready: &Ready,
-+        act: &Act<'_>,
-+        step: usize,
-+        near: &Cell<*const Site>,
-+    ) -> &Site {
++    fn look(&self, ready: &Ready, act: &Act<'_>, step: usize, near: &Cell<*const Site>) -> &Site {
 +        let mut all = self.all.borrow_mut();
 +        let site = all.entry(step).or_insert_with(|| {
 +            let function = ready.of_name(act.action());
@@ -1960,9 +1962,9 @@ index 00000000..733144de
 +            is::DONE => Some(Ok(value)),
 +            is::FAILED => match failure(&value) {
 +                Ok(failure) => Some(Err(failure)),
-+                Err(Misuse(what)) => {
-+                    Some(Err(self.is_wrong(name, &format!("failed without one: {what}"))))
-+                }
++                Err(Misuse(what)) => Some(Err(
++                    self.is_wrong(name, &format!("failed without one: {what}"))
++                )),
 +            },
 +            is::LATER if may_be_later && matches!(value, Value::None) => None,
 +            is::LATER if may_be_later => {
@@ -2023,7 +2025,8 @@ index 00000000..733144de
 +                None
 +            }
 +            _ => {
-+                let what = "that reads what is kept gives COTL_DONE with the value, or COTL_NOTHING";
++                let what =
++                    "that reads what is kept gives COTL_DONE with the value, or COTL_NOTHING";
 +                self.is_wrong(name, what);
 +                None
 +            }
@@ -2201,9 +2204,9 @@ index 00000000..733144de
 +            match &call.of {
 +                Use::Action { given, .. } => (&**given).get(at).is_some_and(|at| *at != LEFT_OUT),
 +                // To a fact the two are one: what is left out is `none`.
-+                Use::Fact { args, .. } => {
-+                    (&**args).get(at).is_some_and(|arg| !matches!(arg, Value::None))
-+                }
++                Use::Fact { args, .. } => (&**args)
++                    .get(at)
++                    .is_some_and(|arg| !matches!(arg, Value::None)),
 +            }
 +        };
 +        c_int::from(is)
@@ -2444,10 +2447,10 @@ index 00000000..77f801c7
 +}
 diff --git c/c/src/lib.rs w/c/src/lib.rs
 new file mode 100644
-index 00000000..0f635a86
+index 00000000..a7dada69
 --- /dev/null
 +++ w/c/src/lib.rs
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,34 @@
 +//! The C interface of cotl (RFC 0017, "The C interface").
 +//!
 +//! It converts what `cotl-core` and `cotl-rules` take and give, and does nothing else: what a
@@ -2469,6 +2472,7 @@ index 00000000..0f635a86
 +pub mod file;
 +pub mod host;
 +pub mod json;
++pub mod rules;
 +pub mod run;
 +pub mod stop;
 +pub mod value;
@@ -2481,12 +2485,851 @@ index 00000000..0f635a86
 +pub extern "C" fn cotl_version() -> *const std::ffi::c_char {
 +    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
 +}
+diff --git c/c/src/rules.rs w/c/src/rules.rs
+new file mode 100644
+index 00000000..609f5799
+--- /dev/null
++++ w/c/src/rules.rs
+@@ -0,0 +1,833 @@
++//! The rules of some files: the host tells what came, and takes what is to be done.
++
++use std::collections::HashMap;
++use std::ffi::{c_int, c_void};
++use std::sync::Arc;
++use std::sync::atomic::AtomicBool;
++
++use cotl_core::{Act, Duration, Failure, FailureCode, Fallible, Origin, Record, Time, Value};
++use cotl_rules::{
++    Asker, End, Ended, Missed, NotRead, Now, Occurrence, Output, Rule, RuleFacts, Rules, Setup,
++    Source, Start, WhyNot,
++};
++
++use crate::entry::{
++    Gives, Misuse, Owned, at, entry, fails, hand, is, looked_up, nested, place, value_of_failure,
++};
++use crate::file::{OfProgram, cotl_open_fn, findings};
++use crate::host::{By, Program, Ready, Sites, cotl_host};
++use crate::stop::{cotl_stop, word};
++use crate::value::{cotl_value, failure, read, seen};
++
++/// When something happened.
++#[repr(C)]
++#[derive(Clone, Copy, Debug)]
++pub struct cotl_now {
++    passed_us: i64,
++    wall_us: i64,
++}
++
++/// # Safety
++///
++/// `now` is NULL or a moment.
++unsafe fn moment(now: *const cotl_now) -> Result<Now, Misuse> {
++    // SAFETY: the caller says so.
++    let now = unsafe { at(now, "the moment") }?;
++    let wall = Time::at(now.wall_us);
++    Ok(Now {
++        passed: Duration(now.passed_us),
++        wall: wall.ok_or("the time of the wall is in the years 0000 to 9999")?,
++    })
++}
++
++#[derive(Debug)]
++struct Ruled {
++    rules: Rules,
++    sites: Sites,
++    host: Arc<Ready>,
++    stop: Option<Arc<AtomicBool>>,
++    /// What waits for an answer, by its number, and whether it is an element of a stream.
++    asked: HashMap<u64, bool>,
++    /// The highest number that was given so far.
++    highest: u64,
++}
++
++/// `cotl_rules`.
++#[derive(Debug)]
++pub struct cotl_rules(Owned<Ruled>);
++
++impl Program<'_> {
++    fn asked_by(&mut self, by: Asker) {
++        self.by = By {
++            rule: by.rule as u32 + 1,
++            run: by.run.unwrap_or(0),
++        };
++    }
++}
++
++impl RuleFacts for Program<'_> {
++    fn fact(&mut self, by: Asker, name: &str, args: &[Value]) -> Fallible<Value> {
++        self.asked_by(by);
++        cotl_core::Facts::fact(self, name, args)
++    }
++
++    fn fact_of_file(&mut self, by: Asker, file: &str, name: &str) -> Fallible<Value> {
++        self.asked_by(by);
++        cotl_core::Facts::fact_of_file(self, file, name)
++    }
++
++    fn act(&mut self, by: Asker, act: &Act<'_>) -> Option<Fallible<Value>> {
++        self.asked_by(by);
++        cotl_core::Facts::act(self, act)
++    }
++}
++
++/// A record that is given to C, field by field.
++#[derive(Debug, Default)]
++struct Said(Record);
++
++impl Said {
++    fn of(kind: &str) -> Self {
++        Self::default().text("kind", kind)
++    }
++
++    fn with(mut self, name: &str, value: Value) -> Self {
++        self.0.set(name.into(), value);
++        self
++    }
++
++    fn text(self, name: &str, text: &str) -> Self {
++        self.with(name, Value::text(text))
++    }
++
++    /// A number. None of these comes near the end of an int: a host would count for longer than
++    /// any has run.
++    fn number(self, name: &str, number: u64) -> Self {
++        self.with(name, Value::Int(i64::try_from(number).unwrap_or(i64::MAX)))
++    }
++
++    /// A rule, by its number from 1.
++    fn rule(self, rule: usize) -> Self {
++        self.number("rule", rule as u64 + 1)
++    }
++
++    fn at(self, at: &Origin) -> Self {
++        self.text("file", &at.file)
++            .number("line", u64::from(at.line))
++    }
++
++    /// A field that is there where it says something.
++    fn where_some(self, name: &str, value: Value) -> Self {
++        match value {
++            Value::None => self,
++            value => self.with(name, value),
++        }
++    }
++
++    fn value(self) -> Value {
++        Value::Record(self.0)
++    }
++}
++
++fn answered(event: Value, name: &str, answer: Option<Record>, missed: Missed) -> Said {
++    let mut said = Said::of("answer").with("event", event).text("name", name);
++    if let Some(answer) = answer {
++        let mut with = Record::default();
++        for (name, value) in answer.iter() {
++            match name.as_str() {
++                "answer" => said = said.with("answer", value.clone()),
++                _ => with.set(name.clone(), value.clone()),
++            }
++        }
++        said = said.with("with", Value::Record(with));
++    }
++    let missed = [
++        ("busy", missed.busy),
++        ("failed", missed.failed),
++        ("late", missed.late),
++    ];
++    for (name, count) in missed.into_iter().filter(|(_, count)| *count > 0) {
++        said = said.number(name, u64::from(count));
++    }
++    said
++}
++
++fn why_not(why: WhyNot) -> &'static str {
++    match why {
++        WhyNot::Condition { .. } => "its condition does not hold",
++        WhyNot::Full(_) => "its queue is full",
++        WhyNot::GoesOn => "a run of it goes on",
++        WhyNot::Joined => "the event was joined to one that waits",
++        WhyNot::Overtaken => "a later event took its place",
++        WhyNot::Parallel(_) => "as many runs of it go on as may",
++        WhyNot::Waits => "it waits for its turn",
++        _ => "another reason",
++    }
++}
++
++impl Ruled {
++    fn asks(&mut self, number: u64, is_element: bool) {
++        self.asked.insert(number, is_element);
++        self.highest = self.highest.max(number);
++    }
++
++    /// What the rules say, as `cotl.h` lists it.
++    fn said(&mut self, output: Output) -> Value {
++        let said = match output {
++            Output::Keep { file, state, .. } => Said::of("keep")
++                .text("file", &file)
++                .with("state", Value::bytes(state.bytes())),
++            Output::Call {
++                number,
++                run,
++                action,
++                args,
++                at,
++                deferred,
++                ..
++            } => {
++                self.asks(number, false);
++                let said = Said::of("call").number("call", number).number("run", run);
++                let said = said
++                    .text("do", &action)
++                    .with("with", Value::Record(args))
++                    .at(&at);
++                match deferred {
++                    true => said.with("deferred", Value::bool(true)),
++                    false => said,
++                }
++            }
++            Output::Open {
++                stream,
++                run,
++                fact,
++                args,
++                ..
++            } => Said::of("open")
++                .number("stream", stream)
++                .number("run", run)
++                .text("name", &fact)
++                .with("args", Value::list(args)),
++            Output::Next { number, stream, .. } => {
++                self.asks(number, true);
++                Said::of("next")
++                    .number("call", number)
++                    .number("stream", stream)
++            }
++            Output::Close { stream, .. } => Said::of("close").number("stream", stream),
++            Output::GiveUp { number, .. } => {
++                self.asked.remove(&number);
++                Said::of("give_up").number("call", number)
++            }
++            Output::Answer {
++                event,
++                name,
++                answer,
++                missed,
++                ..
++            } => answered(event, &name, answer, missed),
++            Output::Began {
++                run,
++                rule,
++                event,
++                goes_on,
++                id,
++                ..
++            } => {
++                let said = Said::of("began").number("run", run).rule(rule);
++                let said = said.where_some("event", event).where_some("id", id);
++                match goes_on {
++                    true => said.with("goes_on", Value::bool(true)),
++                    false => said,
++                }
++            }
++            Output::Ended {
++                run,
++                rule,
++                how,
++                gave,
++                ..
++            } => {
++                let said = Said::of("ended").number("run", run).rule(rule);
++                match how {
++                    Ended::Done => said.text("how", "done").with("gives", gave),
++                    Ended::Failed(failure) => {
++                        let said = said.text("how", "failed");
++                        said.with("failure", value_of_failure(&failure))
++                    }
++                    Ended::Stands => said.text("how", "stands"),
++                    _ => said.text("how", "stopped"),
++                }
++            }
++            Output::ConditionFailed {
++                rule,
++                event,
++                failure,
++                ..
++            } => Said::of("condition_failed")
++                .rule(rule)
++                .where_some("event", event)
++                .with("failure", value_of_failure(&failure)),
++            Output::NotSetOff {
++                rule, event, why, ..
++            } => {
++                let said = Said::of("not_set_off").rule(rule);
++                said.where_some("event", event).text("why", why_not(why))
++            }
++            Output::Circles { rule, elements, .. } => {
++                Said::of("circles").rule(rule).with("elements", elements)
++            }
++            Output::Overfull { rule, most, .. } => {
++                Said::of("overfull").rule(rule).number("most", most)
++            }
++            Output::LetGo {
++                file,
++                line,
++                why,
++                id,
++                ..
++            } => {
++                let said = Said::of("let_go").text("file", &file);
++                let said = said.where_some("line", line.map_or(Value::None, Value::Int));
++                said.text("why", &why).where_some("id", id)
++            }
++            // No call of this host outlasts it, and no state says so of another's.
++            Output::Awaits { .. } => unreachable!("no call outlasts this host"),
++            _ => unreachable!("an output of this version"),
++        };
++        said.value()
++    }
++}
++
++/// A file as the host gives it.
++struct Given {
++    name: String,
++    text: String,
++    state: Option<Vec<u8>>,
++}
++
++fn given(files: &Value) -> Result<Vec<Given>, Misuse> {
++    let wrong = "the files are a list of records with `name`, `text` and, where there is one, `state`, which is bytes";
++    let Value::List(files) = files else {
++        return Err(wrong.into());
++    };
++    let one = |file: &Value| {
++        let Value::Record(file) = file else {
++            return None;
++        };
++        let text = |name: &str| match file.get_str(name) {
++            Some(Value::Text(text)) => Some(text.as_str().to_owned()),
++            _ => None,
++        };
++        let state = match file.get_str("state") {
++            None | Some(Value::None) => None,
++            Some(Value::Bytes(state)) => Some(state.as_slice().to_vec()),
++            Some(_) => return None,
++        };
++        Some(Given {
++            name: text("name")?,
++            text: text("text")?,
++            state,
++        })
++    };
++    let all: Option<Vec<_>> = files.iter().map(one).collect();
++    all.ok_or_else(|| wrong.into())
++}
++
++/// Why the rules could not be made.
++fn not_read(why: NotRead) -> Result<Gives, Misuse> {
++    let bad = |file: &str, line: Option<u32>, message: String| {
++        let failure = Failure::new(FailureCode::BadInput, message);
++        let Value::Record(said) = value_of_failure(&failure) else {
++            unreachable!("a failure is a record")
++        };
++        let said = Said(said).text("file", file);
++        let said = match line {
++            Some(line) => said.number("line", u64::from(line)),
++            None => said,
++        };
++        Ok((is::FAILED, said.value()))
++    };
++    let message = why.to_string();
++    match why {
++        NotRead::Files(files) => {
++            let mut all = Vec::new();
++            for (name, of) in &files {
++                if let Value::List(of) = findings(name, of) {
++                    all.extend(of.iter().cloned());
++                }
++            }
++            Ok((is::FINDINGS, Value::list(all)))
++        }
++        NotRead::State { file, .. } => bad(&file, None, message),
++        NotRead::Clock { file, line, .. } => bad(&file, Some(line), message),
++        _ => Err(Misuse(message)),
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[expect(
++    clippy::too_many_arguments,
++    reason = "what rules are made from is so much"
++)]
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_new(
++    host: *const cotl_host,
++    files: *const cotl_value,
++    open: Option<cotl_open_fn>,
++    open_user: *mut c_void,
++    stop: *const cotl_stop,
++    now: *const cotl_now,
++    rules: *mut *mut cotl_rules,
++    out: *mut cotl_value,
++) -> c_int {
++    // SAFETY: C gives a host, a value, a word or NULL, a moment and places.
++    unsafe {
++        entry(out, || {
++            place(rules, "the rules")?;
++            let host = at(host, "the host")?.ready()?.clone();
++            let (files, now, stop) = (seen(files, given)??, moment(now)?, word(stop));
++            let sources: Vec<_> = files
++                .iter()
++                .map(|file| Source {
++                    name: &file.name,
++                    text: &file.text,
++                })
++                .collect();
++            let mut used = OfProgram::new(open, open_user);
++            let mut states = |name: &str| {
++                let of = files.iter().find(|file| file.name == name);
++                Ok(of.and_then(|file| file.state.clone()))
++            };
++            let mut setup = Setup::new(host.host.clone(), host.zone, &mut used, &mut states);
++            if let Some(stop) = &stop {
++                setup = setup.stop_at(stop.clone());
++            }
++            let made = Rules::new(&sources, setup, now);
++            used.held()?;
++            match made {
++                Ok(made) => {
++                    let ruled = Ruled {
++                        rules: made,
++                        sites: Sites::default(),
++                        host,
++                        stop,
++                        asked: HashMap::new(),
++                        highest: 0,
++                    };
++                    hand(rules, cotl_rules(Owned::new("the rules", ruled)));
++                    Ok((is::DONE, Value::None))
++                }
++                Err(why) => not_read(why),
++            }
++        })
++    }
++}
++
++fn listed((at, rule): (usize, &Rule)) -> Value {
++    let said = Said::default().number("number", at as u64 + 1);
++    let said = said.text("file", &rule.file);
++    let said = said.number("line", u64::from(rule.head.line));
++    let said = said.text("head", &rule.head.said);
++    let said = match &rule.action {
++        Some(action) => said.text("action", action),
++        None => said,
++    };
++    let events = rule.head.events.iter().map(|event| {
++        let asked = event.asked.clone().unwrap_or_default();
++        let said = Said::default().text("name", &event.event);
++        said.where_some("asked", asked).value()
++    });
++    said.with("events", Value::list(events.collect())).value()
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_list(rules: *const cotl_rules, out: *mut cotl_value) -> c_int {
++    // SAFETY: C gives rules and a place.
++    unsafe {
++        entry(out, || {
++            at(rules, "the rules")?.0.look(|ruled| {
++                let all = ruled.rules.rules().iter().enumerate().map(listed);
++                (is::DONE, Value::list(all.collect()))
++            })
++        })
++    }
++}
++
++/// The event that a host tells of.
++fn occurrence(event: &Value, rules: usize) -> Result<Occurrence, Misuse> {
++    let Value::Record(event) = event else {
++        return Err("an event is a record with `name`".into());
++    };
++    let Some(Value::Text(name)) = event.get_str("name") else {
++        return Err("the `name` of an event is a text".into());
++    };
++    let fields = match event.get_str("fields") {
++        None | Some(Value::None) => Record::default(),
++        Some(Value::Record(fields)) => fields.clone(),
++        Some(_) => return Err("the `fields` of an event are a record".into()),
++    };
++    let mut came = Occurrence::new(name.as_str(), fields);
++    if let Some(id) = event.get_str("id") {
++        came = came.id(id.clone());
++    }
++    came = match event.get_str("awaited") {
++        None | Some(Value::None) => came,
++        Some(is @ Value::Bool(_)) => came.awaited(is.holds()),
++        Some(_) => return Err("`awaited` is a bool".into()),
++    };
++    let number = |number: &Value| match number {
++        Value::Int(number) => {
++            let at = usize::try_from(*number)
++                .ok()
++                .filter(|at| (1..=rules).contains(at));
++            at.map(|at| at - 1)
++        }
++        _ => None,
++    };
++    match event.get_str("rules") {
++        None | Some(Value::None) => Ok(came),
++        Some(Value::List(all)) => {
++            let all: Option<Vec<_>> = all.iter().map(number).collect();
++            let all = all.ok_or("`rules` are numbers that `cotl_rules_list` gives")?;
++            Ok(came.for_rules(all))
++        }
++        Some(_) => Err("`rules` is a list of numbers".into()),
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_event(
++    rules: *mut cotl_rules,
++    event: *const cotl_value,
++    now: *const cotl_now,
++    out: *mut cotl_value,
++) -> c_int {
++    // SAFETY: C gives rules, a value, a moment and a place.
++    unsafe {
++        entry(out, || {
++            let (event, now) = (read(event)?, moment(now)?);
++            at(rules, "the rules")?.0.with(|ruled| {
++                let came = occurrence(&event, ruled.rules.rules().len())?;
++                let is_answered = ruled.rules.event(came, now);
++                let is_answered = is_answered.map_err(|no| Misuse(no.to_string()))?;
++                Ok((is::DONE, Value::bool(is_answered)))
++            })
++        })
++    }
++}
++
++/// Tells the rules something, and gives nothing back.
++///
++/// # Safety
++///
++/// `rules` is NULL or rules that were not freed, and `now` is NULL or a moment.
++unsafe fn tells(
++    rules: *mut cotl_rules,
++    now: *const cotl_now,
++    tell: impl FnOnce(&mut Ruled, Now) -> Result<(), Misuse>,
++) -> c_int {
++    // SAFETY: the caller says so, and nothing is written.
++    unsafe {
++        entry(std::ptr::null_mut(), || {
++            let now = moment(now)?;
++            at(rules, "the rules")?.0.with(|ruled| tell(ruled, now))?;
++            Ok((is::DONE, Value::None))
++        })
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_cancel(
++    rules: *mut cotl_rules,
++    id: *const cotl_value,
++    now: *const cotl_now,
++    was: *mut c_int,
++) -> c_int {
++    // SAFETY: C gives rules, a value, a moment and a place.
++    unsafe {
++        tells(rules, now, |ruled, now| {
++            let waited = ruled.rules.cancel(&read(id)?, now);
++            if !was.is_null() {
++                was.write(c_int::from(waited));
++            }
++            Ok(())
++        })
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_changed(rules: *mut cotl_rules, now: *const cotl_now) -> c_int {
++    // SAFETY: C gives rules and a moment.
++    unsafe {
++        tells(rules, now, |ruled, now| {
++            ruled.rules.facts_changed(now);
++            Ok(())
++        })
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_time(rules: *mut cotl_rules, now: *const cotl_now) -> c_int {
++    // SAFETY: C gives rules and a moment.
++    unsafe {
++        tells(rules, now, |ruled, now| {
++            ruled.rules.time_passed(now);
++            Ok(())
++        })
++    }
++}
++
++/// The run that a host starts.
++fn start_of(start: &Value) -> Result<Start, Misuse> {
++    let wrong =
++        "a start is a record with `file`, `action` and, where they are said, `args` and `id`";
++    let Value::Record(start) = start else {
++        return Err(wrong.into());
++    };
++    let (Some(Value::Text(file)), Some(Value::Text(action))) =
++        (start.get_str("file"), start.get_str("action"))
++    else {
++        return Err(wrong.into());
++    };
++    let args = match start.get_str("args") {
++        None | Some(Value::None) => Record::default(),
++        Some(Value::Record(args)) => args.clone(),
++        Some(_) => return Err("the `args` of a start are a record".into()),
++    };
++    let of = Start::new(file.as_str(), action.as_str(), args);
++    Ok(match start.get_str("id") {
++        Some(id) => of.id(id.clone()),
++        None => of,
++    })
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_start(
++    rules: *mut cotl_rules,
++    start: *const cotl_value,
++    now: *const cotl_now,
++    run: *mut u64,
++    out: *mut cotl_value,
++) -> c_int {
++    // SAFETY: C gives rules, a value, a moment and places.
++    unsafe {
++        entry(out, || {
++            let (start, now) = (seen(start, start_of)??, moment(now)?);
++            at(rules, "the rules")?.0.with(|ruled| {
++                let number = ruled.rules.start(start, now);
++                let number = number.map_err(|why| Misuse(why.to_string()))?;
++                if !run.is_null() {
++                    run.write(number);
++                }
++                Ok((is::DONE, Value::None))
++            })
++        })
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_stop(
++    rules: *mut cotl_rules,
++    run: u64,
++    now: *const cotl_now,
++) -> c_int {
++    // SAFETY: C gives rules and a moment.
++    unsafe {
++        tells(rules, now, |ruled, now| {
++            ruled.rules.stop(run, now);
++            Ok(())
++        })
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_answer(
++    rules: *mut cotl_rules,
++    number: u64,
++    reply: c_int,
++    value: *const cotl_value,
++    now: *const cotl_now,
++) -> c_int {
++    // SAFETY: C gives rules, a value or NULL, and a moment.
++    unsafe {
++        tells(rules, now, |ruled, now| {
++            let value = match value.is_null() {
++                true => Value::None,
++                false => read(value)?,
++            };
++            let Some(is_element) = ruled.asked.get(&number).copied() else {
++                // What was given up may be answered still, as it may be on its way.
++                return match (1..=ruled.highest).contains(&number) {
++                    true => Ok(()),
++                    false => Err(format!("nothing was asked as {number}").into()),
++                };
++            };
++            match (reply, is_element) {
++                (is::GAVE, true) => ruled.rules.next_element(number, Ok(Some(value)), now),
++                (is::ENDED, true) => ruled.rules.next_element(number, Ok(None), now),
++                (is::FAILED, true) => ruled.rules.next_element(number, Err(failure(&value)?), now),
++                (is::GAVE, false) => ruled.rules.call_ended(number, Ok(value), now),
++                (is::FAILED, false) => ruled.rules.call_ended(number, Err(failure(&value)?), now),
++                _ => return Err(format!("{reply} is no answer to what was asked").into()),
++            }
++            ruled.asked.remove(&number);
++            Ok(())
++        })
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_next(
++    rules: *mut cotl_rules,
++    user: *mut c_void,
++    out: *mut cotl_value,
++) -> c_int {
++    // SAFETY: C gives rules and a place.
++    unsafe {
++        entry(out, || {
++            at(rules, "the rules")?.0.work(|ruled| {
++                let (host, stop) = (ruled.host.clone(), ruled.stop.clone());
++                let mut program = Program::new(&host, &ruled.sites, user);
++                program.stop = stop.as_deref();
++                let output = match nested(|| ruled.rules.next_output(&mut program)) {
++                    Ok(output) => output,
++                    Err(too_deep) => return Ok(Ok(fails(&too_deep))),
++                };
++                let output = match program.held(output) {
++                    Ok(output) => output,
++                    Err(wrong) => return Ok(Err(wrong)),
++                };
++                Ok(Ok(match output {
++                    Some(output) => (is::DONE, ruled.said(output)),
++                    None => (is::NOTHING, Value::None),
++                }))
++            })
++        })
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_not_kept(
++    rules: *mut cotl_rules,
++    file: *const std::ffi::c_char,
++    len: usize,
++) -> c_int {
++    // SAFETY: C gives rules and a name, and nothing is written.
++    unsafe {
++        entry(std::ptr::null_mut(), || {
++            let file = crate::entry::text(file, len, "the name of the file")?;
++            at(rules, "the rules")?.0.with(|ruled| {
++                if ruled.rules.loaded(file).is_none() {
++                    return Err(format!("the rules have no file `{file}`").into());
++                }
++                ruled.rules.not_kept(file);
++                Ok((is::DONE, Value::None))
++            })
++        })
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_wake(rules: *const cotl_rules, passed_us: *mut i64) -> c_int {
++    // SAFETY: C gives rules and a place.
++    unsafe {
++        let wake = looked_up(None, || {
++            at(rules, "the rules")?
++                .0
++                .look(|ruled| ruled.rules.wake_at())
++        });
++        if let (Some(wake), false) = (wake, passed_us.is_null()) {
++            passed_us.write(wake.0);
++        }
++        c_int::from(wake.is_some())
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_end(
++    rules: *mut cotl_rules,
++    leaves_kept: c_int,
++    now: *const cotl_now,
++) -> c_int {
++    let how = match leaves_kept != 0 {
++        true => End::WaitingStand,
++        false => End::All,
++    };
++    // SAFETY: C gives rules and a moment.
++    unsafe {
++        tells(rules, now, |ruled, now| {
++            ruled.rules.end(how, now);
++            Ok(())
++        })
++    }
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_over(rules: *const cotl_rules) -> c_int {
++    // SAFETY: C gives rules.
++    let is_over = looked_up(false, || unsafe {
++        at(rules, "the rules")?
++            .0
++            .look(|ruled| ruled.rules.is_over())
++    });
++    c_int::from(is_over)
++}
++
++/// # Safety
++///
++/// As `cotl.h` says.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn cotl_rules_free(rules: *mut cotl_rules) -> c_int {
++    // SAFETY: C gives rules that it did not free, or NULL.
++    unsafe {
++        entry(std::ptr::null_mut(), || {
++            if let Some(of) = rules.as_ref() {
++                of.0.may_go()?;
++                drop(Box::from_raw(rules));
++            }
++            Ok((is::DONE, Value::None))
++        })
++    }
++}
 diff --git c/c/src/run.rs w/c/src/run.rs
 new file mode 100644
-index 00000000..aa06b32a
+index 00000000..19902983
 --- /dev/null
 +++ w/c/src/run.rs
-@@ -0,0 +1,565 @@
+@@ -0,0 +1,566 @@
 +//! A run: it goes on until it ends or needs the host, and the host answers.
 +
 +use std::ffi::{c_char, c_int, c_void};
@@ -2495,9 +3338,7 @@ index 00000000..aa06b32a
 +use std::sync::atomic::AtomicBool;
 +
 +use cotl_core::tools::{self, write_sent};
-+use cotl_core::{
-+    Duration, Failure, FailureCode, Needs, Record, Reply, Run, Sent, Value, Waiting,
-+};
++use cotl_core::{Duration, Failure, FailureCode, Needs, Record, Reply, Run, Sent, Value, Waiting};
 +
 +use crate::entry::{
 +    Gives, Misuse, Owned, at, entry, fails, hand, is, lent, looked_up, nested, nothing_lent, place,
@@ -2700,7 +3541,9 @@ index 00000000..aa06b32a
 +            _ if !self.has_begun => "the run has not begun",
 +            is::NEEDS_NEXT | is::NEEDS_CLOSE => "the run reads a stream",
 +            _ if self.run.side_by_side() => "the run has several calls that go on side by side",
-+            is::NEEDS_CALL => "the call that the run waits for is one of a deferred step, or the run reads a stream",
++            is::NEEDS_CALL => {
++                "the call that the run waits for is one of a deferred step, or the run reads a stream"
++            }
 +            _ => "the run reads a stream, or is being ended",
 +        }
 +    }
@@ -2985,7 +3828,8 @@ index 00000000..aa06b32a
 +    let rest = saved.strip_prefix(MARK).ok_or_else(no_run)?;
 +    let (hash, rest) = rest.split_once(' ').ok_or_else(no_run)?;
 +    if hash != held.hash {
-+        let message = "the file, or one that it uses, is another one than when the run was put away";
++        let message =
++            "the file, or one that it uses, is another one than when the run was put away";
 +        return Err(Failure::new(FailureCode::Refused, message));
 +    }
 +    let bytes = tools::read_base64(rest).ok_or_else(no_run)?;
@@ -3143,10 +3987,10 @@ index 00000000..a5807db1
 +}
 diff --git c/c/src/tests/beside.rs w/c/src/tests/beside.rs
 new file mode 100644
-index 00000000..01b6e621
+index 00000000..f69cc2f3
 --- /dev/null
 +++ w/c/src/tests/beside.rs
-@@ -0,0 +1,340 @@
+@@ -0,0 +1,349 @@
 +//! The same files at the two interfaces: a host in Rust, and the same host through the functions
 +//! of C. What each run asks, gives and counts is the same, whether an action is done at once or
 +//! later.
@@ -3204,7 +4048,8 @@ index 00000000..01b6e621
 +    }
 +
 +    fn act(&mut self, name: &str, args: &Record) -> Fallible<Value> {
-+        self.asked.push(format!("{name} {}", shown(&Value::Record(args.clone()))));
++        self.asked
++            .push(format!("{name} {}", shown(&Value::Record(args.clone()))));
 +        let fails = |code: &str, message: &str| Failure::new(FailureCode::named(code), message);
 +        match name {
 +            "echo" => Ok(args.get_str("value").cloned().unwrap_or_default()),
@@ -3245,7 +4090,11 @@ index 00000000..01b6e621
 +        }
 +    }
 +
-+    fn next(&mut self, stream: u32, opens: Option<(String, i64)>) -> Result<Option<Value>, Box<Failure>> {
++    fn next(
++        &mut self,
++        stream: u32,
++        opens: Option<(String, i64)>,
++    ) -> Result<Option<Value>, Box<Failure>> {
 +        if let Some((name, n)) = opens {
 +            self.asked.push(format!("{name}({n}) opens"));
 +            self.streams.insert(stream, (name, n, 0));
@@ -3307,7 +4156,9 @@ index 00000000..01b6e621
 +        let needs = run.go(answer.take(), &mut desk, &Ahead(0));
 +        answer = Some(match needs {
 +            Needs::Done(value) => break format!("done {}", shown(&value)),
-+            Needs::Failed(failure) => break format!("failed {}", shown(&value_of_failure(&failure))),
++            Needs::Failed(failure) => {
++                break format!("failed {}", shown(&value_of_failure(&failure)));
++            }
 +            Needs::Call {
 +                id, action, args, ..
 +            } => {
@@ -3405,7 +4256,8 @@ index 00000000..01b6e621
 +}
 +
 +fn by_c(source: &str, later: usize) -> Came {
-+    let mut functions: Vec<(&str, cotl_fn)> = vec![("ticks", fact), ("folder", fact), ("mark.*", fact)];
++    let mut functions: Vec<(&str, cotl_fn)> =
++        vec![("ticks", fact), ("folder", fact), ("mark.*", fact)];
 +    functions.extend(["say", "echo", "flaky", "boom", "big"].map(|name| (name, act as cotl_fn)));
 +    let host = host_at(PLACE, &[DESK], &functions);
 +    let (gave, file) = load(host, source, None);
@@ -3421,7 +4273,8 @@ index 00000000..01b6e621
 +    let ended = unsafe {
 +        loop {
 +            let user = (&raw mut desk).cast();
-+            let (number, gave) = of(|out| cotl_run_go(run.0, user, id, reply, &raw const value, out));
++            let (number, gave) =
++                of(|out| cotl_run_go(run.0, user, id, reply, &raw const value, out));
 +            crate::value::cotl_drop(&raw mut value);
 +            id = cotl_need_id(run.0);
 +            let mut len = 0;
@@ -3489,21 +4342,22 @@ index 00000000..01b6e621
 +}
 diff --git c/c/src/tests/header.rs w/c/src/tests/header.rs
 new file mode 100644
-index 00000000..63af3d56
+index 00000000..9ec1cd40
 --- /dev/null
 +++ w/c/src/tests/header.rs
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,166 @@
 +//! `cotl.h` is written by hand. What it says of each function is held to the code here.
 +
 +use std::collections::BTreeMap;
 +
 +const HEADER: &str = include_str!("../../include/cotl.h");
 +
-+const SOURCES: [&str; 7] = [
++const SOURCES: [&str; 8] = [
 +    include_str!("../lib.rs"),
 +    include_str!("../file.rs"),
 +    include_str!("../host.rs"),
 +    include_str!("../json.rs"),
++    include_str!("../rules.rs"),
 +    include_str!("../run.rs"),
 +    include_str!("../stop.rs"),
 +    include_str!("../value.rs"),
@@ -3514,7 +4368,10 @@ index 00000000..63af3d56
 +    let written = written.trim();
 +    let stars = written.matches('*').count();
 +    let is_const = written.starts_with("const ");
-+    let name = written.trim_start_matches("const ").split([' ', '*']).next();
++    let name = written
++        .trim_start_matches("const ")
++        .split([' ', '*'])
++        .next();
 +    let name = match name.expect("a name") {
 +        "int" => "c_int",
 +        "char" => "c_char",
@@ -3530,7 +4387,11 @@ index 00000000..63af3d56
 +    let mut is = String::new();
 +    for star in 0..stars {
 +        // `const char **` is a place for a pointer to what does not change.
-+        is.push_str(if is_const && star + 1 == stars { "*const " } else { "*mut " });
++        is.push_str(if is_const && star + 1 == stars {
++            "*const "
++        } else {
++            "*mut "
++        });
 +    }
 +    is + name
 +}
@@ -3546,7 +4407,11 @@ index 00000000..63af3d56
 +    let mut text = String::new();
 +    // Comments say nothing of a type.
 +    for (at, part) in HEADER.split("/*").enumerate() {
-+        text.push_str(if at == 0 { part } else { part.split_once("*/").expect("an end").1 });
++        text.push_str(if at == 0 {
++            part
++        } else {
++            part.split_once("*/").expect("an end").1
++        });
 +    }
 +    let declared = text.split("COTL_API ").skip(1).filter_map(|rest| {
 +        let (head, rest) = rest.split_once('(')?;
@@ -3567,7 +4432,9 @@ index 00000000..63af3d56
 +    let mut all = BTreeMap::new();
 +    for source in SOURCES {
 +        for rest in source.split("#[unsafe(no_mangle)]\npub ").skip(1) {
-+            let rest = rest.trim_start_matches("unsafe ").trim_start_matches("extern \"C\" fn ");
++            let rest = rest
++                .trim_start_matches("unsafe ")
++                .trim_start_matches("extern \"C\" fn ");
 +            let (name, rest) = rest.split_once('(').expect("arguments");
 +            let (args, rest) = rest.split_once(") -> ").expect("what it gives");
 +            let mut types = vec![of_rust(rest.split_once(" {").expect("a body").0)];
@@ -3589,7 +4456,7 @@ index 00000000..63af3d56
 +    }
 +    let only: Vec<_> = header
 +        .keys()
-+        .filter(|name| !code.contains_key(*name) && !name.starts_with("cotl_rules_"))
++        .filter(|name| !code.contains_key(*name))
 +        .collect();
 +    assert_eq!(only, [""; 0], "the code has none of these");
 +}
@@ -3598,16 +4465,27 @@ index 00000000..63af3d56
 +fn the_header_says_the_version_and_the_numbers() {
 +    let number = |name: &str| {
 +        let line = HEADER.lines().find_map(|line| {
-+            let rest = line.trim_start().trim_start_matches("#define ").strip_prefix(name)?;
++            let rest = line
++                .trim_start()
++                .trim_start_matches("#define ")
++                .strip_prefix(name)?;
 +            let rest = rest.trim_start_matches([' ', '=']);
-+            let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
++            let end = rest
++                .find(|c: char| !c.is_ascii_digit())
++                .unwrap_or(rest.len());
 +            rest[..end].parse::<i32>().ok()
 +        });
 +        line.unwrap_or_else(|| panic!("no {name}"))
 +    };
 +    let version = ["MAJOR", "MINOR", "PATCH"].map(|part| number(&format!("COTL_VERSION_{part}")));
-+    let of_crate = env!("CARGO_PKG_VERSION").split('-').next().expect("a version");
-+    let of_crate: Vec<i32> = of_crate.split('.').map(|part| part.parse().unwrap()).collect();
++    let of_crate = env!("CARGO_PKG_VERSION")
++        .split('-')
++        .next()
++        .expect("a version");
++    let of_crate: Vec<i32> = of_crate
++        .split('.')
++        .map(|part| part.parse().unwrap())
++        .collect();
 +    assert_eq!(version.to_vec(), of_crate);
 +    use crate::entry::is;
 +    let numbers = [
@@ -3636,10 +4514,10 @@ index 00000000..63af3d56
 +}
 diff --git c/c/src/tests/hosts.rs w/c/src/tests/hosts.rs
 new file mode 100644
-index 00000000..7fcb8efe
+index 00000000..6c43cf9c
 --- /dev/null
 +++ w/c/src/tests/hosts.rs
-@@ -0,0 +1,351 @@
+@@ -0,0 +1,394 @@
 +use super::*;
 +use crate::file::{cotl_file_compute, cotl_file_effects, cotl_file_examples};
 +use crate::host::{cotl_host_keeps, cotl_host_zone};
@@ -3653,7 +4531,9 @@ index 00000000..7fcb8efe
 +    // SAFETY: what is given stands for as long as the calls go on.
 +    unsafe {
 +        let ((place, place_len), (pack, pack_len)) = (c(PLACE), c(PACK));
-+        done(of(|out| cotl_host_new(place, place_len, &raw mut host, out)));
++        done(of(|out| {
++            cotl_host_new(place, place_len, &raw mut host, out)
++        }));
 +        done(of(|out| cotl_host_pack(host, pack, pack_len, out)));
 +        for (name, function) in functions {
 +            let (name, len) = c(name);
@@ -3678,7 +4558,10 @@ index 00000000..7fcb8efe
 +    );
 +    let mut more = FUNCTIONS.to_vec();
 +    more.push(("hp.ad", hp_add));
-+    assert_eq!(misuse(readied(&more)), "no pack has a fact or an action `hp.ad`");
++    assert_eq!(
++        misuse(readied(&more)),
++        "no pack has a fact or an action `hp.ad`"
++    );
 +}
 +
 +#[test]
@@ -3688,8 +4571,14 @@ index 00000000..7fcb8efe
 +    unsafe {
 +        let (name, len) = c("show");
 +        let again = |out| cotl_host_fn(host, name, len, Some(show), null_mut(), out);
-+        assert_eq!(misuse(of(again)), "the host is ready, and does not change any more");
-+        assert_eq!(misuse(of(|out| cotl_host_ready(host, out))), "the host is ready already");
++        assert_eq!(
++            misuse(of(again)),
++            "the host is ready, and does not change any more"
++        );
++        assert_eq!(
++            misuse(of(|out| cotl_host_ready(host, out))),
++            "the host is ready already"
++        );
 +        assert_eq!(cotl_host_zone(host, None, null_mut()), is::MISUSE);
 +        assert_eq!(cotl_host_keeps(host, None, None, null_mut()), is::MISUSE);
 +        assert_eq!(cotl_host_free(host), is::DONE);
@@ -3708,11 +4597,18 @@ index 00000000..7fcb8efe
 +        let gave = misuse(of(|out| cotl_host_pack(host, pack, len, out)));
 +        assert!(gave.starts_with("the pack: "), "{gave}");
 +        let (gave, file) = load(host, "let x = 1", None);
-+        assert_eq!(misuse(gave), "the host is not ready: `cotl_host_ready` comes first");
++        assert_eq!(
++            misuse(gave),
++            "the host is not ready: `cotl_host_ready` comes first"
++        );
 +        assert!(file.is_null());
 +        let (name, len) = c("show");
-+        misuse(of(|out| cotl_host_fn(host, name, len, None, null_mut(), out)));
-+        done(of(|out| cotl_host_fn(host, name, len, Some(show), null_mut(), out)));
++        misuse(of(|out| {
++            cotl_host_fn(host, name, len, None, null_mut(), out)
++        }));
++        done(of(|out| {
++            cotl_host_fn(host, name, len, Some(show), null_mut(), out)
++        }));
 +        let twice = of(|out| cotl_host_fn(host, name, len, Some(show), null_mut(), out));
 +        assert_eq!(misuse(twice), "`show` has a function already");
 +        cotl_host_free(host);
@@ -3729,7 +4625,9 @@ index 00000000..7fcb8efe
 +    let (main, len) = c("main");
 +    // SAFETY: as above.
 +    unsafe {
-+        done(of(|out| cotl_run_start(file, main, len, null(), &raw mut run, out)));
++        done(of(|out| {
++            cotl_run_start(file, main, len, null(), &raw mut run, out)
++        }));
 +        assert_eq!(cotl_host_free(host), is::MISUSE);
 +        assert_eq!(cotl_file_free(file), is::DONE);
 +        // The run has a hold of its file, and so of the host.
@@ -3766,7 +4664,10 @@ index 00000000..7fcb8efe
 +    let (number, failure) = compute(&file, "wrong");
 +    assert_eq!(number, is::FAILED);
 +    let said = shown(&failure);
-+    assert!(said.contains(r#"by: "language""#) && said.ends_with("final: false}"), "{said}");
++    assert!(
++        said.contains(r#"by: "language""#) && said.ends_with("final: false}"),
++        "{said}"
++    );
 +    assert_eq!(misuse(compute(&file, "no")), "the file has no `let no`");
 +}
 +
@@ -3800,7 +4701,10 @@ index 00000000..7fcb8efe
 +        is::FAILED
 +    }
 +    let all: [(cotl_fn, &str); 4] = [
-+        (nan, "the function of `hp` gave: a num is a number, and not infinite"),
++        (
++            nan,
++            "the function of `hp` gave: a num is a number, and not infinite",
++        ),
 +        (
 +            nine,
 +            "the function of `hp` gave 9, and not COTL_DONE, COTL_FAILED or COTL_LATER",
@@ -3923,7 +4827,10 @@ index 00000000..7fcb8efe
 +    let (gave, none) = using("no.cotl");
 +    assert!(none.is_null());
 +    let said = shown(&gave.1);
-+    assert!(said.contains("main.cotl names no.cotl, which is not there"), "{said}");
++    assert!(
++        said.contains("main.cotl names no.cotl, which is not there"),
++        "{said}"
++    );
 +    let (gave, none) = using("wrong.cotl");
 +    assert!(none.is_null());
 +    assert_eq!(
@@ -3953,20 +4860,34 @@ index 00000000..7fcb8efe
 +
 +        let text = Value::text("2027-01-01T00:00:00Z");
 +        let (text, (name, len)) = (lend(&text), c("at"));
-+        let time = done(of(|out| cotl_from_wire(host, name, len, &raw const text, out)));
++        let time = done(of(|out| {
++            cotl_from_wire(host, name, len, &raw const text, out)
++        }));
 +        assert!(matches!(time, Value::Time(_)), "{}", shown(&time));
 +        let time = owned(time);
-+        let text = done(of(|out| cotl_to_wire(host, name, len, &raw const time, out)));
-+        assert!(shown(&text).contains("2027-01-01T00:00:00"), "{}", shown(&text));
++        let text = done(of(|out| {
++            cotl_to_wire(host, name, len, &raw const time, out)
++        }));
++        assert!(
++            shown(&text).contains("2027-01-01T00:00:00"),
++            "{}",
++            shown(&text)
++        );
 +        let mut fields = Record::default();
 +        fields.set("when".into(), text);
 +        let (fields, (name, len)) = (Value::Record(fields), c("came"));
 +        let fields = lend(&fields);
-+        let fields = done(of(|out| cotl_from_wire(host, name, len, &raw const fields, out)));
++        let fields = done(of(|out| {
++            cotl_from_wire(host, name, len, &raw const fields, out)
++        }));
 +        assert!(!shown(&fields).contains("\"2027"), "{}", shown(&fields));
 +        let (name, len) = c("no");
-+        misuse(of(|out| cotl_from_wire(host, name, len, &raw const time, out)));
-+        misuse(of(|out| cotl_to_wire(host, name, len, &raw const time, out)));
++        misuse(of(|out| {
++            cotl_from_wire(host, name, len, &raw const time, out)
++        }));
++        misuse(of(|out| {
++            cotl_to_wire(host, name, len, &raw const time, out)
++        }));
 +        cotl_host_free(host);
 +    }
 +}
@@ -3993,10 +4914,10 @@ index 00000000..7fcb8efe
 +}
 diff --git c/c/src/tests/mod.rs w/c/src/tests/mod.rs
 new file mode 100644
-index 00000000..d119b465
+index 00000000..92a32c40
 --- /dev/null
 +++ w/c/src/tests/mod.rs
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,328 @@
 +//! The interface as a program uses it: each test calls the functions of `cotl.h`.
 +
 +use std::ffi::{c_char, c_int, c_void};
@@ -4040,7 +4961,10 @@ index 00000000..d119b465
 +    let Value::Record(said) = gave.1 else {
 +        panic!("no record")
 +    };
-+    assert_eq!(said.get_str("code").map(shown).as_deref(), Some("\"misuse\""));
++    assert_eq!(
++        said.get_str("code").map(shown).as_deref(),
++        Some("\"misuse\"")
++    );
 +    match said.get_str("message") {
 +        Some(Value::Text(message)) => message.as_str().to_owned(),
 +        _ => panic!("no message"),
@@ -4132,7 +5056,8 @@ index 00000000..d119b465
 +        }
 +        game.hp += n;
 +        let why = crate::host::cotl_call_given(call, 1);
-+        game.said.push(format!("hp.add {n}, why {} {why}", shown(&all[1])));
++        game.said
++            .push(format!("hp.add {n}, why {} {why}", shown(&all[1])));
 +        crate::value::write(out, Value::Int(game.hp));
 +    }
 +    is::DONE
@@ -4249,7 +5174,17 @@ index 00000000..d119b465
 +    let gave = of(|out| {
 +        // SAFETY: as above.
 +        unsafe {
-+            cotl_file_load(host, name, name_len, text, len, open, null_mut(), &raw mut file, out)
++            cotl_file_load(
++                host,
++                name,
++                name_len,
++                text,
++                len,
++                open,
++                null_mut(),
++                &raw mut file,
++                out,
++            )
 +        }
 +    });
 +    (gave, file)
@@ -4313,10 +5248,10 @@ index 00000000..d119b465
 +}
 diff --git c/c/src/tests/runs.rs w/c/src/tests/runs.rs
 new file mode 100644
-index 00000000..ca4cd3e9
+index 00000000..a6ef491d
 --- /dev/null
 +++ w/c/src/tests/runs.rs
-@@ -0,0 +1,545 @@
+@@ -0,0 +1,615 @@
 +use super::*;
 +use crate::run::{
 +    cotl_need_args, cotl_need_id, cotl_need_name, cotl_need_named, cotl_need_stream,
@@ -4332,7 +5267,9 @@ index 00000000..ca4cd3e9
 +    unsafe {
 +        let (mut len, mut count) = (0, 0);
 +        let name = cotl_need_name(run.0, &raw mut len);
-+        let name = crate::entry::text(name, len, "the name").unwrap().to_owned();
++        let name = crate::entry::text(name, len, "the name")
++            .unwrap()
++            .to_owned();
 +        let args = cotl_need_args(run.0, &raw mut count);
 +        let args = shown(&Value::list(given(args, count)));
 +        (cotl_need_id(run.0), name, args)
@@ -4394,7 +5331,9 @@ index 00000000..ca4cd3e9
 +
 +#[test]
 +fn a_call_that_is_done_later_is_answered() {
-+    let file = loaded("action main() {\n  slow 7 as a\n  show \"between\"\n  slow as b\n  return [a, b]\n}\n");
++    let file = loaded(
++        "action main() {\n  slow 7 as a\n  show \"between\"\n  slow as b\n  return [a, b]\n}\n",
++    );
 +    let (run, mut game) = (start(&file, "main"), Game::default());
 +    assert_eq!(need(&run), (0, String::new(), "[]".to_owned()));
 +    assert_eq!(run.go(&mut game).0, is::NEEDS_CALL);
@@ -4417,7 +5356,8 @@ index 00000000..ca4cd3e9
 +    assert_eq!(game.said, [""; 0]);
 +
 +    assert_eq!(
-+        run.answer(&mut game, first, is::GAVE, Some(Value::text("one"))).0,
++        run.answer(&mut game, first, is::GAVE, Some(Value::text("one")))
++            .0,
 +        is::NEEDS_CALL
 +    );
 +    assert_eq!(game.said, ["show \"between\""]);
@@ -4441,30 +5381,50 @@ index 00000000..ca4cd3e9
 +    assert_eq!(run.go(&mut game).0, is::NEEDS_WAIT);
 +    assert_eq!(time(), 2_000_000);
 +    misuse(run.answer(&mut game, need(&run).0, is::AT_LIMIT, None));
-+    assert_eq!(run.answer(&mut game, need(&run).0, is::GO, None).0, is::NEEDS_UNTIL);
++    assert_eq!(
++        run.answer(&mut game, need(&run).0, is::GO, None).0,
++        is::NEEDS_UNTIL
++    );
 +    assert_eq!(time(), 5_000_000);
 +    // A fact has changed, and not enough.
-+    assert_eq!(run.answer(&mut game, need(&run).0, is::GO, None).0, is::NEEDS_UNTIL);
-+    assert_eq!(run.answer(&mut game, need(&run).0, is::AT_LIMIT, None).0, is::NEEDS_NEXT);
++    assert_eq!(
++        run.answer(&mut game, need(&run).0, is::GO, None).0,
++        is::NEEDS_UNTIL
++    );
++    assert_eq!(
++        run.answer(&mut game, need(&run).0, is::AT_LIMIT, None).0,
++        is::NEEDS_NEXT
++    );
 +    assert_eq!(game.said, ["show \"late\""]);
 +    let (id, name, _) = need(&run);
 +    assert_eq!(name, "draws");
 +    let first = stream();
-+    assert_eq!(run.answer(&mut game, id, is::GAVE, Some(Value::Int(1))).0, is::NEEDS_NEXT);
++    assert_eq!(
++        run.answer(&mut game, id, is::GAVE, Some(Value::Int(1))).0,
++        is::NEEDS_NEXT
++    );
 +    let (id, name, _) = need(&run);
 +    assert_eq!((&*name, stream()), ("", first));
 +    assert!(saved(&run).0 == is::FAILED);
-+    assert_eq!(run.answer(&mut game, id, is::GAVE, Some(Value::Int(2))).0, is::NEEDS_CLOSE);
++    assert_eq!(
++        run.answer(&mut game, id, is::GAVE, Some(Value::Int(2))).0,
++        is::NEEDS_CLOSE
++    );
 +    assert_eq!(stream(), first);
 +    misuse(run.answer(&mut game, need(&run).0, is::FAILED, None));
-+    assert_eq!(shown(&done(run.answer(&mut game, need(&run).0, is::GO, None))), "[1, 2]");
++    assert_eq!(
++        shown(&done(run.answer(&mut game, need(&run).0, is::GO, None))),
++        "[1, 2]"
++    );
 +}
 +
 +/// The uses of a call that go on side by side ask one after another, and are answered in any
 +/// order.
 +#[test]
 +fn calls_side_by_side_are_answered_in_any_order() {
-+    let file = loaded("action main() {\n  slow n each n in [1, 2, 3] concurrent 2 as all\n  return all\n}\n");
++    let file = loaded(
++        "action main() {\n  slow n each n in [1, 2, 3] concurrent 2 as all\n  return all\n}\n",
++    );
 +    let (run, mut game) = (start(&file, "main"), Game::default());
 +    assert_eq!(run.go(&mut game).0, is::NEEDS_CALL);
 +    let (one, _, _) = need(&run);
@@ -4473,12 +5433,17 @@ index 00000000..ca4cd3e9
 +    assert_eq!(args, "[2]");
 +    assert_eq!(run.go(&mut game).0, is::NEEDS_ANSWERS);
 +    assert_eq!(saved(&run).0, is::FAILED);
-+    assert_eq!(run.answer(&mut game, two, is::GAVE, Some(Value::text("b"))).0, is::NEEDS_CALL);
++    assert_eq!(
++        run.answer(&mut game, two, is::GAVE, Some(Value::text("b")))
++            .0,
++        is::NEEDS_CALL
++    );
 +    let (three, _, args) = need(&run);
 +    assert_eq!(args, "[3]");
 +    misuse(run.answer(&mut game, two, is::GAVE, None));
 +    assert_eq!(
-+        run.answer(&mut game, three, is::GAVE, Some(Value::text("c"))).0,
++        run.answer(&mut game, three, is::GAVE, Some(Value::text("c")))
++            .0,
 +        is::NEEDS_ANSWERS
 +    );
 +    let all = done(run.answer(&mut game, one, is::GAVE, Some(Value::text("a"))));
@@ -4497,7 +5462,10 @@ index 00000000..ca4cd3e9
 +    let (number, said) = saved(&run);
 +    assert_eq!(number, is::FAILED);
 +    assert!(shown(&said).contains("refused"), "{}", shown(&said));
-+    assert_eq!(run.answer(&mut game, need(&run).0, is::GAVE, None).0, is::STOPPED);
++    assert_eq!(
++        run.answer(&mut game, need(&run).0, is::GAVE, None).0,
++        is::STOPPED
++    );
 +    assert_eq!(game.said, ["show \"tidy\""]);
 +}
 +
@@ -4517,9 +5485,7 @@ index 00000000..ca4cd3e9
 +    let resume = |file: &Loaded, text: &str| {
 +        let (mut run, (text, len)) = (null_mut(), c(text));
 +        // SAFETY: as above.
-+        let gave = of(|out| unsafe {
-+            cotl_run_resume(file.file, text, len, &raw mut run, out)
-+        });
++        let gave = of(|out| unsafe { cotl_run_resume(file.file, text, len, &raw mut run, out) });
 +        (gave, Going(run))
 +    };
 +    // Another host has the same file.
@@ -4528,7 +5494,10 @@ index 00000000..ca4cd3e9
 +    assert_eq!(gave.0, is::NEEDS_WAIT);
 +    // SAFETY: as above.
 +    assert_eq!(unsafe { cotl_need_time(run.0) }, 5_000_000);
-+    assert_eq!(run.answer(&mut game, need(&run).0, is::GO, None).0, is::NEEDS_CALL);
++    assert_eq!(
++        run.answer(&mut game, need(&run).0, is::GO, None).0,
++        is::NEEDS_CALL
++    );
 +    let Value::Text(away) = done(saved(&run)) else {
 +        panic!("no text")
 +    };
@@ -4544,8 +5513,17 @@ index 00000000..ca4cd3e9
 +    let (gave, run) = resume(&other, away.as_str());
 +    assert_eq!(gave.0, is::FAILED);
 +    assert!(run.0.is_null());
-+    assert!(shown(&gave.1).contains("is another one than when"), "{}", shown(&gave.1));
-+    for text in ["", "cotl run 2 x y", "cotl run 1 x", &away.as_str()[..away.len() - 8]] {
++    assert!(
++        shown(&gave.1).contains("is another one than when"),
++        "{}",
++        shown(&gave.1)
++    );
++    for text in [
++        "",
++        "cotl run 2 x y",
++        "cotl run 1 x",
++        &away.as_str()[..away.len() - 8],
++    ] {
 +        assert_eq!(resume(&again, text).0.0, is::FAILED, "{text}");
 +    }
 +}
@@ -4564,7 +5542,9 @@ index 00000000..ca4cd3e9
 +            let game = game(call);
 +            let run = game.run.expect("the run");
 +            let user = std::ptr::from_mut(game).cast();
-+            let go = misuse(of(|out| cotl_run_go(run, user, 0, is::NOTHING, null(), out)));
++            let go = misuse(of(|out| {
++                cotl_run_go(run, user, 0, is::NOTHING, null(), out)
++            }));
 +            assert_eq!(go, "the run is used by a function that it has called");
 +            misuse(of(|out| cotl_run_end(run, user, out)));
 +            misuse(of(|out| cotl_run_save(run, out)));
@@ -4626,7 +5606,10 @@ index 00000000..ca4cd3e9
 +    let (number, failure) = start(&file, "main").go(&mut game);
 +    assert_eq!((number, game.hp), (is::FAILED, 16));
 +    let said = shown(&failure);
-+    assert!(said.contains(r#"code: "limit""#) && said.contains("16 deep"), "{said}");
++    assert!(
++        said.contains(r#"code: "limit""#) && said.contains("16 deep"),
++        "{said}"
++    );
 +    // The thread is back at the beginning.
 +    game.hp = 0;
 +    assert_eq!(start(&file, "main").go(&mut game).0, is::FAILED);
@@ -4655,7 +5638,10 @@ index 00000000..ca4cd3e9
 +    let file = Loaded { host, file };
 +    let (run, mut game) = (start(&file, "main"), Game::default());
 +    let what = misuse(run.go(&mut game));
-+    assert!(what.starts_with("the function of `show` gave: a value that is lent"), "{what}");
++    assert!(
++        what.starts_with("the function of `show` gave: a value that is lent"),
++        "{what}"
++    );
 +    // A number may be given on, and nothing was called after the text.
 +    assert_eq!(game.hp, 4);
 +    assert!(misuse(run.go(&mut game)).starts_with("the run can only be freed"));
@@ -4699,7 +5685,11 @@ index 00000000..ca4cd3e9
 +        let (number, failure) = run.go(&mut game);
 +        cotl_stop_free(stop);
 +        assert_eq!(number, is::FAILED);
-+        assert!(shown(&failure).contains(r#"code: "limit""#), "{}", shown(&failure));
++        assert!(
++            shown(&failure).contains(r#"code: "limit""#),
++            "{}",
++            shown(&failure)
++        );
 +    }
 +    // Only the deferred step was done after it.
 +    assert_eq!(game.said, ["show", "hp.add 1, why none 0"]);
@@ -4716,11 +5706,16 @@ index 00000000..ca4cd3e9
 +        let run = std::mem::ManuallyDrop::new(Going(run));
 +        // SAFETY: both stand, and the other thread waits.
 +        unsafe {
-+            assert_eq!(misuse(run.go(&mut game)), "the run is used on another thread than its own");
++            assert_eq!(
++                misuse(run.go(&mut game)),
++                "the run is used on another thread than its own"
++            );
 +            assert_eq!(cotl_run_free(run.0), is::MISUSE);
 +            assert_eq!(cotl_file_free(file), is::MISUSE);
 +            let (mut other, (main, len)) = (null_mut(), c("main"));
-+            misuse(of(|out| cotl_run_start(file, main, len, null(), &raw mut other, out)));
++            misuse(of(|out| {
++                cotl_run_start(file, main, len, null(), &raw mut other, out)
++            }));
 +        }
 +    });
 +    thread.join().expect("the thread");
@@ -4794,14 +5789,17 @@ index 00000000..ca4cd3e9
 +        is::DONE
 +    }
 +
-+    const PLACE: &str = r#"{"place": "run", "level": 3, "packs": ["game"], "keeps": true, "limits": {"kept": 60}}"#;
++    const PLACE: &str =
++        r#"{"place": "run", "level": 3, "packs": ["game"], "keeps": true, "limits": {"kept": 60}}"#;
 +
 +    fn keeps(source: &str, with_functions: bool) -> Loaded {
 +        let mut host = null_mut();
 +        // SAFETY: as above.
 +        unsafe {
 +            let ((place, place_len), (pack, pack_len)) = (c(PLACE), c(PACK));
-+            done(of(|out| cotl_host_new(place, place_len, &raw mut host, out)));
++            done(of(|out| {
++                cotl_host_new(place, place_len, &raw mut host, out)
++            }));
 +            done(of(|out| cotl_host_pack(host, pack, pack_len, out)));
 +            for (name, function) in FUNCTIONS {
 +                let (name, len) = c(name);
@@ -4810,7 +5808,10 @@ index 00000000..ca4cd3e9
 +                }));
 +            }
 +            if with_functions {
-+                assert_eq!(cotl_host_keeps(host, Some(kept), Some(keep), null_mut()), is::DONE);
++                assert_eq!(
++                    cotl_host_keeps(host, Some(kept), Some(keep), null_mut()),
++                    is::DONE
++                );
 +            }
 +            done(of(|out| cotl_host_ready(host, out)));
 +        }
@@ -4844,7 +5845,11 @@ index 00000000..ca4cd3e9
 +        // The host could not keep it.
 +        let (number, failure) = run("no", &mut game);
 +        assert_eq!(number, is::FAILED);
-+        assert!(shown(&failure).contains("the disk is full"), "{}", shown(&failure));
++        assert!(
++            shown(&failure).contains("the disk is full"),
++            "{}",
++            shown(&failure)
++        );
 +        // What is more than the place keeps never comes to the host: `name`, 50 bytes with its
 +        // marks, and `wins` with one digit are 59 with their names, and one more is 60.
 +        assert_eq!(run(&"x".repeat(48), &mut game).0, is::FAILED);
@@ -4864,10 +5869,10 @@ index 00000000..ca4cd3e9
 +}
 diff --git c/c/src/tests/values.rs w/c/src/tests/values.rs
 new file mode 100644
-index 00000000..da51a988
+index 00000000..036b646a
 --- /dev/null
 +++ w/c/src/tests/values.rs
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,244 @@
 +use std::mem::{align_of, offset_of, size_of};
 +
 +use super::*;
@@ -4961,12 +5966,18 @@ index 00000000..da51a988
 +        let mut text = owned(done(of(|out| cotl_text(name, len, out))));
 +        let mut record = owned(done(of(|out| cotl_record(out))));
 +        let (field, field_len) = c("name");
-+        assert_eq!(cotl_record_set(&raw mut record, field, field_len, &raw const text), is::DONE);
++        assert_eq!(
++            cotl_record_set(&raw mut record, field, field_len, &raw const text),
++            is::DONE
++        );
 +        let mut list = owned(done(of(|out| cotl_list(&raw const record, 1, out))));
 +        // The list took a hold of its own, so the record changes and the list does not.
 +        let three = owned(Value::Int(3));
 +        let (age, age_len) = c("age");
-+        assert_eq!(cotl_record_set(&raw mut record, age, age_len, &raw const three), is::DONE);
++        assert_eq!(
++            cotl_record_set(&raw mut record, age, age_len, &raw const three),
++            is::DONE
++        );
 +        assert_eq!(cotl_list_add(&raw mut list, &raw const three), is::DONE);
 +        assert_eq!(cotl_list_add(&raw mut list, &raw const record), is::DONE);
 +        let all = read(&raw const list).unwrap();
@@ -4974,7 +5985,10 @@ index 00000000..da51a988
 +        assert_eq!(cotl_len(&raw const list), 3);
 +        assert_eq!(cotl_len(&raw const three), 0);
 +
-+        assert_eq!(shown(&done(of(|out| cotl_at(&raw const list, 1, out)))), "3");
++        assert_eq!(
++            shown(&done(of(|out| cotl_at(&raw const list, 1, out)))),
++            "3"
++        );
 +        misuse(of(|out| cotl_at(&raw const list, 3, out)));
 +        misuse(of(|out| cotl_at(&raw const record, 0, out)));
 +        let name = done(of(|out| cotl_get(&raw const record, field, field_len, out)));
@@ -4994,7 +6008,10 @@ index 00000000..da51a988
 +
 +        // A wrong use changes nothing.
 +        assert_eq!(cotl_list_add(&raw mut record, &raw const three), is::MISUSE);
-+        assert_eq!(cotl_record_set(&raw mut list, age, age_len, &raw const three), is::MISUSE);
++        assert_eq!(
++            cotl_record_set(&raw mut list, age, age_len, &raw const three),
++            is::MISUSE
++        );
 +        assert_eq!(cotl_list_add(&raw mut list, null()), is::MISUSE);
 +        assert_eq!(cotl_len(&raw const list), 3);
 +        assert_eq!(cotl_len(&raw const record), 2);
@@ -5022,7 +6039,9 @@ index 00000000..da51a988
 +        assert_eq!(len, 0);
 +        assert!(!cotl_text_of(&raw const text, null_mut()).is_null());
 +
-+        let mut bytes = owned(done(of(|out| cotl_bytes(b"\0\xff".as_ptr().cast(), 2, out))));
++        let mut bytes = owned(done(of(|out| {
++            cotl_bytes(b"\0\xff".as_ptr().cast(), 2, out)
++        })));
 +        let at = cotl_bytes_of(&raw const bytes, &raw mut len);
 +        assert_eq!(std::slice::from_raw_parts(at, len), b"\0\xff");
 +        assert!(cotl_text_of(&raw const bytes, &raw mut len).is_null());
@@ -5058,9 +6077,8 @@ index 00000000..da51a988
 +        let mut are = 7;
 +        let (one, other) = (lend(one), lend(other));
 +        // SAFETY: as above.
-+        let gave = of(|out| unsafe {
-+            cotl_equals(&raw const one, &raw const other, &raw mut are, out)
-+        });
++        let gave =
++            of(|out| unsafe { cotl_equals(&raw const one, &raw const other, &raw mut are, out) });
 +        (gave, are)
 +    };
 +    let list = |n| Value::list(vec![Value::Int(n), Value::text("x")]);
@@ -5075,7 +6093,11 @@ index 00000000..da51a988
 +    }
 +    let ((number, failure), are) = equal(&one, &other);
 +    assert_eq!((number, are), (is::FAILED, 7));
-+    assert!(shown(&failure).contains(r#"code: "limit""#), "{}", shown(&failure));
++    assert!(
++        shown(&failure).contains(r#"code: "limit""#),
++        "{}",
++        shown(&failure)
++    );
 +}
 +
 +#[test]
@@ -5087,14 +6109,17 @@ index 00000000..da51a988
 +    };
 +    let (number, said) = failure("too_much", "at most 100", 1);
 +    assert_eq!(number, is::FAILED);
-+    assert_eq!(shown(&said), r#"{code: "too_much", message: "at most 100", final: true}"#);
++    assert_eq!(
++        shown(&said),
++        r#"{code: "too_much", message: "at most 100", final: true}"#
++    );
 +    for code in ["", "Too much", "_x", "9a", "a-b"] {
 +        misuse(failure(code, "", 0));
 +    }
 +}
 diff --git c/c/src/value.rs w/c/src/value.rs
 new file mode 100644
-index 00000000..cf7a36a3
+index 00000000..ec34217c
 --- /dev/null
 +++ w/c/src/value.rs
 @@ -0,0 +1,633 @@
@@ -5105,9 +6130,7 @@ index 00000000..cf7a36a3
 +use std::mem::{ManuallyDrop, size_of, transmute};
 +
 +use cotl_core::tools::{Work, ops};
-+use cotl_core::{
-+    Bytes, Duration, Failure, FailureCode, Limits, List, Record, Text, Time, Value,
-+};
++use cotl_core::{Bytes, Duration, Failure, FailureCode, Limits, List, Record, Text, Time, Value};
 +
 +use crate::entry::{Gives, Misuse, bytes, entry, fails, is, lent, looked_up, nothing_lent, text};
 +
@@ -5154,7 +6177,8 @@ index 00000000..cf7a36a3
 +impl std::fmt::Debug for cotl_value {
 +    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 +        let mut told = f.debug_struct("cotl_value");
-+        told.field("kind", &self.kind).field("internal", &self.internal);
++        told.field("kind", &self.kind)
++            .field("internal", &self.internal);
 +        told.finish_non_exhaustive()
 +    }
 +}
@@ -5208,9 +6232,7 @@ index 00000000..cf7a36a3
 +            Value::Text(text) => V::held(kind::TEXT, transmute::<Text, *const ()>(text)),
 +            Value::Bytes(bytes) => V::held(kind::BYTES, transmute::<Bytes, *const ()>(bytes)),
 +            Value::List(list) => V::held(kind::LIST, transmute::<List, *const ()>(list)),
-+            Value::Record(record) => {
-+                V::held(kind::RECORD, transmute::<Record, *const ()>(record))
-+            }
++            Value::Record(record) => V::held(kind::RECORD, transmute::<Record, *const ()>(record)),
 +        }
 +    }
 +}
@@ -5252,7 +6274,9 @@ index 00000000..cf7a36a3
 +                .map(Value::Time)
 +                .ok_or_else(|| Misuse::from("a time is in the years 0000 to 9999"))?,
 +            kind::TEXT..=kind::RECORD if !matches!(value.internal, OWNED | LENT) => {
-+                return Err("a text, bytes, a list or a record is made by a function of cotl".into());
++                return Err(
++                    "a text, bytes, a list or a record is made by a function of cotl".into(),
++                );
 +            }
 +            kind::TEXT => Value::Text(transmute::<*const (), Text>(value.of.held)),
 +            kind::BYTES => Value::Bytes(transmute::<*const (), Bytes>(value.of.held)),
@@ -5320,10 +6344,7 @@ index 00000000..cf7a36a3
 +/// # Safety
 +///
 +/// `out` is NULL or a place for a value.
-+unsafe fn makes(
-+    out: *mut cotl_value,
-+    make: impl FnOnce() -> Result<Value, Misuse>,
-+) -> c_int {
++unsafe fn makes(out: *mut cotl_value, make: impl FnOnce() -> Result<Value, Misuse>) -> c_int {
 +    // SAFETY: the caller says so.
 +    unsafe { entry(out, || Ok((is::DONE, make()?))) }
 +}
@@ -5360,11 +6381,7 @@ index 00000000..cf7a36a3
 +///
 +/// As `cotl.h` says.
 +#[unsafe(no_mangle)]
-+pub unsafe extern "C" fn cotl_text(
-+    utf8: *const c_char,
-+    len: usize,
-+    out: *mut cotl_value,
-+) -> c_int {
++pub unsafe extern "C" fn cotl_text(utf8: *const c_char, len: usize, out: *mut cotl_value) -> c_int {
 +    // SAFETY: C gives a text and a place.
 +    unsafe { makes(out, || Ok(Value::text(text(utf8, len, "the text")?))) }
 +}
@@ -5379,7 +6396,11 @@ index 00000000..cf7a36a3
 +    out: *mut cotl_value,
 +) -> c_int {
 +    // SAFETY: C gives bytes and a place.
-+    unsafe { makes(out, || Ok(Value::bytes(bytes(at.cast(), len, "the bytes")?))) }
++    unsafe {
++        makes(out, || {
++            Ok(Value::bytes(bytes(at.cast(), len, "the bytes")?))
++        })
++    }
 +}
 +
 +/// Values that C has in a row, each with a hold of its own.
@@ -5392,7 +6413,9 @@ index 00000000..cf7a36a3
 +        return Err(format!("the elements are NULL, and {count} of them").into());
 +    }
 +    // SAFETY: the caller says so.
-+    (0..count).map(|at| unsafe { read(items.add(at)) }).collect()
++    (0..count)
++        .map(|at| unsafe { read(items.add(at)) })
++        .collect()
 +}
 +
 +/// # Safety
@@ -5665,7 +6688,9 @@ index 00000000..cf7a36a3
 +                return Err("the place for what was found is NULL".into());
 +            }
 +            let mut work = Work::new(Some(COMPARED), Limits::default());
-+            let found = seen(one, |one| seen(other, |other| ops::equal(one, other, &mut work)))??;
++            let found = seen(one, |one| {
++                seen(other, |other| ops::equal(one, other, &mut work))
++            })??;
 +            Ok(match found {
 +                Ok(are) => {
 +                    equal.write(c_int::from(are));
@@ -5767,10 +6792,10 @@ index 8de761a3..f1352078 100644
  ## Words of other languages
  
 diff --git c/cli/src/lib.rs w/cli/src/lib.rs
-index ff065c09..7b7b93a1 100644
+index ff065c09..37c1a120 100644
 --- c/cli/src/lib.rs
 +++ w/cli/src/lib.rs
-@@ -1802,40 +1802,12 @@ fn texts_as_json(texts: &[String]) -> String {
+@@ -1802,40 +1802,14 @@ fn texts_as_json(texts: &[String]) -> String {
      as_json(&Value::list(texts.collect()))
  }
  
@@ -5812,11 +6837,13 @@ index ff065c09..7b7b93a1 100644
 -    }
 -    line.push('}');
 -    line
-+    json_most(&Value::Record(tools::use_as_record(listed, host, at, column)))
++    json_most(&Value::Record(tools::use_as_record(
++        listed, host, at, column,
++    )))
  }
  
  /// The line of a use with an effect for a person.
-@@ -1928,7 +1900,7 @@ impl ListOfFile {
+@@ -1928,7 +1902,7 @@ impl ListOfFile {
      /// The same as objects of JSON.
      fn add_json(&mut self, action: &Listed, file: &str, host: &Host, texts: &Texts) -> Option<()> {
          for listed in &action.uses {
@@ -5938,6 +6965,18 @@ index 1de2a035..8e015e9c 100644
  }
  
  /// Whether two values are the same: of one kind, and equal. An `int` and a `num` of
+diff --git c/core/src/effects.rs w/core/src/effects.rs
+index 4b023172..8f80e17a 100644
+--- c/core/src/effects.rs
++++ w/core/src/effects.rs
+@@ -984,6 +984,7 @@ impl Head {
+             nearest: Vec::new(),
+             fix: None,
+             about: None,
++            failure: None,
+         })
+     }
+ }
 diff --git c/core/src/engine.rs w/core/src/engine.rs
 index 22f947a5..84268d9b 100644
 --- c/core/src/engine.rs
@@ -6160,7 +7199,7 @@ index 1c57c722..cda5b6af 100644
              2 => Flow::Return,
              4 => Flow::Continue,
 diff --git c/core/src/examples.rs w/core/src/examples.rs
-index 7261a39c..cc2192ee 100644
+index 7261a39c..000385b1 100644
 --- c/core/src/examples.rs
 +++ w/core/src/examples.rs
 @@ -330,22 +330,22 @@ fn no_event_of(rule: &Rule, given: &Record) -> Option<String> {
@@ -6217,16 +7256,23 @@ index 7261a39c..cc2192ee 100644
          findings.push(found.place(&lines));
      }
      findings
-@@ -946,7 +958,7 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
+@@ -946,7 +958,14 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
          }
          computed[at] = true;
          let bad = not_held(&loaded.used(at), host, zone);
 -        let Some((_, first, Bad { message, .. })) = bad.first() else {
-+        let Some((_, first, Bad { message, failure, .. })) = bad.first() else {
++        let Some((
++            _,
++            first,
++            Bad {
++                message, failure, ..
++            },
++        )) = bad.first()
++        else {
              return;
          };
          let file = if at == through.form as usize {
-@@ -968,7 +980,9 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
+@@ -968,7 +987,9 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
                  first.line, first.column
              ),
          };
@@ -6237,7 +7283,7 @@ index 7261a39c..cc2192ee 100644
      };
      // A file that the file names itself is told of where it is named.
      for used in &forms[main].uses {
-@@ -995,6 +1009,7 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
+@@ -995,6 +1016,7 @@ fn of_used(loaded: &Loaded, lines: &Lines, host: &Host, zone: &dyn Zone) -> Vec<
  /// wrong with it.
  fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Position, Bad)> {
      let units = Some(loaded.units.unwrap_or(UNITS));
@@ -6245,7 +7291,7 @@ index 7261a39c..cc2192ee 100644
      let mut findings = Vec::new();
      let mut near = NEAR_WORK;
      // What is given, and what is wanted, are computed with nothing given.
-@@ -1051,7 +1066,7 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
+@@ -1051,7 +1073,7 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
          if example.fails {
              let mut work = Work::new(units, loaded.limits);
              let otherwise = Failing::of(&wanted, &mut near).and_then(|wanted| {
@@ -6254,7 +7300,7 @@ index 7261a39c..cc2192ee 100644
              });
              if let Err(otherwise) = otherwise {
                  findings.push((example.span, example.at, otherwise));
-@@ -1074,11 +1089,14 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
+@@ -1074,11 +1096,14 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                      Err(failure) => bad(not_compared(&failure)),
                  }
              }
@@ -6274,14 +7320,15 @@ index 7261a39c..cc2192ee 100644
          }
      }
      for example in &loaded.main().action_examples {
-@@ -1169,12 +1187,21 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
+@@ -1169,12 +1194,23 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                  continue;
              }
          };
 -        let is_set_off = rule.map_or(Ok(true), |rule| set_off(loaded, rule, &said, host, zone));
 -        let not_set_off = matches!(is_set_off, Ok(false));
-+        let is_set_off =
-+            rule.map_or(Ok(Ok(true)), |rule| set_off(loaded, rule, &said, host, zone));
++        let is_set_off = rule.map_or(Ok(Ok(true)), |rule| {
++            set_off(loaded, rule, &said, host, zone)
++        });
          let outcome = match is_set_off {
 -            Ok(true) => work_out(loaded, example.action, &said, host, zone),
 +            Ok(Ok(true)) => work_out(loaded, example.action, &said, host, zone),
@@ -6292,14 +7339,15 @@ index 7261a39c..cc2192ee 100644
 +            Ok(Ok(false)) => Some(Bad::from("the rule is not set off".to_owned())),
 +            Ok(Err(failure)) => {
 +                let why = failed(failure);
-+                let message = format!("the rule is not set off, since its condition fails with {why}");
++                let message =
++                    format!("the rule is not set off, since its condition fails with {why}");
 +                Some(Bad::from(message).of(failure))
 +            }
 +        };
          if let Some(missed) = is_set_off.err().or(outcome.missed) {
              bad(missed.message.clone());
              continue;
-@@ -1189,49 +1216,56 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
+@@ -1189,49 +1225,56 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
              match kept.held(&keeps, &mut nothing, zone, &mut work) {
                  Ok(otherwise) if otherwise.is_empty() => None,
                  Ok(otherwise) => {
@@ -6389,7 +7437,7 @@ index 7261a39c..cc2192ee 100644
                  Ok(false) => {
                      let message = format!(
                          "the example gives {}, and not {}",
-@@ -1239,19 +1273,21 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
+@@ -1239,19 +1282,21 @@ fn not_held(loaded: &Loaded, host: &Host, zone: &dyn Zone) -> Vec<(Span, Positio
                          written(wanted)
                      );
                      let hint = keeping::meant(loaded, &gave, wanted);
@@ -6421,7 +7469,7 @@ index 7261a39c..cc2192ee 100644
          findings.extend(of_kept.map(|bad| (example.span, example.at, bad)));
      }
 diff --git c/core/src/examples/calls.rs w/core/src/examples/calls.rs
-index a403937c..204f6fa9 100644
+index a403937c..dec51ee8 100644
 --- c/core/src/examples/calls.rs
 +++ w/core/src/examples/calls.rs
 @@ -2,7 +2,8 @@
@@ -6460,8 +7508,32 @@ index a403937c..204f6fa9 100644
  }
  
  impl From<String> for Bad {
+@@ -106,6 +126,7 @@ fn no_call(element: &Value) -> Bad {
+         ),
+         hint: Some(hint.to_owned()),
+         nearest: Vec::new(),
++        failure: None,
+     }
+ }
+ 
+@@ -139,6 +160,7 @@ fn no_action(name: &str, args: Option<&Value>, host: &Host, of_file: bool, near:
+         message: format!("no action of this place is named `{name}`"),
+         hint,
+         nearest,
++        failure: None,
+     }
+ }
+ 
+@@ -157,6 +179,7 @@ fn no_arguments(action: &Action, given: &Value) -> Bad {
+         ),
+         hint,
+         nearest: Vec::new(),
++        failure: None,
+     }
+ }
+ 
 diff --git c/core/src/examples/failing.rs w/core/src/examples/failing.rs
-index 3190547d..942730ad 100644
+index 3190547d..60ffa7a0 100644
 --- c/core/src/examples/failing.rs
 +++ w/core/src/examples/failing.rs
 @@ -4,7 +4,7 @@
@@ -6506,8 +7578,16 @@ index 3190547d..942730ad 100644
      }
  
      /// Whether a failure is the one that is said.
+@@ -167,6 +174,7 @@ fn wrong(message: String) -> Bad {
+                 .to_owned(),
+         ),
+         nearest: Vec::new(),
++        failure: None,
+     }
+ }
+ 
 diff --git c/core/src/examples/failing/tests.rs w/core/src/examples/failing/tests.rs
-index 607a8b15..3ee1af23 100644
+index 607a8b15..e8e5f61c 100644
 --- c/core/src/examples/failing/tests.rs
 +++ w/core/src/examples/failing/tests.rs
 @@ -156,9 +156,10 @@ fn a_rule_that_is_not_set_off_has_not_failed() {
@@ -6522,7 +7602,7 @@ index 607a8b15..3ee1af23 100644
      );
  }
  
-@@ -272,3 +273,79 @@ fn a_result_that_holds_more_than_can_be_gone_through_is_not_compared() {
+@@ -272,3 +273,87 @@ fn a_result_that_holds_more_than_can_be_gone_through_is_not_compared() {
          "{all:?}"
      );
  }
@@ -6534,7 +7614,9 @@ index 607a8b15..3ee1af23 100644
 +    const RULE: &str = "on came {\n  say \"a\"\n  say json.parse(\"1\")\n  say \"b\"\n}\n";
 +    let first = FILE.lines().count() + 1;
 +    let (line, example) = (first + 2, first + 5);
-+    let all = findings(&format!("{RULE}example {{}} gives [\"say\", \"say\", \"say\"]"));
++    let all = findings(&format!(
++        "{RULE}example {{}} gives [\"say\", \"say\", \"say\"]"
++    ));
 +    let [finding] = all.as_slice() else {
 +        panic!("{all:?}")
 +    };
@@ -6588,11 +7670,14 @@ index 607a8b15..3ee1af23 100644
 +        vec![Pack::from_json(PACK).unwrap()],
 +    )
 +    .unwrap();
-+    let source = "use \"held.cotl\" as lib\non came { lib.loud 1 }\nexample {} gives [\"say\", \"say\"]\n";
++    let source =
++        "use \"held.cotl\" as lib\non came { lib.loud 1 }\nexample {} gives [\"say\", \"say\"]\n";
 +    let all = check_file("a.cotl", source, &host, &mut Lib);
 +    assert_eq!(all.len(), 1, "{all:?}");
 +    assert!(
-+        all[0].message.contains(": the run failed at held.cotl:3 with `bad_arguments`: "),
++        all[0]
++            .message
++            .contains(": the run failed at held.cotl:3 with `bad_arguments`: "),
 +        "{}",
 +        all[0].message
 +    );
@@ -6600,7 +7685,10 @@ index 607a8b15..3ee1af23 100644
 +    let all = check_file("a.cotl", source, &host, &mut Lib);
 +    assert_eq!(all.len(), 1, "{all:?}");
 +    let failure = all[0].failure.as_ref().expect("that of the example");
-+    assert_eq!(failure.at.as_ref().map(|at| (&*at.file, at.line)), Some(("wrong.cotl", 3)));
++    assert_eq!(
++        failure.at.as_ref().map(|at| (&*at.file, at.line)),
++        Some(("wrong.cotl", 3))
++    );
 +}
 diff --git c/core/src/examples/keeping/tests.rs w/core/src/examples/keeping/tests.rs
 index a026e223..7993716a 100644
@@ -7599,20 +8687,22 @@ index 85ece76a..7c70eec8 100644
              stopped: false,
              stopped_at: Vec::new(),
 diff --git c/core/src/tools.rs w/core/src/tools.rs
-index c3f8fd1e..6148dd04 100644
+index c3f8fd1e..826002fe 100644
 --- c/core/src/tools.rs
 +++ w/core/src/tools.rs
-@@ -12,8 +12,8 @@
+@@ -12,9 +12,9 @@
  
  use crate::host::Mounted;
  use crate::{
 -    Effect, Entry, Event, Failure, Files, Finding, Host, Loaded, Needs, Pack, Place, Record, Reply,
 -    RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried, Value, Zone, examples, loaded, rules,
-+    Act, Effect, Entry, Event, Failure, Files, Finding, Host, ListedUse, Loaded, Needs, Pack, Place, Record, Reply,
-+    RuleHead, Run, Schema, Shape, Source, SourcePlace, Text, Tried, Value, Zone, examples, loaded, rules,
-     token, uses,
+-    token, uses,
++    Act, Effect, Entry, Event, Failure, Files, Finding, Host, ListedUse, Loaded, Needs, Pack,
++    Place, Record, Reply, RuleHead, Run, Schema, Shape, Source, SourcePlace, Text, Tried, Value,
++    Zone, examples, loaded, rules, token, uses,
  };
  
+ pub use crate::assumed::{Assumed, name_and_value};
 @@ -392,3 +392,62 @@ pub fn sources_as_value(sources: &[Source], column: &dyn Fn(&SourcePlace) -> u32
  pub fn failure_of(value: &Value) -> Box<Failure> {
      Failure::from_value(value)
@@ -7711,10 +8801,10 @@ index 20256955..6204c55d 100644
      /// [`Handed`].
      pub(crate) fn hand_over(&self) {
 diff --git c/core/tests/answers.rs w/core/tests/answers.rs
-index aa7bfc2c..29d8eb9a 100644
+index aa7bfc2c..138d6c39 100644
 --- c/core/tests/answers.rs
 +++ w/core/tests/answers.rs
-@@ -407,3 +407,49 @@ fn a_run_that_was_made_again_at_a_call_is_ended() {
+@@ -407,3 +407,53 @@ fn a_run_that_was_made_again_at_a_call_is_ended() {
      let needs = goes(&mut run, Some((id, Reply::Gave(Value::None))));
      assert!(matches!(needs, Needs::Stopped), "{needs:?}");
  }
@@ -7754,7 +8844,11 @@ index aa7bfc2c..29d8eb9a 100644
 +        // A place that lets less stand inside one another does not take it up.
 +        for depth in [16, 64] {
 +            let by_now = at_depth(depth).resume(&written);
-+            assert_eq!(by_now.is_ok(), inside < i64::from(depth), "{inside} at {depth}");
++            assert_eq!(
++                by_now.is_ok(),
++                inside < i64::from(depth),
++                "{inside} at {depth}"
++            );
 +            if let Err(why) = by_now {
 +                let why = why.to_string();
 +                assert!(why.contains(&format!("{depth} deep at most here")), "{why}");
