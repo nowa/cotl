@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.3-alpha.7
+
+1 January 2027.
+
+### Changed
+
+- **The page on limits says which of them a host may set.** The sizes of a text, of a list and of a file, how deep functions stand inside one another, and what a place keeps are defaults, which a place may lower or raise ([Limits](../reference/limits.md)). The page also has the numbers of `cotl run` and `cotl serve`. Nothing changes in what a host takes: the text had said of two of them that they could only be lowered.
+
 ## 0.2.3-alpha.6
 
 1 January 2027.

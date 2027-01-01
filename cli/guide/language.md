@@ -730,7 +730,8 @@ of this page is there. Whether a place has events and whether it keeps is its ow
 has neither, so a rule and a `keep` are errors there. At level 2, which `cotl serve` has
 unless its place says 3, every run ends by its form: there is no `while`, no `for` over a
 stream, and no function or action that reaches itself, by any chain. A host may also set
-limits on the work of a run and on the number of its calls.
+limits on the work of a run and on the number of its calls, and other limits than the
+defaults for the size of a text, of a list and of a file.
 
 ## Words of other languages
 
