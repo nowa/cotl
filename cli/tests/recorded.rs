@@ -305,13 +305,11 @@ on go mode queue {
 }
 "#;
     folder.file("rules.cotl", rules);
-    let ended = folder.serves(&[
-        "rules.cotl",
-        "--",
-        "sh",
-        "-c",
-        "echo 4; sleep 0.2; echo 5; sleep 0.2",
-    ]);
+    // The source ends a while after the four prints are in the recording, however long the
+    // programs took: the changed rules wait longer, and do so before the recording ends.
+    let source = "echo 4; sleep 0.2; echo 5; \
+                  until [ \"$(grep -c out.print made.jsonl)\" -ge 4 ]; do sleep 0.02; done; sleep 0.4";
+    let ended = folder.serves(&["rules.cotl", "--", "sh", "-c", source]);
     assert_eq!(text(&ended.stdout), "8 true\nexit\n10 true\nexit\n");
 
     // Another wait before the call, one more call, and one that is made no more.

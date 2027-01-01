@@ -16,7 +16,15 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let folder = common::temp_dir().join(format!("cotl-runs-{}-{name}", std::process::id()));
+        // The host waits until the disk has what it writes of a run, and another program may
+        // have the disk busy for seconds. These tests go by the time, so they write into the
+        // memory where the system has a folder there.
+        let memory = Path::new("/dev/shm");
+        let above = match std::fs::metadata(memory) {
+            Ok(about) if about.is_dir() && !about.permissions().readonly() => memory.to_owned(),
+            _ => common::temp_dir(),
+        };
+        let folder = above.join(format!("cotl-runs-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("the folder is made");
         Self(folder)
