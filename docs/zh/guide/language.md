@@ -281,6 +281,20 @@ example release(json.parse("[1, 2]")) ?? none gives none
 
 调用方省略的字段取 `=` 之后的值，没有声明的字段会被去掉，不符合声明的数据以 `bad_input` 失败。此后 `cotl check` 知道有哪些字段，写成 `r.tagname` 在运行之前就会报错，后面跟着 `??` 也一样（见[运行前的类型检查](../reference/types.md)）。声明的写法与读取规则见[用 record 声明记录的字段](../reference/records.md)。数据是几种情形之一时，`record change = added | removed` 会按 `kind` 的文本选用对应的声明来读取，`match c { added => c.path; removed => none }` 为每一种各写一支，漏写时 `cotl check` 会指出（见[几种记录之一与 match](../reference/records.md#几种记录之一与-match)）。
 
+数据的最外层是列表时（许多服务的应答是这样），把它放进一个有列表字段的记录，再按声明读取：
+
+```cotl
+record review { number: int, state: text }
+record answer { reviews: [review] }
+
+fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
+
+example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
+example reviews_of('{"message": "Not Found"}') ?? none gives none
+```
+
+服务出错时，往往用一个记录说明原因，而不是返回列表。这样读取时，无论整个数据不是列表，还是其中某一项不符合声明，都以 `bad_input` 失败并指出位置，后面的 `??` 接得住。`[review(r) for r in json.parse(out)]` 则不同：要遍历的不是列表时以 `wrong_kind` 失败，`??` 不处理这种失败。
+
 紧跟在动作或规则之后的 `example` 在读取文件时即自动校验控制流轨迹，不启动任何真实外部命令：
 
 ```cotl

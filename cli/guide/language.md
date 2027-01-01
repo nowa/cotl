@@ -589,6 +589,20 @@ example release(json.parse("[1, 2]")) ?? none gives none
 - A record cannot contain itself, and has no methods. What it says of numbers is their kind:
   ask for a range with an `if` and `fail`.
 
+Data that is a list as a whole goes into a record with a field for it. What is no list then
+fails with `bad_input` too, and a `??` takes it. `[review(r) for r in json.parse(out)]` fails
+with `wrong_kind` there, which no `??` takes:
+
+```cotl
+record review { number: int, state: text }
+record answer { reviews: [review] }
+
+fn reviews_of(out) = answer({reviews: json.parse(out)}).reviews
+
+example reviews_of('[{"number": 1, "state": "open", "id": 7}]') gives [{number: 1, state: "open"}]
+example reviews_of('{"message": "Not Found"}') ?? none gives none
+```
+
 Where a value is one of several kinds, declare each, and name them behind a `=`:
 
 ```cotl
