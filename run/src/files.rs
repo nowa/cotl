@@ -150,6 +150,15 @@ pub(crate) fn was_let_go(gave: &Fallible<Value>) -> bool {
 
 const LET_GO: &str = "the run is being ended by a signal";
 
+/// A folder is no file to read, though it opens as one on some systems.
+fn refuse_folder(written: &str, about: &fs::Metadata) -> Fallible<()> {
+    if about.is_dir() {
+        let message = format!("{written} is a folder, and no file");
+        return Err(Failure::new(FailureCode::NotThere, message));
+    }
+    Ok(())
+}
+
 /// A file that is open to be read by a fact. Only a regular file always has something to read, or
 /// its end: with any other, as a pipe, each read waits until there is something. A signal that
 /// ends the run ends that wait, and the wait for what opens a pipe at its other end.
@@ -176,22 +185,24 @@ impl ToRead {
     /// `file.read` where it cannot be read.
     pub(crate) fn open(written: &str, path: &Path) -> Fallible<Self> {
         let refused = |error: io::Error| unread(written, &error);
-        // What a link leads to is asked for, as that of `/dev/fd/3`.
+        // What a link leads to is asked for, as that of `/dev/fd/3`. Only how the file is
+        // opened goes by it: another may stand at the path once it is open.
         let about = fs::metadata(path).map_err(refused)?;
-        // A folder opens on some systems, and is no file.
-        if about.is_dir() {
-            return Err(Failure::new(
-                FailureCode::NotThere,
-                format!("{written} is a folder, and no file"),
-            ));
-        }
+        refuse_folder(written, &about)?;
         let file = if about.file_type().is_fifo() {
             step_files::pipe_to_read(path).ok_or_else(let_go)?
         } else {
             File::open(path)
         };
+        Self::of_open(written, file.map_err(refused)?)
+    }
+
+    /// The file that was opened. What it is, is asked of the open file, and not of its path.
+    fn of_open(written: &str, file: File) -> Fallible<Self> {
+        let about = file.metadata().map_err(|error| unread(written, &error))?;
+        refuse_folder(written, &about)?;
         Ok(Self {
-            file: file.map_err(refused)?,
+            file,
             is_waited_for: !about.is_file(),
         })
     }
@@ -1084,6 +1095,22 @@ mod tests {
         assert!(fits("*é*", "café") && fits("?", "é"));
         // A long name against many stars is gone through once.
         assert!(!fits(&"*a".repeat(40), &"a".repeat(39)));
+    }
+
+    /// Between the look at a path and the open another file may come to stand there.
+    #[test]
+    fn what_was_opened_is_asked_what_it_is_and_not_its_path() {
+        let (reads, _writes) = io::pipe().expect("a pipe");
+        let pipe = ToRead::of_open("a", File::from(std::os::fd::OwnedFd::from(reads)));
+        assert!(pipe.expect("a pipe is read").is_waited_for);
+        let folder = Folder::new();
+        fs::write(folder.0.join("a"), "text").expect("a file");
+        let file = ToRead::of_open("a", File::open(folder.0.join("a")).expect("the file"));
+        assert!(!file.expect("a file is read").is_waited_for);
+        let refused = ToRead::of_open("a", File::open(&folder.0).expect("the folder"));
+        let refused = refused.expect_err("a folder is no file");
+        assert_eq!(refused.code, FailureCode::NotThere);
+        assert_eq!(refused.message, "a is a folder, and no file");
     }
 
     /// A folder that is the test's own, and goes with it.

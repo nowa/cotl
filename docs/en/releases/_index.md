@@ -7,6 +7,20 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.3-alpha.2
+
+1 January 2027.
+
+### Changed
+
+- **A quote with a backslash in the braces of a text is told of where it stands.** Of `f"names: {join(names, \", \")}"` the finding was "a text with values is not closed", at the head of the text, and what came behind it could be read as if it stood in quotes: one cause had a finding for each text that followed. There is now one finding, at the first of the backslashes. It says that what stands in the braces is written as anywhere else, and its fix takes all of them away.
+
+### Mended
+
+- **`join` takes the room for its text at once.** A list of 14 short texts is joined with a third fewer instructions than before.
+- `file.read` and the other facts that read a file ask what it is of the file that they have opened, and no longer of its path, at which another may stand by then.
+- **In Rust,** `Run::spent` of a run that counts on from one of a place with more calls says that it has used none. It gave a wrong number, or panicked in a debug build.
+
 ## 0.2.3-alpha.1
 
 1 January 2027.
