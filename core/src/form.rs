@@ -610,10 +610,6 @@ pub(crate) fn mark_actions(forms: &mut [Form]) {
             marks[user].side_by_side = uses.side_by_side;
             marks[user].waits = uses.waits;
             for (form, action, is_plain) in uses.of_files {
-                let has_it = |form: &Form| (action as usize) < form.actions.len();
-                if !forms.get(form as usize).is_some_and(has_it) {
-                    continue;
-                }
                 let used = &mut marks[firsts[form as usize] + action as usize];
                 let before = used.last_user.replace(users.len() as u32);
                 users.push(User {
