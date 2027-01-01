@@ -1,36 +1,78 @@
-name: Try on GitHub's machines
+# Verifies the Rust workspace, WebAssembly engine, editor queries, and cotl.dev site
+# using cotl itself (`tasks.cotl` + `tools/verify.cotl` + `editors/queries.cotl`).
+# Only GitHub's own actions are used, pinned to a commit SHA; Hugo is verified by SHA-256.
+
+name: Try a job
+
 on:
   push:
     branches: [mac-try]
+
 permissions:
   contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
-  RUST: 1.100.1
-  BASE: 21ada3fdfd3455be1f40d7452b6b89128cda4465
+  RUST: "1.100.1"
+
 jobs:
-  whole:
+  c:
+    name: Test the C library on ${{ matrix.on }}
     strategy:
       fail-fast: false
       matrix:
-        piece: [act-at-once, c-interface]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+        include:
+          - on: Linux
+            runner: ubuntu-24.04
+          - on: macOS
+            runner: macos-15
+          - on: Windows
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
+      # The tests hold texts of the repository against what the library says.
+      - name: Keep the ends of lines as they are
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: |
-          cp "try/${{ matrix.piece }}.patch" "$RUNNER_TEMP/piece.patch"
-          git checkout -q --detach "$BASE"
-          git apply "$RUNNER_TEMP/piece.patch"
-          rustup toolchain install "$RUST" --profile minimal --component clippy --component rustfmt
-          cp -r . "$RUNNER_TEMP/before"
-          rustup run "$RUST" cargo fmt --all
-          diff -rq --exclude=.git "$RUNNER_TEMP/before" . | sed 's/^/UNFORMATTED /' || true
-          rustup run "$RUST" cargo clippy --locked --workspace --all-targets -- -D warnings || echo "CLIPPY FAILED"
-          if [ -d c ]; then
-            (sudo apt-get update -qq && sudo apt-get install -y -qq valgrind) > /dev/null
-            rustup run "$RUST" cargo build --locked -p cotl --bin cotl && ./target/debug/cotl run tasks.cotl c_interface || echo "C INTERFACE FAILED"
-          fi
-          rustup run "$RUST" cargo test --locked --workspace --no-fail-fast
+
+      - shell: bash
+        run: |
+          cp "try/c-interface.patch" "$RUNNER_TEMP/piece.patch"
+          git checkout -q --detach 21ada3fdfd3455be1f40d7452b6b89128cda4465
+          git apply --whitespace=nowarn "$RUNNER_TEMP/piece.patch"
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUST" --profile minimal
+
+      - name: Install Valgrind
+        if: matrix.on == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends valgrind
+
+      - name: Compile a program in C and in C++ with each compiler that is here, and run it
+        if: matrix.on != 'Windows'
+        run: |
+          rustup run "$RUST" cargo build --locked -p cotl --bin cotl
+          ./target/debug/cotl run tasks.cotl c_interface
+
+      # There is no `cotl` for Windows, so nothing runs tasks.cotl there.
+      - name: Test the library, and compile the program with that of Visual Studio
+        if: matrix.on == 'Windows'
+        run: |
+          rustup run "$RUST" cargo test --locked -p cotl-c
+          RUSTFLAGS="--cfg cotl_fault" rustup run "$RUST" \
+            cargo build --release --locked -p cotl-c --target-dir target/c
+          cmd //c "c\\tests\\msvc.cmd target\\c\\release"
+
