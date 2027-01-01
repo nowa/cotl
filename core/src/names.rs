@@ -13,6 +13,7 @@ pub(crate) mod lower;
 mod matches;
 mod only;
 pub(crate) mod records;
+mod shadows;
 mod steps;
 mod stops;
 #[cfg(test)]
@@ -348,8 +349,11 @@ struct Finder<'a> {
     /// The slots that a name of the text has, each with that name, and those of a `match` that
     /// its parts read: those that were given since this was last taken.
     named: Vec<(u32, &'a str, Span)>,
-    /// The names that each open block gave, to take them back when it ends.
-    scopes: Vec<Vec<&'a str>>,
+    /// The names that each open block gave, to take them back when it ends, and the slots that
+    /// there were before it.
+    scopes: Vec<(u32, Vec<&'a str>)>,
+    /// The names of the steps that stand in the way of one outside of their block.
+    shadows: shadows::Shadows<'a>,
     /// What takes arguments, read once for all its uses.
     callees: HashMap<arguments::CalleeKey, Rc<arguments::Callee<'a>>>,
     /// The rule whose condition or steps are read: `event` is there.
@@ -421,6 +425,7 @@ impl<'a> Finder<'a> {
             slots: 0,
             named: Vec::new(),
             scopes: Vec::new(),
+            shadows: shadows::Shadows::default(),
             callees: HashMap::default(),
             rule: None,
             failed: false,
@@ -569,7 +574,7 @@ impl<'a> Finder<'a> {
 
     /// Opens a block of names.
     fn open(&mut self) {
-        self.scopes.push(Vec::new());
+        self.scopes.push((self.slots, Vec::new()));
     }
 
     /// Opens a block of names with one name in it.
@@ -595,9 +600,12 @@ impl<'a> Finder<'a> {
 
     /// Ends a block of names: what it gave is given no longer.
     fn close(&mut self) {
-        for name in self.scopes.pop().unwrap_or_default() {
-            if let Some(given) = self.locals.get_mut(name) {
-                given.pop();
+        for name in self.scopes.pop().unwrap_or_default().1 {
+            if let Some(given) = self.locals.get_mut(name)
+                && let Some((_, slot)) = given.pop()
+                && self.shadows.has_unread()
+            {
+                self.shadow_ends(slot);
             }
         }
     }
@@ -607,10 +615,12 @@ impl<'a> Finder<'a> {
         let slot = self.slots;
         self.slots += 1;
         self.named.push((slot, &name.text, name.span));
-        self.locals.entry(&name.text).or_default().push((how, slot));
+        let given = self.locals.entry(&name.text).or_default();
+        self.shadows.is_again = !given.is_empty();
+        given.push((how, slot));
         match self.scopes.last_mut() {
-            Some(scope) => scope.push(&name.text),
-            None => self.scopes.push(vec![&name.text]),
+            Some((_, scope)) => scope.push(&name.text),
+            None => self.scopes.push((slot, vec![&name.text])),
         }
         slot
     }

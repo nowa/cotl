@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.5-alpha.2
+
+2027 年 1 月 2 日。
+
+### 工具新增
+
+- **`let` 或 `as` 没有改变外层的同名名称时发出告警**（见[命名与赋值](../reference/steps.md#命名与赋值)）。在 `for` 中写 `let total = total + n`，给出的是到本轮结束为止的新名称；循环体里给出新的 `got`，`while got.more` 就不会结束。`cotl check` 与编辑器给出 `shadowed`；可以换成 `set` 时，告警附带这一 `fix`，编辑器能直接替换。
+
 ## 0.2.5-alpha.1
 
 2027 年 1 月 1 日。

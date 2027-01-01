@@ -120,6 +120,7 @@ cotl_core::Code: NotHere
 cotl_core::Code: PlainBraces
 cotl_core::Code: Polling
 cotl_core::Code: RawEscape
+cotl_core::Code: Shadowed
 cotl_core::Code: ShellPlaceholder
 cotl_core::Code: StepWord
 cotl_core::Code: StopsCaller

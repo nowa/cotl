@@ -108,6 +108,10 @@ pub enum Code {
     /// An example reads a fact that is a time and that it does not give: the time is the first
     /// one there is.
     FactNotGiven,
+    /// A `let` or an `as` gives a name that is there already, outside of its block, and does not
+    /// change that one: nothing reads the new name, or the condition of the `while` around it reads
+    /// the old one for ever.
+    Shadowed,
     /// A field of `event` that no event of the rule has.
     EventField,
     /// An action that the host could not begin by its head.
@@ -151,6 +155,7 @@ impl Code {
             Self::HidesFunction => "hides_function",
             Self::HidesAction => "hides_action",
             Self::FactNotGiven => "fact_not_given",
+            Self::Shadowed => "shadowed",
             Self::EventField => "event_field",
             Self::UnfitHead => "unfit_head",
             Self::ShellPlaceholder => "shell_placeholder",

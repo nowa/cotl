@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.5-alpha.2
+
+2 January 2027.
+
+### New in the tool
+
+- **A warning where a `let` or an `as` leaves the name outside as it was** ([Names and new values](../reference/steps.md#names-and-new-values)). `let total = total + n` in a `for` gives a new name that ends with the turn, and a `while got.more` whose steps give a new `got` never ends. `cotl check` and the editors say `shadowed`, with `set` as the `fix` where that may stand, which an editor puts in for you.
+
 ## 0.2.5-alpha.1
 
 1 January 2027.
