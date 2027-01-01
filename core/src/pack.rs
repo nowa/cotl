@@ -245,6 +245,8 @@ pub struct Place {
     /// after it. Without it, all.
     pub(crate) only: Option<Listed>,
     pub(crate) keeps: bool,
+    /// Whether its runs may wait for a time or for a change.
+    pub(crate) waits: bool,
     pub(crate) units: Option<u64>,
     pub(crate) calls: Option<u64>,
     pub(crate) parallel: u32,
@@ -1062,6 +1064,7 @@ impl Place {
                 None => None,
             },
             keeps: node.get("keeps").map_or(Ok(false), |keeps| keeps.bool())?,
+            waits: node.get("waits").map_or(Ok(true), |waits| waits.bool())?,
             units: node.get("units").map(|units| units.count()).transpose()?,
             calls: node.get("calls").map(|calls| calls.count()).transpose()?,
             parallel: match node.get("parallel") {

@@ -596,13 +596,14 @@ fn pack_code(of: &Pack, constant: &str) -> String {
 fn place_code(of: &Place) -> String {
     let limits = of.limits;
     format!(
-        "{HERE}::place({}, {}u8, {}, {}, {}, {}, {}, {}u32, {HERE}::limits({}u64, {}u64, \
+        "{HERE}::place({}, {}u8, {}, {}, {}, {}, {}, {}, {}u32, {HERE}::limits({}u64, {}u64, \
          {}u64, {}u32, {}u64), {})",
         text_code(&of.name),
         of.level,
         listed_code(&of.packs),
         option_code(of.only.as_ref(), listed_code),
         of.keeps,
+        of.waits,
         option_code(of.units.as_ref(), |units| format!("{units}u64")),
         option_code(of.calls.as_ref(), |calls| format!("{calls}u64")),
         of.parallel,
@@ -827,6 +828,7 @@ pub fn place(
     packs: &'static str,
     only: Option<&'static str>,
     keeps: bool,
+    waits: bool,
     units: Option<u64>,
     calls: Option<u64>,
     parallel: u32,
@@ -839,6 +841,7 @@ pub fn place(
         packs: Listed::built(packs),
         only: only.map(Listed::built),
         keeps,
+        waits,
         units,
         calls,
         parallel,
@@ -958,6 +961,18 @@ mod tests {
     }
 
     /// The comparison itself sees another place, and a name that is mounted otherwise.
+    #[test]
+    fn what_a_place_says_of_its_runs_is_in_its_code() {
+        let code = |more: &str| {
+            let of = format!(r#"{{"place": "p", "level": 3, "packs": []{more}}}"#);
+            place_code(&Place::from_json(&of).expect("a place"))
+        };
+        let plain = code("");
+        assert!(plain.contains("None, false, true, None"), "{plain}");
+        assert!(code(r#", "waits": false"#).contains("None, false, false, None"));
+        assert!(code(r#", "keeps": true"#).contains("None, true, true, None"));
+    }
+
     #[test]
     fn a_host_of_another_place_differs() {
         let other = PLACE.replace(r#", "both""#, "");

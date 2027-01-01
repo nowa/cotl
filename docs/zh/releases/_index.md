@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.5-alpha.3
+
+2027 年 1 月 2 日。
+
+### 宿主新增
+
+- **挂载点可以声明其中的运行不等待**（见[挂载点](../reference/packs.md#挂载点place规范)）：`"waits": false`。这时 `wait`、`wait until`、`held`、`every` 与 `retry` 的 `wait` 在加载文件时就报 `not_here`。游戏一类没有计时功能的宿主，此前只能在运行请求计时的时候拒绝。
+
 ## 0.2.5-alpha.2
 
 2027 年 1 月 2 日。

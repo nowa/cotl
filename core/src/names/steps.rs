@@ -3,7 +3,7 @@
 use super::arguments::{Slot, Taker, Written, kind};
 use super::only::Of;
 use super::values::Stands;
-use super::{Called, Finder, Local, PUT_OFF, Unit};
+use super::{Called, Finder, Local, PUT_OFF, Unit, WAITS_FOR_CALLS};
 use crate::about::{About, Spot};
 use crate::elsewhere::step_that_changes;
 use crate::finding::{Code, Found};
@@ -99,7 +99,11 @@ impl<'a> Finder<'a> {
                         self.place(),
                         self.level
                     );
-                    let hint = "`for NAME in LIST { }` goes through a list, `wait until VALUE up to DURATION` waits for something, and `every DURATION` on a rule does its steps again";
+                    let hint = if self.host.place().waits {
+                        "`for NAME in LIST { }` goes through a list, `wait until VALUE up to DURATION` waits for something, and `every DURATION` on a rule does its steps again"
+                    } else {
+                        "`for NAME in LIST { }` goes through a list"
+                    };
                     self.report(Found::error(Code::NotHere, word, message).hint(hint));
                 }
                 self.shadows.condition(self.slots);
@@ -122,6 +126,7 @@ impl<'a> Finder<'a> {
             }
             StepKind::Wait(value) => {
                 self.step_word(step, "wait");
+                self.no_wait(step.span, "`wait`", WAITS_FOR_CALLS);
                 self.holds("a `wait`");
                 self.value(value);
             }
@@ -131,6 +136,8 @@ impl<'a> Finder<'a> {
                 otherwise,
             } => {
                 self.step_word(step, "wait");
+                let of = step.span.to(limit.span);
+                self.no_wait(of, "`wait until`", WAITS_FOR_CALLS);
                 self.holds("a `wait until`");
                 self.value(test);
                 self.value(limit);
@@ -346,6 +353,8 @@ impl<'a> Finder<'a> {
         if let Some(retry) = &call.retry {
             self.value(&retry.times);
             if let Some(wait) = &retry.wait {
+                let hint = "`retry N` without `wait` tries again at once";
+                self.no_wait(retry.span, "`wait` of a `retry`", hint);
                 self.holds("a `retry` with a `wait`");
                 self.value(wait);
             }

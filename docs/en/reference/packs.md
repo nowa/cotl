@@ -106,6 +106,7 @@ A place is a JSON object:
 | `packs` | The packs that are mounted, by name. The functions are always there. |
 | `only` | The names of those packs that are mounted, each a name or a beginning with `*` after it, as `pane.*`. Without it, all. A family of facts is mounted whole: `var.*` mounts it with every other name that begins with `var.`, and a shorter beginning does so as well. A name of `only` that is one name of a family, as `var.file`, and fits nothing that is mounted, is refused. |
 | `keeps` | Whether the place takes `keep`, and keeps the runs that wait for when the host starts again. |
+| `waits` | Whether a run of the place may wait for a time or for a change. Without it, it may. |
 | `units`, `calls` | The limits of work of [The language: limits](limits.md). A place of level 3 may leave either out, and then has no such limit. |
 | `parallel` | The most uses of calls for each element that go on at a time in a run, with `concurrent` and with `parallel` together. Without it, 1: the uses follow one another. |
 | `limits` | The limits of a text, of a file, of a list, and of functions, actions and `let`s inside one another, where the place sets them [otherwise than the defaults](limits.md#setting-the-limits), lower or higher: an object with any of `text` and `file`, in bytes, `list` and `depth`. It may also have `kept`, in bytes, for what a place that keeps holds for one file. |
@@ -114,6 +115,7 @@ A place is a JSON object:
 - **Level 2** takes steps as well: everything but what is of level 3.
 - **Level 3** takes everything: `while`, a `for` over a stream, and a function or an action that reaches itself. At a level below, each of the three is an error when the file is read: `not_here` for the first two, and `cycle` for the third.
 - A place that mounts no event takes no rule, and a place that does not keep takes no `keep`. Each is `not_here` there, whatever it names.
+- **A place whose runs do not wait.** With `"waits": false`, `wait`, `wait until`, the modifiers `held` and `every` of a rule, and the `wait` of a `retry` are `not_here` when the file is read, and so they are in the files that it uses. A `retry` without `wait` tries again at once, and stays. A run then asks its host for no time. It still stops at an action of a pack until the host answers, and is kept meanwhile where the place keeps. This is for a host whose runs have no time to wait, as a game or a filter. It is another thing than the `"waits": false` of an action of a pack, which says that no run waits for that action.
 - A name of a pack that the place does not mount is `not_here`, with the place's name.
 - A host may refuse a use of a fact or of an action by its arguments. The use then fails with `refused`.
 
@@ -123,7 +125,7 @@ A host of cotl must:
 
 1. read the files of a place by this specification, and load a file only if it has no error;
 2. give each fact it mounts a value or a failure, do each action and give what it gave or a failure with a code and a message, marked final where the same call would fail again, and offer each event with its fields;
-3. where it takes level 2, keep the time of `held`, `every` and `wait`, and, at a place that keeps, keep the runs that wait and the kept values where it will find them when it starts again;
+3. where it takes level 2, keep the time of `held`, `every` and `wait`, unless the place has `"waits": false`, and, at a place that keeps, keep the runs that wait and the kept values where it will find them when it starts again;
 4. hold every value and every run to the limits, and give a failure with the code `limit` for those alone;
 5. take the answers of the rules of an event, join them as the pack says, and act on what is left;
 6. keep, for the person to see, each condition that failed and how each run ended;
