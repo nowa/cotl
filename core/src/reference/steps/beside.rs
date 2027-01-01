@@ -164,6 +164,9 @@ enum Turned {
     Asks(Needs),
     /// The use goes on, and waits.
     Waits,
+    /// The use has failed, and is tried again at once. It is said, and not done where it is
+    /// found: a file may say a million tries, and each would stand in the one before it.
+    Again,
     /// The use is over.
     Ended,
 }
@@ -326,8 +329,8 @@ impl Beside {
         if let Some((id, reply)) = answer {
             match self.uses.iter().position(|one| one.awaits(id)) {
                 Some(at) => {
-                    if let Turned::Asks(needs) = self.answered(around, cx, counts, at, (id, reply))
-                    {
+                    let answer = Some((id, reply));
+                    if let Turned::Asks(needs) = self.turn(around, cx, counts, at, answer) {
                         return Went::Asks(needs);
                     }
                 }
@@ -342,10 +345,10 @@ impl Beside {
                     at += 1;
                     continue;
                 }
-                match self.goes(around, cx, counts, at, None) {
+                match self.turn(around, cx, counts, at, None) {
                     Turned::Asks(needs) => return Went::Asks(needs),
                     Turned::Waits => at += 1,
-                    Turned::Ended => {}
+                    Turned::Ended | Turned::Again => {}
                 }
             }
             // The run has reached a limit: the step fails with it, whatever else
@@ -367,7 +370,7 @@ impl Beside {
             if room && !self.dry && !self.ending && self.fell.is_none() {
                 match self.begin(around, cx, counts) {
                     Turned::Asks(needs) => return Went::Asks(needs),
-                    Turned::Waits | Turned::Ended => continue,
+                    Turned::Waits | Turned::Ended | Turned::Again => continue,
                 }
             }
             let none_begins = self.dry || self.ending || self.fell.is_some();
@@ -376,6 +379,26 @@ impl Beside {
             } else {
                 Went::Waits
             };
+        }
+    }
+
+    /// A turn of a use, with the answer that it waited for or without one, and with the tries
+    /// that come of it.
+    fn turn(
+        &mut self,
+        around: &mut Around<'_>,
+        cx: &mut Reference<'_>,
+        counts: &mut Counts,
+        at: usize,
+        answer: Option<(u32, Reply)>,
+    ) -> Turned {
+        let turned = match answer {
+            Some(answer) => self.answered(around, cx, counts, at, answer),
+            None => self.goes(around, cx, counts, at, None),
+        };
+        match turned {
+            Turned::Again => self.tries(around, cx, counts, at),
+            turned => turned,
         }
     }
 
@@ -463,8 +486,24 @@ impl Beside {
         self.tries(around, cx, counts, self.uses.len() - 1)
     }
 
-    /// One try of a use.
+    /// The tries of a use, until one of them waits, or is the last.
     fn tries(
+        &mut self,
+        around: &mut Around<'_>,
+        cx: &mut Reference<'_>,
+        counts: &mut Counts,
+        at: usize,
+    ) -> Turned {
+        loop {
+            match self.one_try(around, cx, counts, at) {
+                Turned::Again => {}
+                turned => return turned,
+            }
+        }
+    }
+
+    /// One try of a use.
+    fn one_try(
         &mut self,
         around: &mut Around<'_>,
         cx: &mut Reference<'_>,
@@ -695,7 +734,7 @@ impl Beside {
             {
                 one.tries -= 1;
                 let Some(wait) = around.call.retry.as_ref().and_then(|retry| retry.wait) else {
-                    return self.tries(around, cx, counts, at);
+                    return Turned::Again;
                 };
                 // The time is computed before each try, with the element of this use.
                 around.slots[around.each.slot as usize] = one.element.clone();

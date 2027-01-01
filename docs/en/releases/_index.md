@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.3-alpha.6
+
+1 January 2027.
+
+### Mended
+
+- **A call with `concurrent` or `parallel` tries again as often as its `retry` says.** Where each try failed at once, every one took room on the stack beside the one before it, and ten thousand of them ended the program of the host. A file could do that to any host since 0.1.0.
+
 ## 0.2.3-alpha.5
 
 1 January 2027.

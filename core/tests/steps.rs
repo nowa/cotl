@@ -3102,6 +3102,45 @@ action empty() {
     assert_ran(&ran, &[], "done []");
 }
 
+/// A use beside others that fails at once is tried again as often as the call says: a try takes
+/// no room that the one before it still has.
+#[test]
+fn a_use_beside_others_has_as_many_tries_as_it_is_given() {
+    let source = r#"
+action _fails(n: int) { fail f"no {n}" }
+action all(each: int) {
+  _fails n retry 20_000 each n in [1, 2] concurrent each else { say failed.message }
+}
+"#;
+    for most in [1, 2] {
+        let most = [("each", Value::Int(most))];
+        let ran = ran_at(source, ", \"parallel\": 8", "all", &most);
+        assert_ran(&ran, &[r#"say text="no 1""#], "done null");
+        // Three units for each of the 20,001 tries.
+        assert_eq!(ran.units, 60_010);
+    }
+    // A use that fails once its host has answered is tried again as well, whether it is that of
+    // an action of a pack or one of the file.
+    let source = r#"
+action _takes(key: text, times: int) {
+  flaky key times=times as got
+  return got
+}
+action of_pack() { flaky f"p{x}" times=x retry 2 each x in [1, 2] concurrent 2 as all
+  return all
+}
+action of_file() { _takes f"f{x}" times=x retry 2 each x in [1, 2] concurrent 2 as all
+  return all
+}
+"#;
+    for (action, key) in [("of_pack", 'p'), ("of_file", 'f')] {
+        let ran = ran_at(source, ", \"parallel\": 8", action, &[]);
+        let tries = [1, 1, 2, 2, 2].map(|x| format!(r#"flaky key="{key}{x}" times={x}"#));
+        let gave = format!(r#"done ["ok:{key}1", "ok:{key}2"]"#);
+        assert_ran(&ran, &tries.each_ref().map(String::as_str), &gave);
+    }
+}
+
 #[test]
 fn a_parallel_that_is_no_number_of_uses() {
     let source = r#"
