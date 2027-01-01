@@ -227,6 +227,7 @@ fn each_thing_is_told_with_its_time() {
 1m: door.cotl:29: run 13 has ended: failed at door.cotl:30: exit: it ended with 1
 1m: door.cotl:24: proc.run ["bye"]
 1m: door.cotl:23: run 9 has ended: failed at door.cotl:26: failed: enough
+65s: a run used at most 11 of 10,000,000 units, 2 of 10,000 calls
 "#;
     assert_eq!(said, expected);
 
@@ -234,7 +235,7 @@ fn each_thing_is_told_with_its_time() {
     let again = folder.plays(1, &["--events", "doors.jsonl", "door.cotl"]);
     assert_eq!(again, said);
     let json = folder.plays(1, &["--json", "--events", "doors.jsonl", "door.cotl"]);
-    assert_eq!(json.lines().count(), said.lines().count() + 1);
+    assert_eq!(json.lines().count(), said.lines().count());
     let mut before = 0.0;
     for line in json.lines() {
         let read = cotl_core::Record::from_json(line, cotl_core::Limits::default());
@@ -263,7 +264,7 @@ fn each_thing_is_told_with_its_time() {
         r#"{"kind": "begins", "at": 20, "file": "door.cotl", "line": 29, "run": 11}"#,
         r#"{"kind": "call", "at": 60, "run": 9, "do": "proc.run", "with": {"command": ["bye"]}, "file": "door.cotl", "line": 24, "deferred": true}"#,
         r#"{"kind": "ended", "at": 60, "file": "door.cotl", "line": 23, "run": 9, "ended": "failed", "code": "failed", "message": "enough", "by": "script", "failed_at": {"file": "door.cotl", "line": 26}}"#,
-        r#"{"kind": "summary", "at": 65, "runs": 13, "calls": 8, "failed": 3}"#,
+        r#"{"kind": "summary", "at": 65, "runs": 13, "calls": 8, "failed": 3, "units": 11}"#,
     ] {
         assert!(
             json.lines().any(|of| of == line),
@@ -358,6 +359,7 @@ fn an_event_that_takes_an_answer_has_it_in_time() {
 6s: tools.cotl:13: run 7 has ended: done
 10s: ask.tool is answered by no rule (1 late)
 15s: tools.cotl:3: run 5 goes on, and waits for ask.person, until 25s
+15s: a run used at most 16 of 10,000,000 units, 1 of 10,000 calls
 "#;
     assert_eq!(said, expected);
     words.push("--json");
@@ -366,7 +368,7 @@ fn an_event_that_takes_an_answer_has_it_in_time() {
         r#"{"kind": "answer", "at": 2, "event": "ask.tool", "answer": {"answer": "deny", "reason": "never"}, "events_line": 3}"#,
         r#"{"kind": "answer", "at": 10, "event": "ask.tool", "answer": null, "late": 1, "events_line": 6}"#,
         r#"{"kind": "goes_on", "at": 15, "file": "tools.cotl", "line": 3, "run": 5, "waits": [{"for": "call", "do": "ask.person", "until": 25}]}"#,
-        r#"{"kind": "summary", "at": 15, "runs": 7, "calls": 3, "failed": 0}"#,
+        r#"{"kind": "summary", "at": 15, "runs": 7, "calls": 3, "failed": 0, "units": 16}"#,
     ] {
         assert!(
             json.lines().any(|of| of == line),
@@ -682,7 +684,7 @@ fn the_runs_that_go_on_at_the_end_are_told_with_what_they_wait_for() {
     );
     let words = ["--events", "row.jsonl", "left.cotl"];
     let said = folder.plays(0, &words);
-    let end = "2500ms: left.cotl:3: run 1 goes on, and waits until 3601s\n2500ms: left.cotl:5: run 2 goes on, and waits for its value, until 91s at the latest\n2500ms: left.cotl:6: run 3 goes on, and waits for proc.run, until 3601s\n";
+    let end = "2500ms: left.cotl:3: run 1 goes on, and waits until 3601s\n2500ms: left.cotl:5: run 2 goes on, and waits for its value, until 91s at the latest\n2500ms: left.cotl:6: run 3 goes on, and waits for proc.run, until 3601s\n2500ms: a run used at most 4 of 10,000,000 units, 1 of 10,000 calls\n";
     assert!(said.ends_with(end), "{said}");
     assert!(!said.contains("last"), "{said}");
     let json = folder.plays(0, &["--json", "--events", "row.jsonl", "left.cotl"]);
@@ -693,6 +695,37 @@ fn the_runs_that_go_on_at_the_end_are_told_with_what_they_wait_for() {
     ] {
         assert!(json.contains(waits), "{waits}\nis not in\n{json}");
     }
+}
+
+/// The calls of a run are counted anew each time that `every` has its steps done again, and
+/// its units after each wait: what is told is the most that either came to, in any run. Here
+/// each turn takes longer than the time between two, so nothing is waited for in between.
+#[test]
+fn a_play_ends_with_the_most_that_a_run_counted() {
+    let folder = Folder::new("counted");
+    folder.file(
+        "counted.cotl",
+        "place serve lines go\n\nkeep rounds = 0\n\non go every 10s when event.line == \"rounds\" and rounds < 3 {\n  set rounds += 1\n  for i in range(4 - rounds) { out.print i }\n  proc.run [\"long\"]\n}\non go when event.line == \"waits\" { for i in range(100) { let x = i }\n  wait 1h }\n",
+    );
+    folder.file(
+        "row.jsonl",
+        "{\"at\": 0, \"action\": \"proc.run\", \"takes\": \"15s\"}\n{\"at\": 0, \"event\": \"go\", \"fields\": {\"line\": \"rounds\"}}\n{\"at\": \"1m\", \"event\": \"go\", \"fields\": {\"line\": \"waits\"}}\n{\"at\": \"2m\"}\n",
+    );
+    let said = folder.plays(0, &["--events", "row.jsonl", "counted.cotl"]);
+    assert_eq!(said.matches("out.print").count(), 6, "{said}");
+    let last = "2m: a run used at most 306 of 10,000,000 units, 4 of 10,000 calls\n";
+    assert!(said.ends_with(last), "{said}");
+    let json = folder.plays(0, &["--json", "--events", "row.jsonl", "counted.cotl"]);
+    assert!(json.ends_with("\"units\": 306}\n"), "{json}");
+    // With no time between two turns the units go on, and the calls are counted anew alone.
+    folder.file(
+        "at-once.cotl",
+        "place serve lines go\n\nkeep rounds = 0\n\non go every 0s when rounds < 3 {\n  set rounds += 1\n  for i in range(4 - rounds) { out.print i }\n}\n",
+    );
+    folder.file("go.jsonl", "{\"at\": 0, \"event\": \"go\"}\n{\"at\": 1}\n");
+    let said = folder.plays(0, &["--events", "go.jsonl", "at-once.cotl"]);
+    assert_eq!(said.matches("out.print").count(), 6, "{said}");
+    assert!(said.ends_with(" units, 3 of 10,000 calls\n"), "{said}");
 }
 
 /// Whoever asked goes away, while a rule asks a person for them; and the rules that gave no
@@ -742,6 +775,7 @@ fn an_event_may_be_cancelled() {
 4s: tools.cotl:9: run 5 has ended: done
 7s: tools.cotl:3: run 4 has ended: done
 7s: ask.tool is answered with {answer: "allow"}
+9s: a run used at most 14 of 10,000,000 units, 1 of 10,000 calls
 "#;
     assert_eq!(folder.plays(0, &words), expected);
     words.push("--json");
@@ -1099,6 +1133,7 @@ fn a_line_may_say_what_becomes_of_the_host_and_its_calls() {
 10h: the host ends, and waits for no deferred step any longer
 10h: lines.cotl:20: run 6 waits no longer for proc.run
 10h: lines.cotl:19: run 6 has ended: stopped
+10h: a run used at most 21 of 10,000,000 units, 4 of 10,000 calls
 "#;
     assert_eq!(told.join("\n") + "\n", expected);
     let json = folder.plays(1, &["--json", "--events", "row.jsonl", "lines.cotl"]);
@@ -1175,6 +1210,7 @@ on go mode parallel 4 {
 15s: stream.cotl:3: run 3 has ended: done
 16s: line 13 is passed over: no stream of `proc.lines` is open
 20s: no more events come, and each run goes on to its end or to a wait
+20s: a run used at most 25 units, 3 calls
 "#;
     assert_eq!(said, expected);
 }
@@ -1211,6 +1247,7 @@ fn an_event_may_be_for_the_rules_that_ask_for_one_of_a_list() {
 5s: tools.cotl:9: run 4 begins
 5s: tools.cotl:9: run 4 has ended: done
 5s: ask.tool is answered with {answer: "deny", reason: "never"}
+5s: a run used at most 13 of 10,000,000 units, 1 of 10,000 calls
 "#;
     assert_eq!(said, expected);
 }

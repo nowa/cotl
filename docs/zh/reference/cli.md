@@ -180,6 +180,7 @@ on motion mode restart {
 20s: hall.cotl:5: proc.run ["light", "on"]
 215s: hall.cotl:7: proc.run ["light", "off"]
 230s: hall.cotl:4: run 2 has ended: done
+5m: a run used at most 8 of 10,000,000 units, 2 of 10,000 calls
 ```
 
 **`EVENTS` 的每一行**是一个 JSON 对象。`at` 是这一行生效的时刻，从播放开始算起：可以是按 cotl 源码写法的时长文本，也可以是秒数。各行的时刻不能早于上一行，空行会跳过。除 `at` 之外，一行最多包含下列内容中的一种；什么都不写时，只表示播放要持续到这一刻：
@@ -238,7 +239,7 @@ on motion mode restart {
 | `not_made` | 播放结束时，录制中有些调用没有发起 | `calls`，以及 `first`，含 `at` 与 `do` |
 | `recording_ends` | 录制文件为什么到此为止 | `over`：`host`、`limit` 或 `unsaid` |
 | `replay_differs` | 规则没有改动，播放却与录制不同 | `events_line`、`message` |
-| `summary` | 最后一行 | `runs`、`calls`、`failed` |
+| `summary` | 最后一行 | `runs`、`calls`、`failed`，以及单次运行最多的步数 `units` |
 
 若某一行与 `EVENTS` 中的事件有关，`events_line` 是该事件在文件中的行号。
 
@@ -270,7 +271,7 @@ on motion mode restart {
 
 ## 命令的输出
 
-**人类可读纯文本输出格式：** 不传 `--json` 时，`cotl effects` 为每处调用输出一行：`FILE:LINE: EFFECTS: USE; in ACTION`，静态已知最大次数时追加 `; at most N`，属于延迟清理调用时追加 `; deferred`，动作所属的能力包由宿主启动外部程序提供时追加 `; program COMMAND`（其中 `USE` 按源码格式打印，参数中只有计算得出的部分以 `…` 占位，写明的部分照原文保留；`COMMAND` 按能力包文件里写的列表原样输出，例如 `["./db-pack"]`）。其下各行列出这处调用的[来源](#调用的来源)。`cotl try` 将每次调用打印为 `FILE:LINE: CALL`，末尾输出 `gives VALUE` 或与宿主格式一致的失败行。推演规则时，首行先打印压为单行的规则头部并后缀 `: set off` 或 `: not set off`（若条件求值失败则一并打印失败信息）；若规则带有 `when` 条件，下一行输出 `when CONDITION`——将跨行条件压为语义等价的单行（两个 token 之间的换行或行尾注释替换为一个空格，双引号字符串内的换行转义为 `\n`、回车转义为 `\r`，跨行单引号字符串转为标准单行双引号字面量格式）；随后按首次读取的先后顺序，为条件实际读取过的每个宿主事实（写作 `env("HOME")` 等源码调用形式）和每个文件保留值各输出一行 `read USE = VALUE`，直观展示究竟是哪些数据决定了规则是否触发（因 `and` 短路或中途报错而未曾求值到的部分不会出现；最多列出前 1,000 项，超出部分末尾汇总一行 `read N more`，重复读取按实际发生次数累计）。
+**人类可读纯文本输出格式：** 不传 `--json` 时，`cotl effects` 为每处调用输出一行：`FILE:LINE: EFFECTS: USE; in ACTION`，静态已知最大次数时追加 `; at most N`，属于延迟清理调用时追加 `; deferred`，动作所属的能力包由宿主启动外部程序提供时追加 `; program COMMAND`（其中 `USE` 按源码格式打印，参数中只有计算得出的部分以 `…` 占位，写明的部分照原文保留；`COMMAND` 按能力包文件里写的列表原样输出，例如 `["./db-pack"]`）。其下各行列出这处调用的[来源](#调用的来源)。`cotl try` 将每次调用打印为 `FILE:LINE: CALL`，之后输出 `gives VALUE` 或与宿主格式一致的失败行，最后一行是[这次运行的用量](#这次运行的用量)。推演规则时，首行先打印压为单行的规则头部并后缀 `: set off` 或 `: not set off`（若条件求值失败则一并打印失败信息）；若规则带有 `when` 条件，下一行输出 `when CONDITION`——将跨行条件压为语义等价的单行（两个 token 之间的换行或行尾注释替换为一个空格，双引号字符串内的换行转义为 `\n`、回车转义为 `\r`，跨行单引号字符串转为标准单行双引号字面量格式）；随后按首次读取的先后顺序，为条件实际读取过的每个宿主事实（写作 `env("HOME")` 等源码调用形式）和每个文件保留值各输出一行 `read USE = VALUE`，直观展示究竟是哪些数据决定了规则是否触发（因 `and` 短路或中途报错而未曾求值到的部分不会出现；最多列出前 1,000 项，超出部分末尾汇总一行 `read N more`，重复读取按实际发生次数累计）。
 
 **参数中写明的部分：** 对于需要计算的参数，`cotl effects` 保留文件里写明的每一部分，只把计算得出的部分显示为 `…`：`["git", "tag", …]`、`["git", "add"] + …`、`f"{…}/cotl"`、`{PATH: "/usr/bin", TOKEN: …}`。一个名称如果只由一条 `let` 给出，之后没有任何 `set` 改动它，就按这条 `let` 写明的内容显示，被引用文件中的 `let` 也是如此。其他情况都算计算得出，例如函数调用和 `if` 的结果。显示出来的部分在每次运行中都成立，其余部分则不作任何说明：`f"{…}/cotl"` 只表示一段以 `/cotl` 结尾的文本，不表示它就是程序 `cotl`。每个参数最多展开 64 个部分、保留 1,000 字节文本，超出的部分显示为 `…`。使用 `--json` 时，`shape` 字段按参数名给出一个只含一个字段的记录：`written` 是写明的值；`list` 是列表的各个元素；`record` 是记录的各个字段；`text` 是文本依次拼接的各个部分，计算得出的部分为 `null`；`joined` 是依次相接的多个列表，其中计算得出的部分可以有任意多个元素；`computed` 恒为 `true`，表示完全由计算得出。元素、字段和相接的列表本身也用这种记录表示。
 
@@ -350,6 +351,22 @@ $ cotl effects --since approved.json deploy.cotl
 - **`LIST`** 必须是 `cotl effects --json` 对单个文件的完整输出。各个文件以相对于被列出文件所在目录的路径来识别，因此随文件一起保存的清单，在任何机器上都有效。生成清单时用过的 `--place`、`--pack` 和 `--lines`，比较时要照样写上。
 - **它不做什么：** `cotl run` 不会索要清单。只有文件的编写者无法改写这份清单时，比较的结果才有意义。
 
+### 这次运行的用量
+
+`cotl try` 的最后一行写明，运行用掉了挂载点两项[用量上限](limits.md)中的多少：
+
+```text
+used 160 of 10,000,000 units, 2 of 10,000 calls
+```
+
+- **步数：** 每次等待过一段时间后，步数都从头计起，因此这一行给出两次等待之间用得最多的一段，上限也是按这一段判断的。
+- **挂载点没有设上限时，** 只写数字：`used 403 units, 1 call`。
+- **运行达到上限时，** 写的就是上限。之后延迟步骤的用量另计，不包括在内。
+- **使用 `--events` 时，** 这一行是 `a run used at most 160 of 10,000,000 units, 2 of 10,000 calls`，分别取整个播放中单次运行最多的步数与最多的调用次数。没有启动任何运行时，不输出这一行。
+- **使用 `--json` 时，** 步数写在 `summary` 行的 `units` 中。该行的 `calls` 是列出的全部调用次数，包括达到上限之后的。
+
+没有触发的规则不会启动运行，因此没有这一行；使用 `--json` 时两个数都是 0。
+
 ### `--json` 的输出
 
 传入 `--json` 时，每行输出一个以 `kind` 区分类型的 JSON 对象：
@@ -374,7 +391,7 @@ $ cotl effects --since approved.json deploy.cotl
 | `gives` | `try` | `value`（运行最终返回的值） |
 | `keeps` | `try` | `name` 与 `value`：运行会更新的 `keep` 持久值，以及更新后的值 |
 | `failure` | `try` | `code`、`message`、`by`、`about`（没有内容时省略），以及具有明确源码位置时附带的 `file` 与 `line`（展示运行将如何失败） |
-| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`，只检查能力包时为 `packs`、`not_read`、`not_held` 与 `no_effect`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数），传入 `--since` 时，`effects` 改为各类调用的计数 `added`、`gone`、`other`、`same`，以及正文有变化的文件数 `texts`；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`records`、`lets`、`errors`；推演动作时含 `action` 与 `calls`；推演规则时含 `rule`、`calls`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
+| `summary` | 每个命令的末行 | 前序各类输出行的统计计数：`check` 为 `files`、`errors`、`warnings`，传入 `--fix` 时另有 `fixed`，只检查能力包时为 `packs`、`not_read`、`not_held` 与 `no_effect`；`effects` 为 `files`、`effects`，以及 `errors`（没有列表的文件的错误数），传入 `--since` 时，`effects` 改为各类调用的计数 `added`、`gone`、`other`、`same`，以及正文有变化的文件数 `texts`；`describe` 为 `functions`，描述挂载点时为 `facts`、`actions`、`events`，描述文件时为 `files`、`actions`、`functions`、`records`、`lets`、`errors`；推演动作时含 `action`、`calls` 与 `units`；推演规则时含 `rule`、`calls`、`units`（规则未触发时同样输出），以及原本在真实运行中会发生时间等待的修饰符 `held` 与 `every`（按源码字面格式输出时长）；被推演的文件含错误时为 `errors` |
 | `error` | 末行，取代 `summary` | `code`（用法错误为 `bad_arguments`，其余为 `failed`）与 `message`。命令无法完成所要求的工作，以退出码 `2` 结束；传入 `--json` 时由这一行说明原因，标准错误上不再输出。对于用法错误，只要选项中写了 `--json` 就输出这一行，即使命令在读到它之前就已在某个词上结束；参数不是合法 UTF-8 时同样如此 |
 
 ### 错误涉及的内容

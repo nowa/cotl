@@ -16,7 +16,6 @@ Repairs only, which are released from the branch `0.1`. What is new goes into 0.
 Each of these adds a form or a query. None changes what a file means that there is, and a program with cotl inside needs no change.
 
 - **A part of some bytes that has to be there.** `bytes.part` is for reading binary formats: data that is cut off fails at once, and is not read as a wrong number.
-- **A bound that is known before a run.** At levels 1 and 2, where every run ends, `cotl check` says how many units and calls a rule may take at most, as far as the file tells it.
 - **The extensions for editors** can be installed from the stores of the editors.
 
 ## Later

@@ -118,7 +118,8 @@ fn a_rule_is_tried_with_an_event_and_says_whether_it_is_set_off() {
         lines[4],
         "gives {answer: \"respond\", status: 200, text: \"in place\"}"
     );
-    assert_eq!(lines.len(), 5);
+    assert!(lines[5].starts_with("used "), "{}", lines[5]);
+    assert_eq!(lines.len(), 6);
 
     // A wrong one: the condition does not hold, and nothing is worked out.
     let wrong = tried(r#"{"headers": {"x-hook-token": "u"}, "json": {}}"#);
@@ -179,7 +180,7 @@ fn a_rule_is_tried_with_an_event_and_says_whether_it_is_set_off() {
     );
     assert_eq!(
         lines[3],
-        r#"{"kind": "summary", "rule": "on http.post \"/hooks/deploy\"", "calls": 0}"#
+        r#"{"kind": "summary", "rule": "on http.post \"/hooks/deploy\"", "calls": 0, "units": 17}"#
     );
     assert_eq!(lines.len(), 4);
 
@@ -213,9 +214,10 @@ fn the_condition_of_a_trial_is_one_line_where_its_texts_go_over_lines() {
     // written as a value is.
     let when = r#"when event.line != "a\nb" and event.line != f"c\n{event.line}\r\nd" and event.line != "e\nf \"g\" \\n""#;
     let holds = tried(&file, r#"{"line": "q"}"#);
+    let used = "used 4 of 10,000,000 units, 1 of 10,000 calls";
     assert_eq!(
         holds,
-        format!("on job: set off\n{when}\n{file}:8: out.print \"x\"\ngives none\n")
+        format!("on job: set off\n{when}\n{file}:8: out.print \"x\"\ngives none\n{used}\n")
     );
     // What is printed is the condition: a rule that is written with it says the same
     // line, and holds for the same events.
@@ -225,7 +227,7 @@ fn the_condition_of_a_trial_is_one_line_where_its_texts_go_over_lines() {
     );
     assert_eq!(
         tried(&again, r#"{"line": "q"}"#),
-        format!("on job: set off\n{when}\n{again}:2: out.print \"x\"\ngives none\n")
+        format!("on job: set off\n{when}\n{again}:2: out.print \"x\"\ngives none\n{used}\n")
     );
     for event in [r#"{"line": "a\nb"}"#, r#"{"line": "e\nf \"g\" \\n"}"#] {
         let not = format!("on job: not set off\n{when}\n");
@@ -320,14 +322,14 @@ fn a_trial_says_the_condition_of_a_rule_and_what_it_read() {
     // A rule that is not set off has its summary too: the last line is one always.
     assert_eq!(
         lines[2],
-        r#"{"kind": "summary", "rule": "on build", "calls": 0}"#
+        r#"{"kind": "summary", "rule": "on build", "calls": 0, "units": 0}"#
     );
 
     // A condition that reads nothing but its event has its line and no other.
     let event = tried(9, &["--event", r#"{"branch": "main"}"#]);
     assert_eq!(
         out(&event),
-        "on build: set off\nwhen event.branch == \"main\"\ngives \"yes\"\n"
+        "on build: set off\nwhen event.branch == \"main\"\ngives \"yes\"\nused 4 of 10,000,000 units, 0 of 10,000 calls\n"
     );
     // A rule without a condition has none of these lines.
     let always = tried(11, &["--event", "{}"]);
@@ -404,20 +406,20 @@ fn the_summary_of_a_trial_says_the_modifiers_that_would_have_waited() {
     // Each time as the file writes it. The steps were done once in every case.
     assert_eq!(
         summary(1),
-        r#"{"kind": "summary", "rule": "on job", "calls": 1, "held": "2m"}"#
+        r#"{"kind": "summary", "rule": "on job", "calls": 1, "units": 10, "held": "2m"}"#
     );
     assert_eq!(
         summary(5),
-        r#"{"kind": "summary", "rule": "on job", "calls": 1, "every": "15m"}"#
+        r#"{"kind": "summary", "rule": "on job", "calls": 1, "units": 9, "every": "15m"}"#
     );
     assert_eq!(
         summary(9),
-        r#"{"kind": "summary", "rule": "on job", "calls": 1, "held": "90s", "every": "1h"}"#
+        r#"{"kind": "summary", "rule": "on job", "calls": 1, "units": 11, "held": "90s", "every": "1h"}"#
     );
     // A wait in the steps of a rule is none of its modifiers.
     assert_eq!(
         summary(14),
-        r#"{"kind": "summary", "rule": "on job", "calls": 1}"#
+        r#"{"kind": "summary", "rule": "on job", "calls": 1, "units": 6}"#
     );
 }
 
@@ -584,14 +586,14 @@ fn a_computed_answer_that_the_event_does_not_take_fails_the_trial() {
     let right = tried(r#"{"json": {"status": 204}}"#);
     assert_eq!(
         out(&right),
-        "on http.post \"/d\": set off\ngives {answer: \"respond\", status: 204}\n"
+        "on http.post \"/d\": set off\ngives {answer: \"respond\", status: 204}\nused 10 of 1,000,000 units, 0 of 100 calls\n"
     );
     // The rule is set off, and its run fails: the status says the first.
     let wrong = tried(r#"{"json": {"status": "oops"}}"#);
     assert_eq!(wrong.status.code(), Some(0), "{}", err(&wrong));
     assert_eq!(
         out(&wrong),
-        "on http.post \"/d\": set off\nbad_arguments: `status` of the answer `respond` takes an int, and this is a text\n"
+        "on http.post \"/d\": set off\nbad_arguments: `status` of the answer `respond` takes an int, and this is a text\nused 11 of 1,000,000 units, 0 of 100 calls\n"
     );
 }
 

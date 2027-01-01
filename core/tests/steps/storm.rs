@@ -52,6 +52,7 @@ fn stormed_of(loaded: &Loaded, order: u64, ends_after: Option<usize>) -> (Ran, u
         how,
         units: run.units(),
         calls: run.calls(),
+        spent: run.spent(),
     };
     (ran, most)
 }
@@ -156,6 +157,42 @@ fn files_made_from_the_grammar_at_their_limits() {
     }
 }
 
+/// What a run says that it spent is what a limit is held against: a place that lets a run
+/// have just so much changes nothing of it, and at one that lets it have one less the run
+/// reaches the limit.
+#[test]
+fn what_a_run_spent_is_the_least_limit_that_it_does_not_reach() {
+    let mut reached = [0; 2];
+    for seed in 0..files(400) {
+        let source = file_of(seed, Holds::Any);
+        for order in 0..2 {
+            let whole = stormed(&source, ", \"parallel\": 8", order, None).0;
+            let limits = [("units", whole.spent.units), ("calls", whole.spent.calls)];
+            for (at, (name, most)) in limits.into_iter().enumerate() {
+                let what = |most: u64| format!("{seed} {order} {name} {most}\n{source}");
+                let held = |most: u64| {
+                    let limits = format!(", \"parallel\": 8, \"{name}\": {most}");
+                    stormed(&source, &limits, order, None).0
+                };
+                if most > 0 {
+                    let just = held(most);
+                    assert_eq!(just.asked, whole.asked, "{}", what(most));
+                    assert_eq!(just.how, whole.how, "{}", what(most));
+                    assert_eq!(just.spent, whole.spent, "{}", what(most));
+                }
+                // A place lets a run have one at least.
+                if most > 1 {
+                    let less = held(most - 1);
+                    let spent = [less.spent.units, less.spent.calls][at];
+                    assert_eq!(spent, most - 1, "{}", what(most - 1));
+                    reached[at] += usize::from(less.how.starts_with("failed limit: "));
+                }
+            }
+        }
+    }
+    assert!(reached.iter().all(|runs| *runs > 100), "{reached:?}");
+}
+
 /// What a run of `main` asked, with a host that answers each thing before it goes on. Where
 /// `made_again` says so by a number, the run is written down before its answer comes, let go
 /// and made again: how often is given back too.
@@ -194,6 +231,7 @@ fn written_down(loaded: &Loaded, made_again: Option<u64>) -> (Ran, usize) {
         how,
         units: run.units(),
         calls: run.calls(),
+        spent: run.spent(),
     };
     (ran, times)
 }

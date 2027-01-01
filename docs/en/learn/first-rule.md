@@ -48,6 +48,7 @@ when celsius > 80
 read celsius = 84
 heat.cotl:10: out.print "it is 84 degrees"
 gives none
+used 7 of 10,000,000 units, 1 of 10,000 calls
 ```
 
 Nothing was printed for real, and no time was waited.

@@ -180,6 +180,7 @@ and a file `hall.jsonl` with these lines
 20s: hall.cotl:5: proc.run ["light", "on"]
 215s: hall.cotl:7: proc.run ["light", "off"]
 230s: hall.cotl:4: run 2 has ended: done
+5m: a run used at most 8 of 10,000,000 units, 2 of 10,000 calls
 ```
 
 **The lines of `EVENTS`.** Each is an object of JSON. `at` says how long after the beginning the line counts: a duration as a file of cotl writes one, in a text, or a number of seconds. No line counts before the one above it. An empty line is passed over. Beside `at` a line has one of these, or nothing where it only says how long the play goes on:
@@ -238,7 +239,7 @@ and a file `hall.jsonl` with these lines
 | `not_made` | At the end, the rules did not make all calls of a recording | `calls`, `first` with `at` and `do` |
 | `recording_ends` | Why a recording has no more lines | `over`: `host`, `limit` or `unsaid` |
 | `replay_differs` | A recording that is played with the same rules does not go as it went | `events_line`, `message` |
-| `summary` | The last line | `runs`, `calls`, `failed` |
+| `summary` | The last line | `runs`, `calls`, `failed`, and `units`, the most of one run |
 
 Where a line is about an event of `EVENTS`, `events_line` is the line there.
 
@@ -270,7 +271,7 @@ The rules of the host that is found hold in full, so `cotl check` finds what tha
 
 ## What the commands print
 
-Without `--json`, `cotl effects` prints a line for each use: `FILE:LINE: EFFECTS: USE; in ACTION`, then `; at most N` where the times are known and `; deferred` where they are deferred, and `; program COMMAND` where the action is of a pack whose program the host starts, with the command as the file of the pack writes it: `; program ["./db-pack"]`. The use is written as a file writes it, with `…` for each part of an argument that is computed. The lines below it name its [sources](#where-a-use-comes-from). `cotl try` prints each call as `FILE:LINE: CALL`, and then `gives VALUE`, or the line of the failure as a host prints it. Of a rule it prints first the rule's head on one line, with `: set off` or `: not set off`, and with the failure of a condition that failed. Where the rule has a condition, the line `when CONDITION` follows, with the condition on one line: one space stands where the text has a line end or a comment between two tokens, a line end inside a text in double quotes is written as `\n`, a carriage return there as `\r`, and a text in single quotes that goes over lines is written as a value is, so that the line is the same condition. Then comes a line `read USE = VALUE` for each fact and each kept value of the file that the condition read, once, in the order in which it first read them: a fact as a file writes its use, `env("HOME")`. They are what decided whether the rule is set off. What the condition did not come to, as after an `and` that did not hold or after its failure, is not among them. The first 1,000 are listed, and a line `read N more` counts the readings of what is not listed: there a thing that is read twice counts twice.
+Without `--json`, `cotl effects` prints a line for each use: `FILE:LINE: EFFECTS: USE; in ACTION`, then `; at most N` where the times are known and `; deferred` where they are deferred, and `; program COMMAND` where the action is of a pack whose program the host starts, with the command as the file of the pack writes it: `; program ["./db-pack"]`. The use is written as a file writes it, with `…` for each part of an argument that is computed. The lines below it name its [sources](#where-a-use-comes-from). `cotl try` prints each call as `FILE:LINE: CALL`, then `gives VALUE`, or the line of the failure as a host prints it, and last [what the run counted](#what-a-run-counted). Of a rule it prints first the rule's head on one line, with `: set off` or `: not set off`, and with the failure of a condition that failed. Where the rule has a condition, the line `when CONDITION` follows, with the condition on one line: one space stands where the text has a line end or a comment between two tokens, a line end inside a text in double quotes is written as `\n`, a carriage return there as `\r`, and a text in single quotes that goes over lines is written as a value is, so that the line is the same condition. Then comes a line `read USE = VALUE` for each fact and each kept value of the file that the condition read, once, in the order in which it first read them: a fact as a file writes its use, `env("HOME")`. They are what decided whether the rule is set off. What the condition did not come to, as after an `and` that did not hold or after its failure, is not among them. The first 1,000 are listed, and a line `read N more` counts the readings of what is not listed: there a thing that is read twice counts twice.
 
 **What is said of an argument that is computed.** Of an argument that is computed, `cotl effects` says each part that the text writes, with `…` for each part that is computed: `["git", "tag", …]`, `["git", "add"] + …`, `f"{…}/cotl"`, `{PATH: "/usr/bin", TOKEN: …}`. A name that one `let` gives and no `set` changes is said as what the `let` writes, also where the `let` is of a file that is used. Everything else is computed, as what a function or an `if` gives. What is said holds in every run, and nothing is said of the rest: `f"{…}/cotl"` is some text that ends so, and not the program `cotl`. At most 64 parts of an argument and 1,000 bytes of its texts are looked at, and `…` stands for what lies past them. With `--json`, the field `shape` has under the name of the argument a record with one field: `written`, a value; `list`, its elements; `record`, its fields; `text`, its parts in their order, with `null` for one that is computed; `joined`, lists one after another, where what is computed has any number of elements; or `computed`, which is `true`. The elements, the fields and the joined lists are such records themselves.
 
@@ -350,6 +351,22 @@ $ cotl effects --since approved.json deploy.cotl
 - **`LIST`** is the output of `cotl effects --json` for one file, whole. The files are known by their paths from the folder of the one that is listed, so a list that is kept beside a file holds on every machine. Give the options `--place`, `--pack` and `--lines` as they were given for the list.
 - **What it does not do.** `cotl run` does not ask for a list. The comparison says something only where the one who writes the file cannot write the list.
 
+### What a run counted
+
+The last line of `cotl try` has what the run counted toward the two [limits of work](limits.md) of its place:
+
+```text
+used 160 of 10,000,000 units, 2 of 10,000 calls
+```
+
+- **The units** are counted anew after each wait in which time passes. The line has the most that the run came to between two waits, since that is what the limit is held against.
+- **A place without a limit** has the number alone: `used 403 units, 1 call`.
+- **A run that reaches a limit** has come to that limit. What its deferred steps do from then on counts beside it, and the line leaves it out.
+- **With `--events`** the line is `a run used at most 160 of 10,000,000 units, 2 of 10,000 calls`, with the most units and the most calls that any one run of the play came to. A play in which no run began has no such line.
+- **With `--json`** the line `summary` has the units in `units`. Its `calls` is the count of all calls that are listed, also of those after a limit.
+
+A rule that is not set off begins no run. It has no such line, and with `--json` both numbers are 0.
+
 ### With `--json`
 
 Each line is an object with `kind`:
@@ -374,7 +391,7 @@ Each line is an object with `kind`:
 | `gives` | `try` | `value`, what the run would give |
 | `keeps` | `try` | `name` and `value`: a kept value of the file that the run would set, as it then would be |
 | `failure` | `try` | `code`, `message`, `by`, `about` where it says something, and `file` and `line` where the failure has a place: how the run would fail |
-| `summary` | last, from every command | The counts of the lines before it: for `check`, `files`, `errors` and `warnings`, and `fixed` with `--fix`, and of packs alone `packs`, `not_read`, `not_held` and `no_effect`; for `effects`, `files`, `effects`, and `errors`, the errors of the files that have no list; with `--since`, in the place of `effects`, `added`, `gone`, `other` and `same`, the counts of the uses, and `texts`, that of the texts that are others; for `describe`, `functions`, of a place `facts`, `actions` and `events`, and of files `files`, `actions`, `functions`, `records`, `lets` and `errors`; for `try` of an action, `action` and `calls`; for `try` of a rule, `rule` and `calls`, also where the rule is not set off, and the modifiers that would have waited: `held` and `every`, each with its time as a file writes it; and for `try` of a file with an error, `errors` |
+| `summary` | last, from every command | The counts of the lines before it: for `check`, `files`, `errors` and `warnings`, and `fixed` with `--fix`, and of packs alone `packs`, `not_read`, `not_held` and `no_effect`; for `effects`, `files`, `effects`, and `errors`, the errors of the files that have no list; with `--since`, in the place of `effects`, `added`, `gone`, `other` and `same`, the counts of the uses, and `texts`, that of the texts that are others; for `describe`, `functions`, of a place `facts`, `actions` and `events`, and of files `files`, `actions`, `functions`, `records`, `lets` and `errors`; for `try` of an action, `action`, `calls` and `units`; for `try` of a rule, `rule`, `calls` and `units`, also where the rule is not set off, and the modifiers that would have waited: `held` and `every`, each with its time as a file writes it; and for `try` of a file with an error, `errors` |
 | `error` | last, in the place of `summary` | `code`, which is `bad_arguments` for a wrong use and `failed` for anything else, and `message`. The command could not do what it was asked and ends with the status 2; with `--json` this line says so, and nothing is said on the standard error. Of a wrong use it is this line where `--json` is written among the options, also where the command ended at a word that stands before it, and so it is where an argument is not UTF-8 |
 
 ### What an error is about

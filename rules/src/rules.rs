@@ -12,7 +12,7 @@ use std::sync::Arc;
 use cotl_core::tools::{Gathered, Noting};
 use cotl_core::{
     Duration, Facts, Failure, FailureCode, Fallible, Files, Host, Loaded, Mode, Needs, Origin,
-    Record, Reply, RuleHead, Run, StopWord, Time, Value, Waiting, Zone, answer_of,
+    Record, Reply, RuleHead, Run, Spent, StopWord, Time, Value, Waiting, Zone, answer_of,
 };
 
 use crate::asked::{Asked, Missed, Why};
@@ -897,6 +897,8 @@ pub struct Rules {
     restarts: Vec<u64>,
     /// How the host ends, once it does.
     ending: Option<End>,
+    /// The most that one of the runs that have ended counted toward each limit.
+    spent: Spent,
 }
 
 impl fmt::Debug for Rules {
@@ -947,6 +949,7 @@ impl Rules {
             looks: VecDeque::new(),
             restarts: Vec::new(),
             ending: None,
+            spent: Spent::default(),
         };
         for (at, file) in read.iter().enumerate() {
             let name: Arc<str> = file.name.as_str().into();
@@ -1447,6 +1450,17 @@ impl Rules {
     #[must_use]
     pub fn is_over(&self) -> bool {
         self.ending.is_some() && self.going.is_empty() && self.todo.is_empty()
+    }
+
+    /// The most units that any one run has counted toward the limit of the place, and the
+    /// most calls: of the runs that have ended, and of those that go on.
+    #[must_use]
+    pub fn most_spent(&self) -> Spent {
+        let mut most = self.spent;
+        for going in &self.going {
+            more_of(&mut most, going.run.spent());
+        }
+        most
     }
 
     /// An event came. Gives whether it is answered with [`Output::Answer`]: where it is
@@ -2792,6 +2806,7 @@ impl Rules {
     /// A run has ended, with what it gave: that of an action is told, and that of a rule is its
     /// answer to the event.
     fn has_ended(&mut self, mut going: Box<Going>, how: Ended, gave: Value) {
+        more_of(&mut self.spent, going.run.spent());
         for number in going.asks.drain(..).filter_map(|ask| ask.number()) {
             if matches!(how, Ended::Stands) {
                 // The next host begins what this one has not taken yet.
@@ -2922,6 +2937,12 @@ fn gives(file: &Read, action: &str) -> bool {
 
 fn is_call(number: u64) -> impl Fn(&Waits) -> bool {
     move |waits| matches!(waits, Waits::Call { number: of, .. } if *of == number)
+}
+
+/// Takes what a run counted into the most of each that a run did.
+fn more_of(most: &mut Spent, run: Spent) {
+    most.units = most.units.max(run.units);
+    most.calls = most.calls.max(run.calls);
 }
 
 /// Takes back a call that the host has not taken yet.

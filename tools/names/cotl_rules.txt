@@ -94,6 +94,7 @@ cotl_rules::Rules: fn holds(&mut self, run: u64, holds: bool)
 cotl_rules::Rules: fn is_over(&self) -> bool
 cotl_rules::Rules: fn leaves_runs(&self) -> bool
 cotl_rules::Rules: fn loaded(&self, file: &str) -> Option<&Loaded>
+cotl_rules::Rules: fn most_spent(&self) -> Spent
 cotl_rules::Rules: fn new(sources: &[Source<'_>], setup: Setup<'_>, now: Now) -> Result<Self, NotRead>
 cotl_rules::Rules: fn next_element(&mut self, number: u64, element: Fallible<Option<Value>>, now: Now)
 cotl_rules::Rules: fn next_output(&mut self, facts: &mut dyn RuleFacts) -> Option<Output>

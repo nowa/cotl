@@ -168,6 +168,8 @@ struct Streaming {
 /// The play of a row.
 struct Play<'a> {
     host: &'a Host,
+    /// The place, with no bound of a play where it has none of its own.
+    place: &'a cotl_core::Place,
     files: &'a [File<'a>],
     row: &'a Row,
     /// The place of the first line of the row that does not count yet.
@@ -1227,13 +1229,18 @@ impl<'a> Play<'a> {
             }
         }
         self.tells_of_the_end();
+        let spent = self.rules.most_spent();
         if self.json {
             let said = [
                 ("runs", self.began.to_string()),
                 ("calls", self.called.to_string()),
                 ("failed", self.failed.to_string()),
+                ("units", spent.units.to_string()),
             ];
             self.object("summary", &said);
+        } else if self.began > 0 {
+            let spent = crate::spent_of(spent, (self.place.units(), self.place.calls()));
+            self.line(&format!("a run used at most {spent}"));
         }
         Ok(())
     }
@@ -1568,6 +1575,7 @@ pub(crate) fn played(
     }
     let mut play = Play {
         host: own,
+        place: whole.place(),
         files: &files,
         row: &row,
         next: 0,

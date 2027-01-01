@@ -86,7 +86,7 @@ pub use pack::{DataError, Event, Kinds, Limits, NotHeld, Pack, Place, Schema, Un
 pub use reference::Facts;
 pub use reference::steps::Waiting;
 pub use rules::{Mode, RuleHead, Watched, answer_of};
-pub use run::{Counted, Needs, Reply, Run};
+pub use run::{Counted, Needs, Reply, Run, Spent};
 pub use said::{Part, Said, SaidPlace, said};
 pub use shape::Shape;
 pub use sources::{ArgumentSources, Listed, ListedUse, Source, SourceKind, SourcePlace};
