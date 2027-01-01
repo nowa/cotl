@@ -5,9 +5,13 @@
 //! written number, another instruction, or an entry of one of the tables here. All
 //! instructions have one size.
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+
 use crate::form::{At, BlockAt};
 use crate::kinds::Known;
-use crate::value::{FieldAt, Value};
+use crate::value::{FieldAt, Names, Value};
 
 /// A part that names a value with this bit names a constant, and a place of the file
 /// of values without it.
@@ -33,6 +37,10 @@ pub(crate) const PLACES: u8 = 32;
 /// is asked with the name of the file `b`. It is no instruction of its own, as each more makes
 /// every loop dearer, and has none of [`Op::Fact`], which would cost each fact more.
 pub(crate) const OF_FILE: u32 = u32::MAX;
+/// Of [`Op::Kept`], in the same place: the host is asked for the use `a` of [`Stops::asks`]. Where
+/// it does the action at once the row goes on with the next instruction. Else the row stops
+/// here, and goes on there once the host has answered.
+pub(crate) const ASKED: u32 = u32::MAX - 1;
 /// Of [`Op::Fits`]: `v[a]` is `v[b]` as the declared record `d` reads it. It is no instruction
 /// of its own, since one more makes each other one dearer.
 pub(crate) const READS: u8 = 64;
@@ -191,9 +199,9 @@ pub(crate) enum Op {
     KeysBegin,
     /// `v[a]` is the fact `d` for the `c` values from `v[a]` on.
     Fact,
-    /// See [`OF_FILE`]. `v[a]` is what the host keeps as the kept value `c` of the file `b`, and →
-    /// `d`. Where it keeps nothing, the next instruction: the value of the `keep`
-    /// follows there.
+    /// `v[a]` is what the host keeps as the kept value `c` of the file `b`, and → `d`. Where
+    /// it keeps nothing, the next instruction: the value of the `keep` follows there. See
+    /// also [`OF_FILE`] and [`ASKED`].
     Kept,
     /// `v[a]` is what `re.find`, and `re.all`, give for `v[b]` and the pattern `d`: see
     /// [`PLACES`].
@@ -222,8 +230,7 @@ pub(crate) enum Op {
     /// The row of a value of an action ends, and gives `v[b]`.
     EndVal,
     /// The row of a step of an action ends: the steps go on, or leave as `d` says,
-    /// with `v[b]` for a `return`. With [`ASKS`] in `d` the row does not end there: it
-    /// stops at the use `a` of [`Stops::asks`], and goes on once the host has answered.
+    /// with `v[b]` for a `return`.
     EndStep,
     /// A failure up to the next [`Op::Done`] goes on at `d`, with the places of the file
     /// of values from `c` on emptied: one that says that the data has not got what was
@@ -491,18 +498,25 @@ pub(crate) enum Flow {
     Continue,
 }
 
-/// What stands in place of a [`Flow`] where a row stops for its host.
-pub(crate) const ASKS: u32 = 5;
-
 /// A use of an action of a pack by a step inside a row. The row stops there, with the
-/// names and all that it is in the middle of in their places.
-#[derive(Clone, Copy, Debug)]
+/// names and all that it is in the middle of in their places. Beside the step it holds what
+/// each use needs of it, so that the step is looked up only where more is asked.
+#[derive(Debug)]
 pub(crate) struct Ask {
+    /// The name of the action.
+    pub(crate) action: Arc<str>,
+    /// The names of its arguments.
+    pub(crate) names: Rc<Names>,
+    /// The first of the places that its arguments are computed into, and how many they are.
+    pub(crate) args: u32,
+    pub(crate) count: u32,
+    /// Whether the arguments are known to fit what the action takes.
+    pub(crate) fits: Cell<bool>,
+    /// The file of the step, by its number among those that were loaded together.
+    pub(crate) form: u32,
     /// The step.
     pub(crate) block: BlockAt,
     pub(crate) step: u32,
-    /// The first of the places that its arguments are computed into.
-    pub(crate) args: u32,
     /// The place of the name after its `as`, or [`NOTHING`].
     pub(crate) gives: u32,
     /// The instruction that the row goes on with.

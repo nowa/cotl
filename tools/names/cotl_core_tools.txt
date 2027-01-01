@@ -5,6 +5,7 @@ cotl_core::tools: const MODE_WITHOUT_NUMBER: u32 = 10
 cotl_core::tools: const NOT_ASKED: &str = "the host answered what the run did not ask"
 cotl_core::tools: const PI: (&str, &str) = ("math.pi", "math.pi gives num\nThe num that is nearest to pi: 3.141592653589793. An angle of a whole turn is 2 * math.pi.")
 cotl_core::tools: fn action_as_a_rule(loaded: &Loaded, action: &str) -> Option<RuleHead>
+cotl_core::tools: fn asked_again<T>(host: &Host, (action, args): (&str, &Record), (at, deferred): (&Origin, bool), ask: impl FnOnce(&Act<'_>) -> T) -> Option<T>
 cotl_core::tools: fn closing_brace(text: &str) -> Option<usize>
 cotl_core::tools: fn condition_text(loaded: &Loaded, rule: usize, source: &str) -> Option<String>
 cotl_core::tools: fn effect_as_value(effect: &Effect) -> Record

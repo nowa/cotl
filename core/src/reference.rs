@@ -13,20 +13,23 @@
 pub(crate) mod steps;
 
 use std::cell::Cell;
+use std::fmt;
 use std::rc::Rc;
 
 use crate::CHECKS;
 use crate::about::Spot;
-use crate::engine::{Engine, Files, Flow, Gave, Program, RowAt};
+use crate::engine::{Ask, Engine, Files, Flow, Gave, Program, RowAt};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::fits;
 use crate::form::{
-    At, BlockAt, Body, FieldKey, Fits, Form, Node, Order, PackAction, Param, Part, PatternUse, Row,
+    At, BlockAt, Body, Call, Callee, FieldKey, Fits, Form, Node, Order, PackAction, Param, Part,
+    PatternUse, Row, Step,
 };
 use crate::functions::{FUNCTIONS, patterns};
 use crate::kinds;
 use crate::ops::{self, Stars};
-use crate::run::Reply;
+use crate::run::{Counts, Reply};
+use crate::span::Origin;
 use crate::time::Zone;
 use crate::tree::{Operator, Quantity};
 use crate::value::{self, List, Names, Record, Text, Value};
@@ -104,6 +107,157 @@ pub trait Facts {
         let _ = stream;
         None
     }
+
+    /// A use of an action of a pack, which the host may do at once: `Some` with what the
+    /// action gave, or with its failure, and the run goes on with that. With `None` the run
+    /// stops, and asks by [`Needs::Call`](crate::Needs::Call).
+    ///
+    /// Each use is asked for, and what a file means does not depend on the answer: the
+    /// arguments were held to the pack, the use has counted toward the calls of the run, and
+    /// what the host gives counts as what it answers to [`Run::go`](crate::Run::go) does. A
+    /// host that wants to see each need, as one that writes them down or has a person allow
+    /// them, gives `None`.
+    ///
+    /// A run may use many actions so before it gives anything back. A host that has other
+    /// work gives `None` once in so many uses, or sets a limit of units. One that ends its
+    /// runs by [`Run::stop_at`](crate::Run::stop_at) looks at its word here as well: the run
+    /// looks at it once in so many units, and does not know how long an action takes. With
+    /// the word set it gives a failure with the code `limit`.
+    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
+        let _ = act;
+        None
+    }
+}
+
+/// A use of an action of a pack, where the host is asked whether it does the action at once:
+/// [`Facts::act`].
+pub struct Act<'a> {
+    pub(crate) values: &'a [Value],
+    pub(crate) by: UsedBy<'a>,
+    pub(crate) deferred: bool,
+}
+
+/// The step that uses an action. What the action and its arguments are called is looked for
+/// once a host asks: a host that does no action at once never does.
+#[derive(Clone, Copy)]
+pub(crate) enum UsedBy<'a> {
+    Step {
+        form: &'a Form,
+        call: &'a Call,
+        at: (BlockAt, u32),
+    },
+    /// The same step, where a row does it.
+    Row { forms: &'a [Form], ask: &'a Ask },
+    /// The run has stopped at it, and said the use.
+    Told {
+        action: &'a str,
+        names: &'a Rc<Names>,
+        at: &'a Origin,
+    },
+}
+
+/// The step of a use in a row, with the file it stands in.
+fn step_in_row<'a>(forms: &'a [Form], ask: &Ask) -> Option<(&'a Form, &'a Call)> {
+    let form = &forms[ask.form as usize];
+    match &form.blocks[ask.block as usize].steps[ask.step as usize] {
+        Step::Call(call) => Some((form, call)),
+        _ => None,
+    }
+}
+
+/// Holds the arguments of a use in a row to what its action takes, until they are known to
+/// fit it whatever they are.
+#[cold]
+#[inline(never)]
+pub(crate) fn looks_at(forms: &[Form], ask: &Ask, values: &[Value]) -> Fallible<()> {
+    let of = step_in_row(forms, ask).map(|(form, call)| (form, &call.action));
+    let Some((
+        form,
+        Callee::OfPack {
+            action,
+            args,
+            names,
+            fits,
+        },
+    )) = of
+    else {
+        return Err(not_built(0));
+    };
+    let action = &form.pack_actions[*action as usize];
+    looked_at(form, action, (args, fits), (names, values))?;
+    ask.fits.set(matches!(fits.get(), Fits::Always));
+    Ok(())
+}
+
+impl fmt::Debug for Act<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (action, at) = (self.action(), self.at());
+        let mut told = f.debug_struct("Act");
+        told.field("action", &action).field("args", &self.args());
+        told.field("at", &at).field("deferred", &self.deferred);
+        told.finish()
+    }
+}
+
+impl<'a> Act<'a> {
+    /// The name of the action, and those of what the use gives.
+    fn named(&self) -> (&'a str, &'a Rc<Names>) {
+        match self.by {
+            UsedBy::Step { form, call, .. } => match &call.action {
+                Callee::OfPack { action, names, .. } => {
+                    (&form.pack_actions[*action as usize].name, names)
+                }
+                _ => unreachable!("a host is asked for the actions of packs alone"),
+            },
+            UsedBy::Row { ask, .. } => (&ask.action, &ask.names),
+            UsedBy::Told { action, names, .. } => (action, names),
+        }
+    }
+
+    /// The name of the action.
+    #[must_use]
+    pub fn action(&self) -> &str {
+        self.named().0
+    }
+
+    /// What the use gives for a parameter. `None` where it gives nothing: what the pack
+    /// says as the `default` of the parameter is for a person, and is not put in.
+    #[must_use]
+    pub fn get(&self, param: &str) -> Option<&Value> {
+        self.values.get(self.named().1.place_of(param)?)
+    }
+
+    /// The names of what the use gives, each with its value.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
+        let names = self.named().1.iter().map(Text::as_str);
+        names.zip(self.values)
+    }
+
+    /// The arguments as [`Needs::Call`](crate::Needs::Call) has them.
+    #[must_use]
+    pub fn args(&self) -> Record {
+        Record::of_names(self.named().1.clone(), self.values.to_vec())
+    }
+
+    /// The step that uses the action.
+    #[must_use]
+    pub fn at(&self) -> Origin {
+        match self.by {
+            UsedBy::Step { form, call, at } => form.origin_of(call, at),
+            UsedBy::Row { forms, ask } => {
+                let (form, call) = step_in_row(forms, ask).expect("a row asks by a use");
+                form.origin_of(call, (ask.block, ask.step))
+            }
+            UsedBy::Told { at, .. } => at.clone(),
+        }
+    }
+
+    /// Whether a step that was put off makes the use, as `deferred` of
+    /// [`Needs::Call`](crate::Needs::Call) says.
+    #[must_use]
+    pub fn is_deferred(&self) -> bool {
+        self.deferred
+    }
 }
 
 /// The rows of the engine, for a run that is done with them: the steps of the run
@@ -152,6 +306,34 @@ fn not_built(at: At) -> Box<Failure> {
     )
 }
 
+/// Holds the arguments of a use to what its action takes, where the engine does the use and
+/// they have to be looked at, or may have to.
+#[inline(never)]
+fn looked_at(
+    form: &Form,
+    action: &PackAction,
+    (args, fits): (&[(Text, At)], &Cell<Fits>),
+    (names, values): (&Rc<Names>, &[Value]),
+) -> Fallible<()> {
+    match fits.get() {
+        Fits::Always => return Ok(()),
+        Fits::Looked => {}
+        Fits::Unused => fits.set(Fits::Used),
+        Fits::Used => {
+            let always = kinds::are_fit(&action.params, (args, names), &form.nodes, &form.kinds);
+            fits.set(if always { Fits::Always } else { Fits::Looked });
+        }
+    }
+    refuses_given(action, names, values)
+}
+
+fn refuses_given(action: &PackAction, names: &Names, values: &[Value]) -> Fallible<()> {
+    match fits::refuses_named(&action.params, (names, values), &Spot::Named(&action.name)) {
+        Some(misfit) => Err(misfit.failure()),
+        None => Ok(()),
+    }
+}
+
 /// The name of a field, where a key in round brackets gives one: a text.
 fn key_of(key: Value) -> Fallible<Text> {
     match key {
@@ -176,6 +358,7 @@ impl Reference<'_> {
             facts: &mut *self.facts,
             zone: self.zone,
             work: &mut *self.work,
+            counts: None,
         };
         Some((engine, &mut *rows.files))
     }
@@ -252,7 +435,7 @@ impl Reference<'_> {
             Gave::Val(value) | Gave::Step(_, value) => Ok(value),
             Gave::Plain(plain) => Ok(Value::Int(plain)),
             // The row of a value stops for nothing.
-            Gave::Ask(_) => Err(not_built(at)),
+            Gave::Asks(_) => Err(not_built(at)),
         }
     }
 
@@ -272,7 +455,7 @@ impl Reference<'_> {
             Ok(Gave::Step(flow, value)) => Ok((flow, value)),
             Ok(Gave::Val(value)) => Ok((Flow::Next, value)),
             // A step that is done as a whole stops for nothing.
-            Ok(Gave::Plain(_) | Gave::Ask(_)) => Ok((Flow::Next, Value::None)),
+            Ok(Gave::Plain(_) | Gave::Asks(_)) => Ok((Flow::Next, Value::None)),
             Err(failure) => Err(failure),
         })
     }
@@ -284,10 +467,17 @@ impl Reference<'_> {
     }
 
     /// Goes on with a row that stops for its host, from one of its instructions.
-    pub(crate) fn goes_on(&mut self, entry: u32, unit: u32) -> Fallible<Gave> {
+    pub(crate) fn goes_on(
+        &mut self,
+        (entry, unit): (u32, u32),
+        counts: &mut Counts,
+    ) -> Fallible<Gave> {
         let depth = self.depth;
         match self.engine() {
-            Some((mut engine, files)) => engine.run(files, entry, unit, depth, true),
+            Some((mut engine, files)) => {
+                engine.counts = Some(counts);
+                engine.run(files, entry, unit, depth, true)
+            }
             None => Err(not_built(entry)),
         }
     }
@@ -411,38 +601,12 @@ impl Reference<'_> {
         (args, fits): (&[(Text, At)], &Cell<Fits>),
         values: Vec<Value>,
     ) -> Fallible<Record> {
-        let given = Record::of_names(names.clone(), values);
-        if self.rows.is_some() && matches!(fits.get(), Fits::Always) {
-            return Ok(given);
+        if self.rows.is_none() {
+            refuses_given(action, names, &values)?;
+        } else if !matches!(fits.get(), Fits::Always) {
+            looked_at(self.form, action, (args, fits), (names, &values))?;
         }
-        self.looked_at(action, (args, fits), names, given)
-    }
-
-    /// The same where the arguments have to be looked at, or may have to.
-    #[inline(never)]
-    fn looked_at(
-        &self,
-        action: &PackAction,
-        (args, fits): (&[(Text, At)], &Cell<Fits>),
-        names: &Rc<Names>,
-        given: Record,
-    ) -> Fallible<Record> {
-        if self.rows.is_some() {
-            match fits.get() {
-                Fits::Always => return Ok(given),
-                Fits::Looked => {}
-                Fits::Unused => fits.set(Fits::Used),
-                Fits::Used => {
-                    let (nodes, kinds) = (&self.form.nodes, &self.form.kinds);
-                    let always = kinds::are_fit(&action.params, (args, names), nodes, kinds);
-                    fits.set(if always { Fits::Always } else { Fits::Looked });
-                }
-            }
-        }
-        match fits::refuses_fields(&action.params, &given, &Spot::Named(&action.name)) {
-            Some(misfit) => Err(misfit.failure()),
-            None => Ok(given),
-        }
+        Ok(Record::of_names(names.clone(), values))
     }
 
     /// Computes a value.

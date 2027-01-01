@@ -16,7 +16,7 @@ mod written;
 pub use written::Waiting;
 pub(crate) use written::stands;
 
-use super::{Reference, Rows, wrong_kind};
+use super::{Act, Reference, Rows, UsedBy, wrong_kind};
 use crate::about::Spot;
 use crate::engine::{Flow, Gave, NOTHING, Places, RowAt, actions_too_deep};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
@@ -402,6 +402,22 @@ fn handed(failure: Box<Failure>, work: &mut Work) -> Box<Failure> {
             failure
         }
         Err(limit) => limit,
+    }
+}
+
+/// What a host gave that did an action at once: held to the sizes of values, and counted as
+/// what made it, as what it answers.
+#[inline]
+pub(crate) fn handed_at_once(gave: Fallible<Value>, work: &mut Work) -> Fallible<Value> {
+    match gave {
+        // Most actions give nothing, and nothing is counted for it.
+        Ok(Value::None) => Ok(Value::None),
+        Ok(value) => {
+            value.count_made(work)?;
+            value.hand_over();
+            Ok(value)
+        }
+        Err(failure) => Err(handed(failure, work)),
     }
 }
 
@@ -1578,19 +1594,19 @@ impl Machine {
     }
 
     /// Goes on with the row of a loop until it ends, or stops at a use of an action of a
-    /// pack: the host is asked for that.
+    /// pack: the host is asked for that. Where it does the action at once, the row goes on.
     fn row_goes(
         &mut self,
         cx: &mut Reference<'_>,
         counts: &mut Counts,
         entry: u32,
     ) -> Option<Needs> {
-        let form = cx.form;
         let Some(Doing::Row(row)) = self.frames.last_mut()?.doing.last_mut() else {
             return None;
         };
-        let ask = match cx.goes_on(entry, row.unit) {
-            Ok(Gave::Ask(ask)) => ask,
+        counts.deferred = row.deferred;
+        let ask = match cx.goes_on((entry, row.unit), counts) {
+            Ok(Gave::Asks(ask)) => ask,
             // The loop has ended, or an instruction of it failed.
             gave => {
                 self.out_of_row(cx.rows.as_mut());
@@ -1607,46 +1623,21 @@ impl Machine {
             }
         };
         row.ask = ask;
+        // The host does the action later.
         let rows = cx.rows.as_mut()?;
         let ask = rows.program.ask(ask)?;
         let at = (ask.block, ask.step);
-        let Step::Call(call) = step_of(form, at) else {
+        let Step::Call(call) = step_of(cx.form, at) else {
             return None;
         };
-        let Callee::OfPack {
-            action,
-            args,
-            names,
-            fits,
-        } = &call.action
-        else {
-            return None;
-        };
-        let action = &form.pack_actions[*action as usize];
-        let values = rows.files.taken(ask.args, args.len());
-        // As one try of a use whose step is done alone.
-        macro_rules! tried {
-            ($fallible:expr) => {
-                match $fallible {
-                    Ok(given) => given,
-                    Err(mut failure) => {
-                        self.out_of_failed_row(cx, &mut failure);
-                        return self.failed(cx, counts, failure);
-                    }
-                }
-            };
-        }
-        let args = tried!(cx.held_to_pack(action, names, (args, fits), values));
-        tried!(counts.call());
-        tried!(args.hand_out(cx.work));
-        let id = counts.ask();
-        row.id = id;
+        let args = rows.files.args_of(ask);
+        row.id = counts.next_id - 1;
         row.args = Some(args.clone());
         Some(Needs::Call {
-            id,
-            action: action.name.clone(),
+            id: row.id,
+            action: ask.action.clone(),
             args,
-            at: form.origin_of(call, at),
+            at: cx.form.origin_of(call, at),
             apart: false,
             deferred: row.deferred,
         })
@@ -1954,6 +1945,14 @@ impl Machine {
                 }
                 calling.waits = Waits::Nothing;
             }
+            // The host cannot let the run wait: the use has failed with that, and no try of
+            // it follows.
+            (Waits::Pause { id: asked, .. }, Some((id, Reply::Failed(failure))))
+                if *asked == id =>
+            {
+                let failure = handed(failure, cx.work);
+                return self.use_failed(cx, counts, failure);
+            }
             _ => {
                 self.pop();
                 return self.failed(cx, counts, not_asked());
@@ -2029,16 +2028,27 @@ impl Machine {
                     return self.use_failed(cx, counts, failure);
                 }
                 let id = counts.ask();
-                calling.waits = Waits::Answer(id);
-                let action = form.pack_actions[*action as usize].name.clone();
-                let (args, at) = (args.clone(), form.origin_of(call, calling.at));
+                let action = &form.pack_actions[*action as usize];
+                let (args, at) = (args.clone(), calling.at);
+                let deferred = self.is_put_off();
+                if let Some(gave) = cx.facts.act(&Act {
+                    values: args.values_held(),
+                    by: UsedBy::Step { form, call, at },
+                    deferred,
+                }) {
+                    let gave = handed_at_once(gave, cx.work);
+                    return self.gave(cx, counts, gave);
+                }
+                if let Some(Doing::Call(calling)) = self.last() {
+                    calling.waits = Waits::Answer(id);
+                }
                 Some(Needs::Call {
                     id,
-                    action,
+                    action: action.name.clone(),
                     args,
-                    at,
+                    at: form.origin_of(call, at),
                     apart: false,
-                    deferred: self.is_put_off(),
+                    deferred,
                 })
             }
             (

@@ -36,6 +36,8 @@ This way needs no Rust, and a rule that fails cannot take your program down.
 
 A run asks for a fact in the middle of a value. `Facts::fact` returns it, and until then the run and all else in its thread stand still. An action comes as `Needs::Call`, and your code gives the answer to `run.go` when it is there. So give as a fact only what your program has at hand, and make each read that goes to another program or over a network, or that may take long, an action with `"effect": ["reads"]`, also if it changes nothing. [A fact or an action](../reference/packs.md#a-fact-or-an-action) says how to decide. Where your code does an action at once, as one that only sets a value in memory, the pack may say so with `"waits": false`.
 
+An action like that need not stop the run either. `Facts::act` is asked for each use of an action before the run stops for it: with a result, or with a failure, the run goes on in the same call of `run.go`, and with `None` it stops with `Needs::Call` as before. What the file means is the same both ways, and so are the units and the calls that are counted. An action may be done at once one time and later another, as where the answer is in a cache only sometimes. A run may use many actions so before it gives anything back. A program that has other work gives `None` once in so many uses, or sets `units` at the place.
+
 A `for` over a stream asks for each element with `Needs::Next`. Where your program has the next one at hand, as a line of what it has read already, give it from `Facts::next_element`: the run takes it without the way back to your loop. With `None` the run asks as before, and a program that waits for something else as well gives that after some elements, since a stream may have always one more.
 
 A run that waits for an answer can outlast your program, where your program can find out later what became of the call, as with a question that stands in a store of its own. Give the call a name, and put `run.written()` with that name on the disk before you begin it. After a start, `loaded.resume` makes the run again, and `run.waits()` says which call it waits for: look it up by its name, and give the answer to `run.go`, or begin the call where it was not begun. The run does not ask for it anew. Where nobody can tell whether the call was done, answer with a failure that has the code `lost` and is final. [Rules](../reference/rules.md) has what your program does in which order.
@@ -46,7 +48,7 @@ A run that waits for an answer can outlast your program, where your program can 
 
 1. Make `Rules` of the files, the `Host`, the time zone, and the states that you kept.
 2. Tell it what came, each time with the time: `event`, `call_ended`, `next_element`, `facts_changed`, or `time_passed` where nothing came.
-3. Take what is to be done with `next_output` until there is nothing more, and do each before the next: a state to keep, a call to begin, an answer to hand over. A call that has ended at once is told with `call_ended` before you take the next.
+3. Take what is to be done with `next_output` until there is nothing more, and do each before the next: a state to keep, a call to begin, an answer to hand over. A call that has ended at once is told with `call_ended` before you take the next, or is done in `RuleFacts::act` and does not come as an output at all.
 4. Come back when something else comes, and at `wake_at` at the latest.
 5. End with `end`, which lets the runs that are kept stand for the next start, or ends every run with its deferred steps.
 

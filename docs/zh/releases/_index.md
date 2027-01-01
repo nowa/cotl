@@ -7,6 +7,15 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.4-alpha.1
+
+2027 年 1 月 1 日。
+
+### 宿主新增
+
+- **宿主可以当场完成动作**（见[在 Rust 程序内部使用](../design/embedding.md#在-rust-程序内部使用)）。运行为某次动作调用停下之前，先询问 `Facts::act`，规则则询问 `RuleFacts::act`：返回结果时，运行就地继续；返回 `None`（也就是默认实现）时，照常停下。两种方式下，文件的含义与计数都相同。
+- **求值过程可以中止：** `Loaded::compute_until` 接受与 `Run::stop_at` 相同的停止标志。
+
 ## 0.2.3
 
 2027 年 1 月 2 日。

@@ -10,9 +10,10 @@ use crate::tables::HashSet;
 
 use crate::Computed;
 use crate::failure::{Failure, FailureCode, Fallible};
-use crate::reference::Facts;
+use crate::reference::{Act, Facts};
 use crate::run::{Needs, Reply};
-use crate::value::Value;
+use crate::span::Origin;
+use crate::value::{Record, Value};
 
 /// What was asked of the host, with what it gave: a fact, a kept value that was
 /// read, or one that was set.
@@ -44,6 +45,43 @@ enum Asked {
         stream: u32,
         gave: Option<Reply>,
     },
+    Act {
+        act: Used,
+        gave: Option<Fallible<Value>>,
+    },
+}
+
+/// A use of an action that the host was asked to do at once.
+struct Used {
+    action: String,
+    args: Record,
+    at: Origin,
+    deferred: bool,
+}
+
+impl Used {
+    fn of(act: &Act<'_>) -> Self {
+        Self {
+            action: act.action().to_owned(),
+            args: act.args(),
+            at: act.at(),
+            deferred: act.is_deferred(),
+        }
+    }
+
+    fn said(&self) -> String {
+        let put_off = if self.deferred { ", put off" } else { "" };
+        let (action, args, at) = (&self.action, &self.args, &self.at);
+        format!("the action `{action}` with {args:?} at {at:?}{put_off}")
+    }
+
+    fn is(&self, other: &Self) -> bool {
+        let held = |used: &Self| Value::Record(used.args.clone());
+        self.action == other.action
+            && self.at == other.at
+            && self.deferred == other.deferred
+            && same(&held(self), &held(other))
+    }
 }
 
 impl Asked {
@@ -56,6 +94,7 @@ impl Asked {
             Self::Past { name, .. } => format!("what the kept value `{name}` counts as"),
             Self::Keep { name, value, .. } => format!("to keep {value:?} as `{name}`"),
             Self::NextElement { stream, .. } => format!("the next element of the stream {stream}"),
+            Self::Act { act, .. } => act.said(),
         }
     }
 }
@@ -72,6 +111,11 @@ impl<'a> Told<'a> {
             facts,
             asked: Vec::new(),
         }
+    }
+
+    /// The facts themselves, for a build that does not check itself.
+    pub(crate) fn facts(&mut self) -> &mut dyn Facts {
+        self.facts
     }
 
     /// What was asked, to be asked again in the same order.
@@ -136,6 +180,15 @@ impl Facts for Told<'_> {
         let gave = self.facts.next_element(stream);
         self.asked.push(Asked::NextElement {
             stream,
+            gave: gave.clone(),
+        });
+        gave
+    }
+
+    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
+        let gave = self.facts.act(act);
+        self.asked.push(Asked::Act {
+            act: Used::of(act),
             gave: gave.clone(),
         });
         gave
@@ -248,6 +301,15 @@ impl Facts for Again {
                 stream: asked,
                 gave,
             } if *asked == stream => gave.clone(),
+            asked => differ(asked, what()),
+        }
+    }
+
+    fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
+        let used = Used::of(act);
+        let what = || used.said();
+        match self.asked(&what) {
+            Asked::Act { act: asked, gave } if asked.is(&used) => gave.clone(),
             asked => differ(asked, what()),
         }
     }

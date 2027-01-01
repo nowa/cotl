@@ -21,7 +21,7 @@
 use std::mem::take;
 
 use super::code::{
-    ASKS, BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS,
+    ASKED, BACK, ENDS_B, ENDS_C, ENDS_D, EXACTLY, Flow, HeadAt, Ins, JUMPS, K, NOTHING, NUMBERS,
     OF_FILE, Op, PLACES, Program, READS, Unit,
 };
 use super::make::WHATS;
@@ -30,7 +30,9 @@ use crate::fits;
 use crate::form::Form;
 use crate::functions::{FUNCTIONS, patterns};
 use crate::ops::{self, Stars};
-use crate::reference::Facts;
+use crate::reference::steps::handed_at_once;
+use crate::reference::{Act, Facts, UsedBy, looks_at};
+use crate::run::Counts;
 use crate::time::Zone;
 use crate::value::{self, Record, Text, Truth, Value, same};
 
@@ -99,8 +101,9 @@ pub(crate) enum Gave {
     /// How the steps of an action go on after a step, with the value of a `return`.
     Step(Flow, Value),
     /// The row has stopped at a use of an action of a pack, by its number in
-    /// [`Stops::asks`](super::code::Stops::asks): it goes on where that says, among the places as they are.
-    Ask(u32),
+    /// [`Stops::asks`](super::code::Stops::asks): the host does the action later, and the row
+    /// goes on where the use says, among the places as they are.
+    Asks(u32),
 }
 
 /// What does the rows of the files that were loaded together.
@@ -110,6 +113,9 @@ pub(crate) struct Engine<'a> {
     pub(crate) facts: &'a mut dyn Facts,
     pub(crate) zone: &'a dyn Zone,
     pub(crate) work: &'a mut Work,
+    /// The counts of the run whose row it is, for the uses of actions of packs in it. A value
+    /// has none, and uses none.
+    pub(crate) counts: Option<&'a mut Counts>,
 }
 
 /// The file of values as the instructions of one use of a unit see it: the constants of
@@ -234,7 +240,11 @@ struct Doing<'a> {
     deepest: u32,
     /// The places of the file of values before this one are kept when the row ends.
     keep: usize,
+    counts: Option<&'a mut Counts>,
 }
+
+/// Where a row goes on that stops for its host: at no instruction.
+const STOPS: usize = usize::MAX;
 
 /// The failure of an instruction that met what the maker of the rows lets nothing be.
 /// It stands where a panic would: no file makes the engine end the program.
@@ -447,6 +457,7 @@ impl Engine<'_> {
             depth,
             deepest,
             keep: if names { of.named as usize } else { 0 },
+            counts: self.counts.as_deref_mut(),
         };
         // The plain places of the use that is under way. They are taken again where
         // another use begins or ends, and where the file grows.
@@ -649,6 +660,14 @@ impl Engine<'_> {
                     Op::CallFn1 | Op::CallFn2 => tried!(doing.call_few(ins)),
                     Op::KeysBegin => pc = tried!(doing.keys_begin(ints, ins, pc)),
                     Op::Fact => tried!(doing.fact(ins)),
+                    // A use of an action is no kept value, and has no arm of its own: each
+                    // more makes every loop dearer.
+                    Op::Kept if ins.c == ASKED => {
+                        pc = tried!(doing.use_of_pack(ins));
+                        if pc == STOPS {
+                            return Ok(Gave::Asks(ins.a));
+                        }
+                    }
                     Op::Kept => pc = tried!(doing.kept(ins, pc)),
                     Op::PatFind | Op::PatAll | Op::PatReplace | Op::PatBegin | Op::PatEnd => {
                         tried!(doing.pattern(ins));
@@ -743,23 +762,61 @@ impl Doing<'_> {
         }
     }
 
+    /// A use of an action of a pack by a step inside the row: where the row goes on, if the
+    /// host does the action at once, and [`STOPS`] where it does the action later.
+    #[inline(never)]
+    fn use_of_pack(&mut self, ins: &Ins) -> Fallible<usize> {
+        self.work.count_entered(u64::from(ins.units))?;
+        // Nothing is open in the engine there: the use is a step of the action whose row
+        // this is, and no function and no `??` stands around a step.
+        assert!(
+            !crate::CHECKS
+                || self.frames.is_empty() && self.catches.is_empty() && self.held.is_empty(),
+            "a row stops in the middle of an instruction"
+        );
+        let program = self.program;
+        let (Some(counts), Some(ask)) = (self.counts.as_deref_mut(), program.ask(ins.a)) else {
+            return Ok(STOPS);
+        };
+        // The arguments stay in their places until the host has said that it does the action
+        // later: no record is made of them where it does it at once.
+        let places = self.v.some_mut(ask.args, ask.count as usize);
+        if !ask.fits.get() {
+            looks_at(self.forms, ask, places)?;
+        }
+        counts.call()?;
+        if self.work.has_parts() || places.iter().any(Value::is_shared) {
+            value::hand_out(places.iter(), self.work)?;
+        }
+        counts.ask();
+        let Some(gave) = self.facts.act(&Act {
+            values: places,
+            by: UsedBy::Row {
+                forms: self.forms,
+                ask,
+            },
+            deferred: counts.deferred,
+        }) else {
+            return Ok(STOPS);
+        };
+        for place in places {
+            value::put(place, Value::None);
+        }
+        // Most actions give nothing, and nothing is counted for it.
+        if !matches!(gave, Ok(Value::None)) || ask.gives != NOTHING {
+            let value = handed_at_once(gave, self.work)?;
+            if ask.gives != NOTHING {
+                self.v.put(ask.gives, value);
+            }
+        }
+        Ok(ask.next as usize)
+    }
+
     /// A step of an action ends: how the steps go on, with the value of a `return`.
     #[inline(never)]
     fn end_step(&mut self, ins: &Ins, at: usize) -> Gave {
         let flow = match ins.d {
             0 => Flow::Next,
-            ASKS => {
-                // Nothing is open in the engine there: the use is a step of the action whose
-                // row this is, and no function and no `??` stands around a step.
-                assert!(
-                    !crate::CHECKS
-                        || self.frames.is_empty()
-                            && self.catches.is_empty()
-                            && self.held.is_empty(),
-                    "a row stops in the middle of an instruction"
-                );
-                return Gave::Ask(ins.a);
-            }
             1 => Flow::Break,
             2 => Flow::Return,
             4 => Flow::Continue,

@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.4-alpha.1
+
+1 January 2027.
+
+### New in the hosts
+
+- **A host may do an action at once** ([Inside a Rust program](../design/embedding.md#inside-a-rust-program)). `Facts::act`, and `RuleFacts::act` for rules, is asked for each use of an action before the run stops for it. With a result the run goes on in place, and with `None`, which is what it gives by itself, it stops as before. What a file means and what is counted is the same both ways.
+- **A value of a file can be stopped while it is computed:** `Loaded::compute_until` takes the word that `Run::stop_at` takes.
+
 ## 0.2.3
 
 2 January 2027.

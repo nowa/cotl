@@ -1011,6 +1011,182 @@ A host of cotl must:
 
 A host that begins actions by their heads, as RFC 0018 does from the words of a command line, may give the checker its rule for a head. An action of the file that the host could not begin is then the warning `unfit_head`, or an error of that code where the host says so. It says of the parameter why.
 
+#### A call that is done at once
+
+Where a run comes to an action of a pack, it hands the call to its host and stops until the host answers. A host may also do the call at once. Before the run stops, it asks the host in place: a host that gives the result or a failure there lets the run go on at once, and for one that says "later" the run stops as before. A host in Rust is asked through `Facts::act`, whose default is to say "later", so a host that is written already stays as it is.
+
+- **Each call is asked for,** each try of a `retry`, each element of an `each` and a call in a `defer` among them, and no pack has to say so. An action may be done at once this time and later the next time, as where a result is given at once only if it is in a cache.
+- **Whether a call is done at once does not change what a file means.** All of this is as it is for a run that stops:
+  - the arguments are held to the pack first, and a call that does not fit fails with `bad_arguments` without the host being asked;
+  - the call counts toward `calls` before the host is asked, and does not count again where the host says "later";
+  - parts of bytes among the arguments are copied and counted by the rule for bytes that leave a run, each once;
+  - the result counts units by its size and is held to the limits of a value, and a failure that the host gives is taken by `else` and `retry` as any other;
+  - the result is not held to `gives`, except for the one call that a run was waiting for when it was made again after a restart;
+  - a call in a `defer` uses what the run has left, and after a limit was reached the tenth that deferred steps have beside it.
+- **Among uses that go on side by side,** the order of calls depends on when the answers come. One whose call is done at once goes on before the others get their turn.
+- **A call that is done at once does not give control back.** A run may make many of them without stopping. A host that has other work says "later" once in so many calls, or sets a limit of units at the place.
+- **A host that records, makes a dry run or has each call approved** always says "later", or writes the call down where it is asked. What is recorded is the same either way.
+
+#### The C interface
+
+`cotl.h` lets a program in C, or in another language that can call a C function, have cotl inside it. It converts the interfaces of `cotl-core` and `cotl-rules` and does nothing else: what a file means, what the checker finds, the units and the limits are those of this specification, as with any other host. The header lists the functions. Here stands what all of them keep to.
+
+**Objects.**
+
+| Type | What it is |
+|---|---|
+| `cotl_host` | A place with its packs, the functions that were registered and the time zone |
+| `cotl_file` | A file that was loaded, with those that it takes by `use` |
+| `cotl_run` | A run |
+| `cotl_rules` | Files of rules and their runs |
+| `cotl_stop` | A word that stops what is going on |
+| `cotl_value` | A value |
+
+What the first five hold is not public. A file, a run and rules each keep what they need, and may be freed in any order. The `cotl_host` is freed last: while a file, a run or rules use it, `cotl_host_free` gives `COTL_MISUSE` and frees nothing.
+
+**Values.**
+
+```c
+typedef struct cotl_value {
+    uint32_t kind;
+    uint32_t _internal;  /* for the library: whether what is held is owned or lent */
+    union {
+        int64_t i;       /* bool, 0 or 1; int; duration and time, in microseconds */
+        double n;        /* num */
+        uint64_t _held;  /* text, bytes, list, record */
+    };
+} cotl_value;
+```
+
+- The structure has 16 bytes on every system, with no padding, and does not change within 0.2.x. A structure of zeros is `none`.
+- `none`, `bool`, `int`, `num`, `duration` and `time` stand in the structure itself: no call is needed to make or read one, and none has to be freed. What a `text`, `bytes`, a `list` or a `record` holds is held by the library, and is made and read by functions alone.
+- A copy of the structure is no copy of what the library holds: both are the same value, which is freed once. `cotl_clone` gives a second one.
+- Each exported function takes the structure by a pointer. What gives one directly, as `cotl_int(3)` does, is a `static inline` function of the header, since languages do not agree on how a structure is passed by value.
+- **Each value from the host is checked.** An unknown kind, a `num` that is NaN or infinite, a `bool` that is neither 0 nor 1, a `time` outside the years 0000 to 9999 and a text that is not UTF-8 are wrong uses, and do not reach a run. `-0.0` is read as `0.0`.
+- `cotl_equals` compares two values in 10,000,000 units at most, and fails with `limit` beyond that. A value may hold one list in many places: it is small in memory, and going through it may take longer than anyone waits.
+
+**Ownership** has two rules:
+
+1. What goes through a pointer to `const` is lent, from the host to the library and from the library to the host. Who is lent it does not free it, and does not use it after its time: the arguments of a registered function are there until that function returns, and a pointer that a function gives is good until the object it belongs to is changed or freed.
+2. What is written through `out` belongs to who gets it, and is given back with `cotl_drop`. What a function of the host writes there belongs to the library.
+
+- A function neither reads nor frees what stood in `out` before. Where the result is not wanted, `out` may be `NULL`.
+- `cotl_drop` leaves the structure as zeros, so a second call on the same structure does nothing.
+- A lent value cannot be handed over as an owned one. `*out = args[0];` is that mistake where `args[0]` is a text. The library sees it by `_internal`, and `cotl_clone(&args[0], out)` is what to write. The six kinds that stand in the structure itself may be assigned so.
+- The library cannot tell an old copy of something that was freed, and what using one does is undefined.
+
+**What a function gives** is one of these numbers, and each means the same everywhere. Functions that only look something up are apart: they give a length, a line, a number, or whether something is so.
+
+| Number | Meaning | What `out` has |
+|---|---|---|
+| `COTL_DONE` | Done; of a run, that it has ended | The result |
+| `COTL_FAILED` | A value or a run has failed | The failure, as the `failure` of `cotl try --json`, with `final`, and with `result` where there is one |
+| `COTL_FINDINGS` | A file has errors | The list of findings, each as the `finding` of `cotl check --json` |
+| `COTL_MISUSE` | A wrong use | A record with `code` and `message`, where there is `out` |
+| `COTL_FAULT` | A defect of the library | The same, where there is `out` |
+| `COTL_LATER` | From a function of the host: the result comes later | |
+| `COTL_STOPPED` | The host ended the run, and its deferred steps are done | |
+| `COTL_NEEDS_…` | What the run needs of its host before it goes on | |
+
+The library keeps no global "last error", and leaves no function by a jump.
+
+**Registered functions.** A host registers functions for the facts and the actions of its place:
+
+```c
+typedef struct cotl_call {
+    void *user;     /* what was handed over with this computation or step of a run */
+    void *fn_user;  /* what was handed over when this function was registered */
+} cotl_call;
+
+typedef int (*cotl_fn)(const cotl_call *call, const cotl_value *args, size_t count,
+                       cotl_value *out);
+
+static int hp_add(const cotl_call *call, const cotl_value *args, size_t count,
+                  cotl_value *out) {
+    game *g = call->user;
+    if (args[0].i > 100) {
+        return cotl_failure("too_much", 8, "at most 100 at a time", 21, 1, out);
+    }
+    g->hp += args[0].i;
+    *out = cotl_int(g->hp);
+    return COTL_DONE;
+}
+```
+
+- **`fn_user`** lets one C function serve many names. Some languages cannot make a pointer to a C function at run time. A binding for such a language registers the same function for every name and tells them apart by `fn_user`, which may hold a pointer or a number.
+- **More stands behind the two fields of a `cotl_call`** that is not public, so only the pointer that was handed over can be used, and no copy. `cotl_call_name`, `cotl_call_file`, `cotl_call_line`, `cotl_call_rule`, `cotl_call_run` and `cotl_call_deferred` give the name that is used, the file and the line that use it, the numbers of the rule and of the run, and whether a deferred step makes the call; what there is not is `NULL` or 0. A fact that its pack gives with `of_file` has its file from `cotl_call_file`.
+- **`args` has one value for each parameter that the pack declares,** in the same order, and `count` is always the number of those. A parameter that was left out is `none`. The library does not put a `default` of the schema there, as `Facts::fact` and a recording do not. Where a parameter takes `none`, `cotl_call_given` tells one that was left out from a `none` that was written.
+- **An argument that the pack does not declare but allows by `additionalProperties`** is not in `args`. `cotl_call_named` gives a record of all the arguments that the file wrote, the one that a host gets for a run that stops.
+- **The function gives** `COTL_DONE`, `COTL_FAILED` or `COTL_LATER`, as [A call that is done at once](#a-call-that-is-done-at-once) says. With `COTL_LATER` nothing may stand in `out`. A fact has its value at once, and cannot give `COTL_LATER`.
+- An action with no function is always "later". `cotl_host_ready` names a fact that has none, unless it gives a stream. A family of facts is registered as `var.*`, and `cotl_call_name` gives the name that is asked for.
+- For a place with `keeps` a host registers two more functions, which read and keep the kept values. The library holds the file to the `kept` of the place: a `set` that would pass it fails with `limit`, and the host is not called. A host that could not keep a value gives `COTL_FAILED` with the failure. The kept values of rules are part of their state, and do not come to these functions.
+
+**Loading and computing.** `cotl_file_load` reads and checks a file, and a function of the host gives the files that it takes by `use`. Loading does not compute the examples of a file. `cotl_file_examples` does, and a host calls it before it takes a file into use. `cotl_file_effects` gives the list of `cotl effects --json`, in which an action with `"effect": []` does not stand. `cotl_file_compute` computes a `let` of the file.
+
+**Going on with a run.** `cotl_run_go` does steps until the run has ended or needs the host to do something:
+
+```c
+int is = cotl_run_go(run, g, 0, COTL_NOTHING, NULL, &out);
+while (is == COTL_NEEDS_CALL) {
+    cotl_value answer = cotl_none();
+    int how = slow_work(g, cotl_need_name(run, NULL), cotl_need_args(run, NULL), &answer);
+    is = cotl_run_go(run, g, cotl_need_id(run), how, &answer, &out);
+    cotl_drop(&answer);
+}
+```
+
+This example waits for each action. A host may as well go back to its own loop, and call `cotl_run_go` once it has the result.
+
+| What the run needs | What the host answers |
+|---|---|
+| `COTL_NEEDS_CALL`, an action to be done | `COTL_GAVE` with the result, or `COTL_FAILED` with the failure |
+| `COTL_NEEDS_WAIT`, a time to pass | `COTL_GO` |
+| `COTL_NEEDS_UNTIL`, a fact to change, within a time | `COTL_GO`, or `COTL_AT_LIMIT` when the time is over |
+| `COTL_NEEDS_NEXT`, the next element of a stream | `COTL_GAVE` with the element, `COTL_ENDED`, or `COTL_FAILED` |
+| `COTL_NEEDS_CLOSE`, a stream to be let go | `COTL_GO` |
+| `COTL_NEEDS_ANSWERS`: all that was asked before waits for its answer | The answer to any of them |
+
+- Each request has a number, which comes back with the answer. `COTL_NOTHING` is no answer: it begins a run, or lets other elements of the same call make their requests.
+- `cotl_need_…` reads the request that stands now, until the next `cotl_run_go`. Its arguments are those that a registered function gets.
+- Any request but `COTL_NEEDS_CLOSE` may be refused with `COTL_FAILED`. A host without a clock refuses a wait so. Units are counted anew after a wait, so `while true { wait 1s }` is not ended by a limit of units.
+- `cotl_run_end` ends the run and does its deferred steps first, which may need the host as well. `cotl_run_free` frees it at once and does no step.
+- With a `cotl_stop` another thread can stop what is being computed. The host makes one and hands it to a run, to rules or to a computation. After `cotl_stop_set`, what is being computed fails with `limit`, which no `else` takes, and the deferred steps are done. Each handle and each object that uses the word has a hold of its own and is freed in any order, so that stopping and freeing never race.
+- No later version adds a kind of request within 0.2.x.
+
+**Saving a run.** `cotl_run_save` writes a run that waits as a text, and `cotl_run_resume` makes the run again from it. The text is kept as it is, and nothing but the library reads it.
+
+- After that, `cotl_need_…` gives at once the request that the run waits for. Its number is read anew. The run does not make the call a second time.
+- The text has a hash of the file and of the files that it uses. Where one of them has changed, no run is made, and the function gives `COTL_FAILED`.
+- A later version reads what any version before it saved, as with the state folder of `cotl serve`.
+- A run cannot be saved while it reads a stream, while it makes a call with `concurrent` or `parallel`, or while it waits for a call of a deferred step. `cotl_run_save` then gives `COTL_FAILED` and says why.
+
+**Rules.** `cotl_rules` does rules as [Rules](#the-language-rules) says. The host tells it of events, results, changed facts and the time that has passed, and then takes what is to be done, one thing after another and in order, with `cotl_rules_next`. Each is a record whose `kind` says what it is. What the protocol of `cotl serve` has as well has the same kind and the same fields here. Registered functions serve rules too: only an action that is done later comes as a `call`.
+
+- `cotl_rules_list` gives each rule with its number, its head, the events that it names and what it asks of them, as the `"ctrl+s"` of `on key "ctrl+s"`. The host watches for those. Which rules an event fits is the host's to say, and it names them by their numbers in `rules` when it tells of the event. Without that the event is for every rule that names it.
+- A host may give an event an `id`. The answer and the runs that the event sets off bring it back, and `cotl_rules_cancel` says by it which answer is not needed any more. Where someone waits for the answer, the event says `awaited`.
+- The state is given as bytes, for each file, and handed back when the rules are made again. A host that could not keep it says so with `cotl_rules_not_kept`: a call that was waiting for it is taken back, its step fails with `refused`, and the state is given once more.
+
+**Threads and calls back into the library.**
+
+- After `cotl_host_ready` a `cotl_host` does not change, and any number of threads may use it at once, so its functions may be called at once as well. A file, a run and rules are used on the thread that made them, and give `COTL_MISUSE` on another. A `cotl_stop` may be used on any thread. A single value does not know its thread, and the library cannot see that mistake: what goes to another thread is written as JSON first.
+- While it is called, a registered function may use other files, runs and values. It may not go on with the run that calls it, nor end, save or free that run, nor use the rules that call it. Such a call gives `COTL_MISUSE`, and the run that is going on is not touched by it.
+- Computations and runs that registered functions begin on one thread stand within one another 16 deep at most. One more fails with `limit`.
+
+**Wrong uses and defects of the library.**
+
+- Where the library sees a wrong use, it gives `COTL_MISUSE` and does nothing else. Where a registered function gives a number or a value that it may not give, the function that went on with the run gives `COTL_MISUSE`, and that run can only be freed: taken for an ordinary failure, the mistake of the host would be hidden by an `else` of the file.
+- Each function of the library catches a panic inside it and gives `COTL_FAULT`. The object that it was about can then only be freed, and the rest of the host goes on.
+- A registered function throws no C++ exception, and is not left by `longjmp`.
+
+**What a file may do** is bounded by its place. Registering a function gives a file no more names. The C interface is no sandbox: what a registered function does is its host's responsibility.
+
+**What is delivered, and what stays.**
+
+- Each release has an archive for Linux on x86_64 and on aarch64, for macOS on both processors and for Windows on x86_64 with MSVC, with `cotl.h`, the shared and the static library, the licenses and, except on Windows, `cotl.pc`. For another system the crate `cotl-c` is built from its source.
+- The shared library is `libcotl.so.0.2` on Linux and `libcotl.0.2.dylib` on macOS. On Windows it is `cotl.dll` with the import library `cotl.dll.lib`, and the static library is `cotl_static.lib`; a program that uses the static one defines `COTL_STATIC`.
+- Within 0.2.x functions and numbers are added, and none that is there changes, nor does a structure. A program that was compiled with 0.2.4 runs with the shared library of any later 0.2.x. `cotl_version` gives the version that is used.
+- The header is for C11 and later and for C++11 and later. It has no bit field and no function with a variable number of arguments, everything can be done without a macro, and each text has its length and needs no zero at its end, so the tools of other languages can make a binding from it.
+
 #### What an error is about
 
 The message of a finding and of a failure is a sentence in English, for a person and for an agent. Beside it stands what the sentence is made of, under `about`, for a host that says the error in another language, and for one that must not show what the data held:
@@ -1841,6 +2017,7 @@ When RFC 0016 was accepted, [v0.1](https://nowa.im/cotty/versions/v0.1/#in-and-o
 - **The times,** measured in cotty against the budget of [Rendering](https://nowa.im/cotty/architecture/rendering/#the-budget): a condition at its limit of work at a key; an action of the folder `actions` at its limit of work, with no frame late; and an action of the runner used at a key.
 - **A runner that is killed while rules wait.** Each rule goes on, and none runs twice. A run with a `defer` behind it does those steps once, when it ends. A run that is ended by `restart`, by a change of its file and by a stop of the runner does them once as well.
 - **Answers,** once they are built: over a day of work with many agents, the share of requests that a set of rules answers, and how long each waited.
+- **The C interface held against the one in Rust.** The same generated files are run through both, with registered functions that choose at random between at once and later, and the results, failures, units and calls must be the same one by one. The header is compiled with gcc, clang and MSVC, and once as C++. All examples and each wrong use run under AddressSanitizer and Valgrind without a leak. One test in the configuration that is released makes the library panic on purpose, and checks that the host gets `COTL_FAULT`, so that no setting of the build takes the catching away. A call that a host in Rust does at once costs 400 instructions at most, with the loop around it, and one of a host in C 1.1 times that at most. Both stand in the performance baseline.
 
 ## Open questions
 
@@ -1871,7 +2048,7 @@ Decided on 2026-11-30, from [Ways to run cotl](https://nowa.im/cotty/evidence/20
 - A value is 16 bytes. A text, a list and a record are shared by a count of their holders, and changed in place while they have one.
 - What a host keeps of a run is in terms of the text, and never of the engine.
 
-The crates, which are open source under MIT OR Apache-2.0 and lie in the folder `cotl`: `cotl-core`, the reader, the values, the steps, the rules and the checker, with no dependency on cotty or on any package; `cotl-std`, the standard packs; `cotl-run`, the hosts of RFC 0018 and of [RFC 0019](0019-cotl-serve-a-host-for-rules.md); `cotl-lsp`, the server of [RFC 0020](0020-cotl-in-an-editor.md); `cotl`, the tool. The order of work, of which the first four steps are built:
+The crates, which are open source under MIT OR Apache-2.0 and lie in the folder `cotl`: `cotl-core`, the reader, the values, the steps, the rules and the checker, with no dependency on cotty or on any package; `cotl-std`, the standard packs; `cotl-rules`, which does rules and depends on `cotl-core` alone; `cotl-c`, [the C interface](#the-c-interface), which converts and nothing else, while `cotl-core` and `cotl-rules` still use no `unsafe`; `cotl-run`, the hosts of RFC 0018 and of [RFC 0019](0019-cotl-serve-a-host-for-rules.md); `cotl-lsp`, the server of [RFC 0020](0020-cotl-in-an-editor.md); `cotl`, the tool. The order of work, of which the first four steps are built:
 
 1. The reader of the text, with its findings, and `cotl check` and `cotl describe`.
 2. Values, the functions with their test vectors, and the fuzzer's targets.
@@ -2018,3 +2195,4 @@ Read first: [cotl](https://nowa.im/cotty/architecture/cotl/), [Ways to run cotl]
 - 2027-01-01: The function `re.places` gives the places of the matches (see [The language: functions](#the-language-functions)). Where the same text matched more than once, nothing said where each match was. The results of `re.all` get no new field: examples that hold today would no longer hold. The maintainer confirmed this revision on 2027-01-01.
 - 2027-01-01: A place may set each of its `limits` lower or higher (see [The language: limits](#the-language-limits)). The text let a host raise those of a text, of a list and of what is kept, and lower those of a file and of `depth` only, while the implementation has taken either way for all five since the first version, and no reason was given for the difference. It also called `depth` the nesting of values, which is fixed: it is that of functions, actions and `let`s. The maintainer confirmed this revision on 2027-01-01.
 - 2027-01-01: An example that does not hold names the failure of the run, or of the condition, where there was one (see [The language: examples](#the-language-examples)). It only said that other actions were used, and the author looked for the mistake in the rule. The JSON of `cotl check` has it as `failure`. The maintainer confirmed this revision on 2027-01-02.
+- 2027-01-01: An interface in C, inside the process, for hosts that are not written in Rust. Such a program could only start `cotl serve` as a child until now: rules could not read its facts, each call went to another process and back, and a system that allows no child processes was out of reach. With it comes a call that is done at once: a host may give the result of an action in place, and the run does not stop. That changes neither what a file means nor what is counted. A value is a public structure of 16 bytes, so numbers and truths are read and written without a call. A registered function has its own `fn_user`, since some languages cannot make a pointer to a C function at run time. The maintainer confirmed this revision on 2027-01-01.

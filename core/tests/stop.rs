@@ -392,3 +392,39 @@ fn what_a_host_says_of_the_end_in_the_middle_of_a_run_holds_together() {
         );
     }
 }
+
+/// A `let` that is computed looks at a word of the host as well ([`Loaded::compute_until`]), and
+/// puts it back.
+#[test]
+fn the_word_ends_a_value_that_is_computed() {
+    static WORD: AtomicBool = AtomicBool::new(false);
+    let source = "fn same(a) = len([b for b in range(1_000) where a == b])\n\
+        let long = len([same(a) for a in range(3_000)])\n\
+        let short = 1 + 1\n\
+        let wrong = 1 / 0\n";
+    let loaded = loaded(source);
+    let mut desk = Desk::new(&WORD);
+    let mut until = |name: &str| loaded.compute_until(name, &WORD, &mut desk, &Ahead(0));
+    assert!(until("nothing").is_none());
+    let whole = until("long").expect("a `let`");
+    assert!(matches!(whole.value, Ok(Value::Int(3_000))));
+    WORD.store(true, Ordering::Relaxed);
+    let ended = until("long").expect("a `let`");
+    let failure = ended.value.expect_err("it was ended");
+    assert_eq!(failure.code, FailureCode::Limit);
+    assert!(
+        ended.units < whole.units,
+        "{} of {}",
+        ended.units,
+        whole.units
+    );
+    assert!(!WORD.load(Ordering::Relaxed), "the word is put back");
+    // A value that ends before it looks leaves the word as it is, and so does one that fails.
+    WORD.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        until("short").map(|short| short.value),
+        Some(Ok(Value::Int(2)))
+    ));
+    assert!(until("wrong").is_some_and(|wrong| wrong.value.is_err()));
+    assert!(WORD.load(Ordering::Relaxed), "nothing was ended by it");
+}

@@ -43,12 +43,17 @@ fn stormed_of(loaded: &Loaded, order: u64, ends_after: Option<usize>) -> (Ran, u
     // The run is done by the engine and by the reference beside it, and the two are
     // held against each other, in a build with optimizations as in one without.
     let mut run = (loaded.start_checked("main", Record::default())).expect("`main`");
-    let mut desk = Desk::default();
+    // The last of the orders is that of a host that does every second action at once.
+    let mut desk = Desk {
+        at_hand: if order == 3 { 2 } else { 0 },
+        ..Desk::default()
+    };
     let begun = run.go(None, &mut desk, &Ahead(0));
     let first = First::Mixed(order);
     let (how, most) = overlaps_until(&mut desk, &mut run, begun, first, ends_after);
     let ran = Ran {
         asked: desk.asked,
+        from: desk.from,
         how,
         units: run.units(),
         calls: run.calls(),
@@ -68,7 +73,7 @@ fn files_made_from_the_grammar_end_and_tidy() {
             let after = ran_at(&source, wide, "main", &[]);
             let (begun, tidied) = begun_and_tidied(&after.asked);
             assert_eq!(begun, tidied, "{}", what("one after another"));
-            for order in 0..3 {
+            for order in 0..4 {
                 // With answers in any order.
                 let (ran, most) = stormed(&source, wide, order, None);
                 let (begun, tidied) = begun_and_tidied(&ran.asked);
@@ -228,6 +233,7 @@ fn written_down(loaded: &Loaded, made_again: Option<u64>) -> (Ran, usize) {
     };
     let ran = Ran {
         asked: desk.asked,
+        from: desk.from,
         how,
         units: run.units(),
         calls: run.calls(),

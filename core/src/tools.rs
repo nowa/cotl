@@ -11,10 +11,11 @@
 //! here stays as it is while the version begins with `0.2`.
 
 use crate::host::Mounted;
+use crate::reference::UsedBy;
 use crate::{
-    Effect, Entry, Event, Failure, Files, Finding, Host, Loaded, Needs, Pack, Place, Record, Reply,
-    RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried, Value, Zone, examples, loaded, rules,
-    token, uses,
+    Act, Effect, Entry, Event, Failure, Files, Finding, Host, Loaded, Needs, Origin, Pack, Place,
+    Record, Reply, RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried, Value, Zone, examples,
+    loaded, rules, token, uses,
 };
 
 pub use crate::assumed::{Assumed, name_and_value};
@@ -391,4 +392,26 @@ pub fn sources_as_value(sources: &[Source], column: &dyn Fn(&SourcePlace) -> u32
 /// The failure that `fail VALUE` makes: of a text, or of a record with `code` and `message`.
 pub fn failure_of(value: &Value) -> Box<Failure> {
     Failure::from_value(value)
+}
+
+/// Asks a host for a use of an action at which its run has stopped already, as
+/// [`Needs::Call`] says the use. `None` where the place has no such action.
+pub fn asked_again<T>(
+    host: &Host,
+    (action, args): (&str, &Record),
+    (at, deferred): (&Origin, bool),
+    ask: impl FnOnce(&Act<'_>) -> T,
+) -> Option<T> {
+    let Mounted::Here(action) = host.action(action) else {
+        return None;
+    };
+    Some(ask(&Act {
+        values: args.values_held(),
+        by: UsedBy::Told {
+            action: &action.name,
+            names: &args.names(),
+            at,
+        },
+        deferred,
+    }))
 }

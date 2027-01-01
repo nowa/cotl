@@ -532,6 +532,16 @@ impl Value {
         Ok(())
     }
 
+    /// Whether the value is one that several may hold, and so has a word on that it was handed
+    /// over: a text, bytes, a list or a record.
+    #[inline(always)]
+    pub(crate) fn is_shared(&self) -> bool {
+        matches!(
+            self,
+            Self::Text(_) | Self::Bytes(_) | Self::List(_) | Self::Record(_)
+        )
+    }
+
     /// Says of the value that it was handed over between the run and its host, and so of
     /// all that it holds: see [`Handed`]. What was handed over before is not gone through
     /// again, since all that it holds was handed over with it, so a value that a host
@@ -1648,6 +1658,11 @@ impl Names {
         }
     }
 
+    /// The names, in their order.
+    pub(crate) fn iter(&self) -> std::slice::Iter<'_, Text> {
+        self.all.iter()
+    }
+
     /// Puts a name at the end that is not among them.
     pub(crate) fn add(&mut self, name: Text) {
         let at = self.all.len();
@@ -1794,11 +1809,22 @@ impl Record {
     }
 
     /// Its names, for others to hold.
-    fn names(&self) -> Rc<Names> {
+    pub(crate) fn names(&self) -> Rc<Names> {
         match &self.0.names {
             Held::Together(names) => names.clone(),
             Held::Alone(names) => Rc::new(names.clone()),
         }
+    }
+
+    /// The same, to look at.
+    #[inline]
+    pub(crate) fn names_held(&self) -> &Names {
+        &self.0.names
+    }
+
+    /// The values of its fields, in the order of its names.
+    pub(crate) fn values_held(&self) -> &[Value] {
+        &self.0.values
     }
 
     /// Says of each field that it was handed over between the run and its host: see

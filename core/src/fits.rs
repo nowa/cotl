@@ -11,7 +11,7 @@ use crate::names::{kinds_taken, taken};
 use crate::ops;
 use crate::pack::{Kinds, Schema};
 use crate::reads::plain_from_host;
-use crate::value::{Record, Value};
+use crate::value::{Names, Record, Value};
 
 /// What takes a value, as the sentence of a [`Misfit`] names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,7 +150,16 @@ pub(crate) fn from_host(param: &Param, value: &Value) -> Value {
 /// Why the fields of a record do not fit the schema of an object: the arguments of an
 /// action are such fields.
 pub(crate) fn refuses_fields(schema: &Schema, fields: &Record, at: &Spot<'_>) -> Option<Misfit> {
-    for (name, value) in fields.iter() {
+    refuses_named(schema, (fields.names_held(), fields.values_held()), at)
+}
+
+/// The same of values that stand in no record, each at the place of its name.
+pub(crate) fn refuses_named(
+    schema: &Schema,
+    (names, values): (&Names, &[Value]),
+    at: &Spot<'_>,
+) -> Option<Misfit> {
+    for (name, value) in names.iter().zip(values) {
         let name = name.as_str();
         match schema.property(name) {
             Some(property) => {
@@ -170,7 +179,7 @@ pub(crate) fn refuses_fields(schema: &Schema, fields: &Record, at: &Spot<'_>) ->
     let missing = schema
         .required
         .iter()
-        .find(|name| fields.get_str(name).is_none());
+        .find(|name| names.place_of(name).is_none());
     missing.map(|name| Misfit {
         about: Spot::Of(name, at).is(Why::Missing),
         message: format!("{at} needs the field `{name}`"),

@@ -84,8 +84,8 @@ pub use layout::{LayoutError, laid_out};
 pub use near::Nearest;
 pub use opens::{OpenElement, Outside};
 pub use pack::{DataError, Event, Kinds, Limits, NotHeld, Pack, Place, Schema, UnreadField};
-pub use reference::Facts;
 pub use reference::steps::Waiting;
+pub use reference::{Act, Facts};
 pub use rules::{Mode, RuleHead, Watched, answer_of};
 pub use run::{Counted, Needs, Reply, Run, Spent};
 pub use said::{Part, Said, SaidPlace, said};
@@ -700,6 +700,34 @@ impl Loaded {
         Some(self.compute_number(number, Some(units), facts, zone))
     }
 
+    /// Computes a `let` of the file as [`Loaded::compute`] does, and looks at a word of the
+    /// host while it computes, as a run does with [`Run::stop_at`]: once the word is set, the
+    /// value fails with `limit`, which nothing in the file takes, and the word is put back.
+    pub fn compute_until(
+        &self,
+        name: &str,
+        word: impl Into<StopWord>,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> Option<Computed> {
+        let number = self.number(name)?;
+        let mut work = Work::new(self.units, self.limits).watching(Some(word.into()));
+        let mut told = check::Told::new(facts);
+        let facts: &mut dyn Facts = if CHECKS { &mut told } else { told.facts() };
+        let computed = self.counted_in(&mut work, number, facts, zone);
+        // The word may come at any moment, and the reference would find it at another.
+        let failure = computed.value.as_ref().err();
+        let is_limit = failure.is_some_and(|failure| failure.code == FailureCode::Limit);
+        let is_stopped = is_limit && work.take_stopped();
+        if CHECKS && !is_stopped {
+            let mut again = told.again();
+            let by_reference = self.by_reference(number, self.units, &mut again, zone);
+            again.ended();
+            check::same_computed(name, &computed, &by_reference);
+        }
+        Some(computed)
+    }
+
     /// Computes a `let` of the file and checks itself in any build: by the engine, and
     /// by the reference with what the host answered the first time. A difference
     /// between the two ends the program. A module for the web has no reference, and so
@@ -729,14 +757,26 @@ impl Loaded {
         facts: &mut dyn Facts,
         zone: &dyn Zone,
     ) -> Computed {
-        let mut work = Work::new(units, self.limits);
+        self.counted_in(&mut Work::new(units, self.limits), number, facts, zone)
+    }
+
+    /// The same with what counts it, which a caller may have to look at afterwards.
+    #[inline(always)]
+    fn counted_in(
+        &self,
+        work: &mut Work,
+        number: usize,
+        facts: &mut dyn Facts,
+        zone: &dyn Zone,
+    ) -> Computed {
         let unit = self.program.of[self.main].lets[number];
         let mut engine = engine::Engine {
+            counts: None,
             program: &self.program,
             forms: self.files(),
             facts,
             zone,
-            work: &mut work,
+            work: &mut *work,
         };
         // A value that is computed while another is, by the host that a fact asks,
         // finds the places lent and takes its own.
@@ -744,7 +784,7 @@ impl Loaded {
             Ok(mut places) => engine.unit(&mut places, unit, 0),
             Err(_) => engine.unit(&mut engine::Files::default(), unit, 0),
         };
-        let value = value::out_of_a_run(value, &mut work);
+        let value = value::out_of_a_run(value, work);
         Computed {
             value,
             units: work.units(),

@@ -8,10 +8,10 @@ mod started;
 mod why_not;
 mod world;
 
-use cotl_core::{Duration, Failure, FailureCode, Time, Value};
+use cotl_core::{Act, Duration, Failure, FailureCode, Time, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use cotl_rules::{Asker, End, NotRead, Now, Output, RuleFacts, Unread};
+use cotl_rules::{Asker, End, NotRead, Now, Output, RuleFacts, Rules, Unread};
 use world::{Made, World, occurrence, world};
 
 fn failed(message: &str) -> Box<Failure> {
@@ -1094,6 +1094,145 @@ fn a_fact_of_a_file_is_read_with_its_name() {
     assert_eq!(notes(&mut starts(), &mut asked), ["\"in lib.cotl\""]);
     assert_eq!(asked.0, ["0 house.cotl folder", "0 lib.cotl folder"]);
     assert_eq!(notes(&mut starts(), &mut Plain), ["\"in folder\""]);
+}
+
+/// A host that does each note at once but for those that say `later`, and writes down what it
+/// did and what it is told, in one order; and how often it was asked for one.
+#[derive(Default)]
+struct AtOnce(Vec<String>, usize);
+
+impl RuleFacts for AtOnce {
+    fn fact(&mut self, _: Asker, name: &str, _: &[Value]) -> cotl_core::Fallible<Value> {
+        panic!("no fact `{name}`")
+    }
+
+    fn act(&mut self, by: Asker, act: &Act<'_>) -> Option<cotl_core::Fallible<Value>> {
+        let Some(Value::Text(text)) = act.get("text") else {
+            panic!("{act:?}")
+        };
+        self.1 += 1;
+        if text.as_str() == "later" {
+            return None;
+        }
+        let (run, line) = (by.run.expect("a run uses it"), act.at().line);
+        let (rule, text) = (by.rule, text.as_str());
+        (self.0).push(format!("{run}: rule {rule}, line {line} does {text}"));
+        Some(Ok(Value::None))
+    }
+}
+
+impl AtOnce {
+    fn event(&mut self, rules: &mut Rules, now: Now) -> Vec<String> {
+        rules
+            .event(occurrence("came", "", None), now)
+            .expect("an event");
+        self.rest(rules, now)
+    }
+
+    fn rest(&mut self, rules: &mut Rules, now: Now) -> Vec<String> {
+        while let Some(output) = rules.next_output(self) {
+            self.0.push(match output {
+                Output::Call {
+                    number, run, args, ..
+                } => {
+                    rules.call_ended(number, Ok(Value::None), now);
+                    format!(
+                        "{run}: call {}",
+                        args.get_str("text").expect("a text").written()
+                    )
+                }
+                Output::Began { run, .. } => format!("{run}: begins"),
+                Output::Ended { run, .. } => format!("{run}: ended"),
+                Output::Keep { .. } => "keep".to_owned(),
+                other => panic!("{other:?}"),
+            });
+        }
+        std::mem::take(&mut self.0)
+    }
+}
+
+/// A host may do an action at once: no call is told of, and the run goes on. It is asked with
+/// the rule and the run that use the action.
+#[test]
+fn an_action_that_the_host_does_at_once() {
+    let mut w = world(
+        "on came { note \"a\"; note \"later\"; note \"b\" }\non came {\n  defer { note \"c\" }\n  for x in [1, 2] { note f\"{x}\" }\n}",
+    );
+    let now = w.made.now();
+    let mut host = AtOnce::default();
+    assert_eq!(
+        host.event(&mut w.rules, now),
+        [
+            "1: begins",
+            "1: rule 0, line 1 does a",
+            "1: call \"later\"",
+            "1: rule 0, line 1 does b",
+            "1: ended",
+            "2: begins",
+            "2: rule 1, line 4 does 1",
+            "2: rule 1, line 4 does 2",
+            "2: rule 1, line 3 does c",
+            "2: ended",
+        ]
+    );
+    // For the one that is done later as well it is asked once.
+    assert_eq!(host.1, 6);
+}
+
+/// The host has the state of what was set before an action is done, as where each action is a
+/// call. So it has for the first action behind a wait that the host wrote down. It is asked
+/// for those actions as for the others.
+#[test]
+fn a_state_stands_before_an_action_that_is_done_at_once() {
+    let mut w = world(
+        "keep n = 0\non came {\n  note \"a\"\n  set n += 1\n  note \"b\"\n  note \"c\"\n  wait 1s\n  note \"d\"\n  note \"e\"\n}",
+    );
+    let mut now = w.made.now();
+    let mut host = AtOnce::default();
+    assert_eq!(
+        host.event(&mut w.rules, now),
+        [
+            "1: begins",
+            "1: rule 0, line 3 does a",
+            "keep",
+            "1: rule 0, line 5 does b",
+            "1: rule 0, line 6 does c",
+            "keep",
+        ]
+    );
+    now.passed = Duration(now.passed.0 + 1_000_000);
+    w.rules.time_passed(now);
+    assert_eq!(
+        host.rest(&mut w.rules, now),
+        [
+            "keep",
+            "1: rule 0, line 8 does d",
+            "1: rule 0, line 9 does e",
+            "1: ended",
+        ]
+    );
+}
+
+/// Behind a state the host is asked for each call in the order in which they stand, and what is
+/// done later is a call as elsewhere.
+#[test]
+fn calls_side_by_side_behind_a_state_are_asked_for_in_order() {
+    let mut w = world(
+        "keep n = 0\non came {\n  set n += 1\n  note x each x in [\"a\", \"later\", \"b\"] concurrent 3\n  note \"c\"\n}",
+    );
+    let now = w.made.now();
+    assert_eq!(
+        AtOnce::default().event(&mut w.rules, now),
+        [
+            "1: begins",
+            "keep",
+            "1: rule 0, line 4 does a",
+            "1: call \"later\"",
+            "1: rule 0, line 4 does b",
+            "1: rule 0, line 5 does c",
+            "1: ended",
+        ]
+    );
 }
 
 /// Two calls that are done at once stand between the two rules, and the second rule sees
