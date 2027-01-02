@@ -141,7 +141,10 @@ jobs:
           fi
           git worktree add --detach ../prev "$at"
           cd ../prev
-          rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-bench --target-dir target/bench
+          # A version before 0.2.4 has no library for C. Later ones count what a program in C takes.
+          crates=(-p cotl -p cotl-bench)
+          if [ -e c/Cargo.toml ]; then crates+=(-p cotl-c); fi
+          rustup run "$RUST" cargo build --release --locked "${crates[@]}" --target-dir target/bench
 
       - name: Count instructions and heap, and hold them against their floors and that version
         run: |
