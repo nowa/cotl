@@ -291,7 +291,7 @@ From the host:
 
 | `kind` | Fields | Meaning |
 |---|---|---|
-| `watches` | `watches`, `bytes` | The first line after `hello`. Each watch has `watch`, its number, `name`, the event, and `asked`, what a rule asks the event for, where it asks. `"bytes": true` says the same of the host. |
+| `watches` | `watches`, `bytes`, `limits` | The first line after `hello`. Each watch has `watch`, its number, `name`, the event, and `asked`, what a rule asks the event for, where it asks. `"bytes": true` says the same of the host. `limits` says how long what the source writes may be, as is said below. |
 | `answer` | `event`, `answer`, `with`, `busy`, `failed`, `late`, `refused`, `bytes` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. The other fields say which rules gave no judgement ([Events and rules](#events-and-rules)). |
 | `call` | `call`, `do`, `with`, `event`, `bytes` | A use of an action of the pack. `call` is a whole number of the host's choosing. `event` is the event that set off the run which makes the call, where one of this source did. |
 | `open` | `stream`, `fact`, `with`, `event`, `bytes` | A rule begins to go through a fact of the pack that is a stream. `stream` is a whole number of the host's choosing, and `with` has the arguments. `event` is as in `call`. |
@@ -310,6 +310,7 @@ In an `event`, a `done`, an `element`, an `answer`, a `call` and an `open`, `byt
   - A piece that is not there is taken as a text that is no base64: the call fails with `bad_input`, and the event is refused.
   - The pieces of a message are together no longer than a text of the place may be. Where they are, the host reads past them without keeping them, refuses the event or fails the call with `limit`, and goes on with the next message. It asks for memory by what has come, and not by the lengths that are written.
   - Where a source that said `bytes` writes a line of which the host cannot read how much follows, as one that is too long, is not UTF-8, is no JSON object or has a `bytes` that is no list of whole numbers from 0, nobody knows where the next line begins. The host says so, closes the source's input, and takes the source as ended.
+  - The host's `watches` then has `"limits": {"text": N}` as well, the most bytes that a text of the place may have. A source keeps each line that it writes, and the pieces of one message together, within N. A host that says no `limits` is an older one. At `cotl serve` and `cotl run`, N is 67,108,864 unless `--place` says otherwise.
   - Once both agreed, the host writes all bytes so. A recording has them in base64.
 - A pack of a program cannot say that one place takes both a text and bytes, for the two are one text in JSON. It is refused when it is read, and the message says to have a parameter for each. That is so for the pack of a source as well. A pack of the host itself has no JSON between, and may.
 - An event that holds more than a value of the place may, or which names no event of the pack, is refused, and the host says so. Where the host finds its `event` in the line, it answers the event with nothing, unless the name is that of an event which takes no answer. A line that is longer than a text of the place may be is not read at all: an event in it has no answer.
@@ -664,7 +665,7 @@ Bytes behind the lines, where both sides said that they can have them:
 
 ```text
 source  {"kind": "hello", "protocol": 0, "pack": "cam", "version": 1, "bytes": true}
-host    {"kind": "watches", "watches": [{"watch": 1, "name": "cam.frame"}], "bytes": true}
+host    {"kind": "watches", "watches": [{"watch": 1, "name": "cam.frame"}], "bytes": true, "limits": {"text": 67108864}}
 source  {"kind": "event", "event": 1, "name": "cam.frame", "fields": {"image": {"$at": 0}}, "bytes": [4]}
 source  89 50 4e 47, and the next line right behind them
 host    {"kind": "call", "call": 1, "do": "cam.show", "with": {"image": {"$at": 0}}, "event": 1, "bytes": [4]}

@@ -2172,7 +2172,7 @@ rest
     assert_eq!(
         heard,
         [
-            r#"{"kind": "watches", "watches": [{"watch": 1, "name": "cam.frame"}], "bytes": true}"#,
+            r#"{"kind": "watches", "watches": [{"watch": 1, "name": "cam.frame"}], "bytes": true, "limits": {"text": 67108864}}"#,
             r#"{"kind": "call", "call": 1, "do": "cam.show", "with": {"image": {"$at": 0}}, "event": 1, "bytes": [5]}"#,
             " 7b 7d 0a ff 00",
             r#"{"kind": "answer", "event": 1, "answer": "keep", "with": {"thumb": {"$at": 0}}, "bytes": [2]}"#,
@@ -2366,6 +2366,55 @@ while IFS= read -r line; do printf '%s\n' "$line" >> "$heard"; done
         );
         std::fs::remove_file(scratch.path("heard")).expect("what it heard");
     }
+}
+
+/// The host says how long a line may be where bytes stand behind lines, since a longer one
+/// ends the source: one of just that length is heard, and so is what follows it.
+#[test]
+fn a_source_hears_how_long_its_lines_may_be() {
+    let scratch = Scratch::new("raw-long");
+    let place = scratch.file(
+        "place.json",
+        r#"{"place": "short", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
+            "only": ["out.*"], "units": 10000000, "calls": 10000, "parallel": 64,
+            "limits": {"text": 20000, "list": 1000}}"#,
+    );
+    let event = |id: u32, length: usize| {
+        let line = format!(
+            r#"{{"kind": "event", "event": {id}, "name": "cam.frame", "fields": {{"said": ""}}}}"#
+        );
+        let said = format!(r#""said": "{}""#, "a".repeat(length - line.len()));
+        format!("say '{}'\n", line.replace(r#""said": """#, &said))
+    };
+    let steps = [
+        r#"say '{"kind": "hello", "protocol": 0, "pack": "cam", "version": 1, "bytes": true}'
+hear
+"#,
+        &event(1, 20_000),
+        &event(2, 200),
+        "hear; hear\n",
+        &event(3, 20_001),
+        &event(4, 200),
+        "while IFS= read -r line; do printf '%s\\n' \"$line\" >> \"$heard\"; done\n",
+    ]
+    .concat();
+    let rules = "on cam.frame { out.print len(event.said) }\n";
+    let (ended, heard) = spoken(&scratch, &["--place", &place], rules, CAM, &steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(
+        heard,
+        [
+            r#"{"kind": "watches", "watches": [{"watch": 1, "name": "cam.frame"}], "bytes": true, "limits": {"text": 20000}}"#,
+            r#"{"kind": "answer", "event": 1}"#,
+            r#"{"kind": "answer", "event": 2}"#,
+        ]
+    );
+    assert_eq!(out(&ended).lines().count(), 2, "{}", out(&ended));
+    let told = err(&ended);
+    assert!(
+        told.contains("longer than") && told.lines().count() == 1,
+        "{told}"
+    );
 }
 
 /// Bytes that were cut off are none: the line before them is passed over as the output ends.

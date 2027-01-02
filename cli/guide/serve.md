@@ -387,5 +387,7 @@ host    {"kind": "answer", "event": 9, "failed": 1}
   base64 would: `{"kind": "event", "name": "cam.frame", "fields": {"image": {"$at": 0}}, "bytes": [4]}`
   and 4 bytes, and then the next line with nothing between. The host writes its bytes so as
   well. A source that reads what a stranger sent should count the bytes and not look for a line
-  end. After a line of which the host cannot tell how much follows, it reads no more of it.
+  end. After a line of which the host cannot tell how much follows, as one that is too long, it
+  reads no more of the source. `"limits": {"text": 67108864}` in `watches` says how many bytes a
+  line may have, and what follows it together.
 - When the host ends it closes the source's input, and sends TERM after 5 s.
