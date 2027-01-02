@@ -161,7 +161,14 @@ fn a_host_that_was_recorded_is_played_as_it_was() {
     fs::remove_file(folder.0.join("flag")).expect("the file");
     let (status, play) = folder.plays(&["--events", "made.jsonl", "rules.cotl"]);
     assert_eq!(status, Some(0), "{play}");
-    assert_eq!(printed(&play), said, "{play}");
+    // A recording has when each call began. A call of a run whose program is still to be stopped
+    // takes as long, and one of another run may print before it.
+    let in_order = |lines: &str| {
+        let mut lines: Vec<String> = lines.lines().map(str::to_owned).collect();
+        lines.sort();
+        lines
+    };
+    assert_eq!(in_order(&printed(&play)), in_order(&said), "{play}");
     assert!(
         play.contains(": the recording ends with its host\n"),
         "{play}"
