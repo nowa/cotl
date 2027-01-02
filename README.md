@@ -145,7 +145,8 @@ The tool is `target/release/cotl`. Its tests run on Linux and on macOS. Three cr
 | `cotl-std` | The standard packs: `clock`, `env` and `file`. |
 | `cotl-rules` | Rules in a program of one's own: events, waits, answers and what is kept, without a clock, a file or a thread. |
 | `cotl-c` | The C interface: `cotl.h` with a shared and a static library, for a program that is not in Rust. |
-| `cotl-http` | HTTP/1.1 as bytes: the head of a request, and an answer as it comes. It opens no connection, and has no `unsafe`. |
+| `cotl-http` | HTTP/1.1 as bytes, for a client and for a server. It opens no connection, and has no `unsafe`. |
+| `cotl-http-server` | The program that hands requests of HTTP to the rules of `cotl serve`. |
 | `cotl-run` | The two hosts, `cotl run` and `cotl serve`, with their places and their packs. |
 | `cotl-lsp` | The server of `cotl lsp`, without its pipes. |
 | `cotl-made` | Files of cotl made from the grammar, for the tests and for the fuzzer. |

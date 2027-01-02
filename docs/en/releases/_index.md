@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.8-alpha.2
+
+2 January 2027.
+
+### New in the tool
+
+- **Rules answer requests of HTTP** ([Serve HTTP](../guide/http.md), [reference](../reference/http-server.md)). `cotl-http-server` comes with cotl, in the same archive: `cotl serve hooks.cotl -- cotl-http-server 127.0.0.1:8080` takes requests of HTTP/1.1 and hands each to the rules as an event of the pack `http_server`. Until now such a service began with a listener that you had to write. A rule names the requests that it takes, as `on http_server.request "GET /users/{id}"`, and `cotl check` looks at it before the service starts. Where two rules could take the same request and nothing says which does, the program ends at its start and shows that request.
+- **The host still listens on no port.** The program stands behind a reverse proxy, which has TLS. Whatever a connection may send or take has a bound.
+
+### New in the hosts
+
+- **In Rust,** `cotl_http::server` reads the requests of a client as their bytes come, and writes the head of an answer.
+
 ## 0.2.8-alpha.1
 
 2 January 2027.

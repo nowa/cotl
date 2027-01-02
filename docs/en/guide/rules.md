@@ -55,7 +55,7 @@ example {event: {branch: "main"}, failures: 2} gives ["proc.run"] keeps {failure
 
 ## 3. Custom bidirectional sources (`--pack FILE`)
 
-To connect `cotl` to HTTP webhooks, message queues, or your own application without writing Rust, declare a JSON pack and speak a 6-message JSON-lines protocol over stdin/stdout:
+Requests of HTTP have a source already: see [Serve HTTP](http.md). To connect `cotl` to a message queue or to your own application, declare a JSON pack and speak a 6-message JSON-lines protocol over stdin/stdout:
 
 ```json
 {

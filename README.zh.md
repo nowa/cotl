@@ -145,7 +145,8 @@ cargo build --release -p cotl
 | `cotl-std` | 标准能力包：`clock`、`env` 和 `file`。 |
 | `cotl-rules` | 供其他程序内嵌的规则调度器：负责事件、等待、应答与状态保存，不接触时钟、文件和线程。 |
 | `cotl-c` | C 接口：头文件 `cotl.h`，以及动态库和静态库，供不用 Rust 编写的程序使用。 |
-| `cotl-http` | 以字节形式读写 HTTP/1.1：写出请求头，边到达边解析应答。它不建立连接，也不含 `unsafe`。 |
+| `cotl-http` | 以字节形式读写 HTTP/1.1，供客户端与服务端共用。它不建立连接，也不含 `unsafe`。 |
+| `cotl-http-server` | 把 HTTP 请求交给 `cotl serve` 的规则的程序。 |
 | `cotl-run` | 两个宿主 `cotl run` 与 `cotl serve`，连同各自的挂载点和能力包。 |
 | `cotl-lsp` | `cotl lsp` 的语言服务器，不含管道读写部分。 |
 | `cotl-made` | 按语法生成的 cotl 文件，供测试和 fuzzer 使用。 |

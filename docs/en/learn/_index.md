@@ -28,12 +28,14 @@ cotl version
 | macOS on Apple silicon | `aarch64-apple-darwin` |
 | macOS on Intel | `x86_64-apple-darwin` |
 
+The archive also has [`cotl-http-server`](../guide/http.md), which hands requests of HTTP to rules. Install it in the same way where you need it.
+
 Beside the archives, `SHA256SUMS` has the checksum of each. The programs for macOS are tried on macOS 15, and carry no signature of a registered developer: macOS runs one that `curl` loaded, and stops one that a browser loaded until you allow it.
 
-With Rust 1.100 or newer, Cargo builds the program from [crates.io](https://crates.io/crates/cotl), on Linux without glibc as well. It needs a C compiler, as `cc` of GCC or Clang, since the library for TLS holds C and assembly:
+With Rust 1.100 or newer, Cargo builds the programs from [crates.io](https://crates.io/crates/cotl), on Linux without glibc as well. It needs a C compiler, as `cc` of GCC or Clang, since the library for TLS holds C and assembly:
 
 ```sh
-cargo install cotl
+cargo install cotl cotl-http-server
 ```
 
 At any moment offline, `cotl guide` prints the complete built-in documentation (`language`, `run`, `serve`, `moving`), and `cotl describe place run` prints every mounted fact and action.

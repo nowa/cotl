@@ -425,6 +425,7 @@ action _check_all_snippets(root, cotl_bin, snippets: list) {
   file.write path.join(tmp, "cotty.pack.json") text=cotty_pack_json
   file.write path.join(tmp, "db.json") text=db_pack_json
   file.write path.join(tmp, "hooks.json") text=hooks_pack_json
+  file.copy path.join([root, "http-server", "pack.json"]) to=path.join(tmp, "http_server.json")
   file.write path.join(tmp, "build.json") text=build_pack_json
   file.write path.join(tmp, "place.json") text=place_ci_json
   file.write path.join(tmp, "key.place.json") text=place_key_json

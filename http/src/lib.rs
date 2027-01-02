@@ -5,6 +5,7 @@
 mod answer;
 mod joined;
 mod request;
+pub mod server;
 
 pub use answer::{Answer, Asked, HEADS, Header, Part, Reader, Wrong};
 pub use joined::joined;

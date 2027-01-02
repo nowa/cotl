@@ -9,7 +9,7 @@ use crate::request::is_of_name;
 pub const HEADS: usize = 256 * 1024;
 
 /// The most bytes of the line before a chunk. It has a number, and what nobody here reads.
-const CHUNK_LINE: usize = 4 * 1024;
+pub(crate) const CHUNK_LINE: usize = 4 * 1024;
 
 /// What was asked. It decides whether a body comes with the answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -353,7 +353,7 @@ impl Reader {
 }
 
 /// The first of some bytes, at most `left`, and how many are left then.
-fn first(bytes: &[u8], left: u64) -> (&[u8], u64) {
+pub(crate) fn first(bytes: &[u8], left: u64) -> (&[u8], u64) {
     let count = usize::try_from(left).map_or(bytes.len(), |left| left.min(bytes.len()));
     (&bytes[..count], left - count as u64)
 }
@@ -397,7 +397,7 @@ fn size_of(line: &[u8]) -> Option<u64> {
 }
 
 /// A number of digits alone.
-fn number(digits: &[u8], radix: u32) -> Option<u64> {
+pub(crate) fn number(digits: &[u8], radix: u32) -> Option<u64> {
     if digits.is_empty() {
         return None;
     }

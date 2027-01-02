@@ -126,7 +126,7 @@ jobs:
 
       # The keychains are read only where `https` is there, and that is built for macOS here alone.
       - name: Lint what only macOS has
-        run: rustup run "$RUST" cargo clippy --locked -p cotl-run -p cotl --all-targets -- -D warnings
+        run: rustup run "$RUST" cargo clippy --locked -p cotl-run -p cotl-http-server -p cotl --all-targets -- -D warnings
 
       # Every test is run, also after one has failed: this run is where most who work on cotl see
       # what macOS does otherwise.

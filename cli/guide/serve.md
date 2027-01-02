@@ -192,6 +192,27 @@ example {event: {headers: {}, json: {ref: "refs/heads/main"}}, env: "t"} gives [
 cotl serve hooks.cotl -- hooks-listener 127.0.0.1:8080
 ```
 
+Requests of HTTP need no program of yours: `cotl-http-server` comes with cotl, and its pack is
+`http_server`. `cotl-http-server --pack > http_server.json` writes the pack, and
+`cotl-http-server --help` has its options:
+
+```cotl file=service.cotl
+place serve pack "http_server.json"
+
+on http_server.request "GET /users/{id}" => respond(200, json={id: event.params.id})
+```
+
+```text
+cotl serve service.cotl -- cotl-http-server 127.0.0.1:8080
+```
+
+An event has `method`, `path`, `params`, `query` (a list for each name), `headers` (names in
+small letters), `body` and `from`. `{name}` is one segment and `{name...}` the rest. An answer
+is `respond(STATUS, text=…)`, or with `json=`, `bytes=` or `headers=`. It has no TLS and stands
+behind a reverse proxy.
+
+What holds for every pack of a source:
+
 - **A type** in a pack is a JSON Schema, of which cotl reads `type`, `properties`, `required`,
   `additionalProperties`, `items`, `enum`, `const`, `anyOf`, `oneOf`, `minimum`, `maximum`,
   `minItems`, `maxItems`, `format` and `description`, and of a parameter itself `effect`: the

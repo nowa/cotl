@@ -93,9 +93,9 @@ action _c_program(compile: list, run: list) {
 
 # Holds what is built for other systems than this one: lints what only macOS has of the workspace, lints the tool for FreeBSD, and runs its tests on Linux without glibc. Needs the three targets, as `rustup target add` gives them, and `musl-gcc`. The first two go without `https`, whose library needs a compiler for C of each.
 action others() {
-  _cargo ["clippy", "--locked", "--target", "aarch64-apple-darwin", "-p", "cotl-run", "-p", "cotl", "--no-default-features", "--all-targets", "--", "-D", "warnings"]
-  _cargo ["clippy", "--locked", "--target", "x86_64-unknown-freebsd", "-p", "cotl-run", "-p", "cotl", "--no-default-features", "--", "-D", "warnings"]
-  _cargo ["test", "--locked", "--target", "x86_64-unknown-linux-musl", "-p", "cotl-run", "-p", "cotl"]
+  _cargo ["clippy", "--locked", "--target", "aarch64-apple-darwin", "-p", "cotl-run", "-p", "cotl-http-server", "-p", "cotl", "--no-default-features", "--all-targets", "--", "-D", "warnings"]
+  _cargo ["clippy", "--locked", "--target", "x86_64-unknown-freebsd", "-p", "cotl-run", "-p", "cotl-http-server", "-p", "cotl", "--no-default-features", "--", "-D", "warnings"]
+  _cargo ["test", "--locked", "--target", "x86_64-unknown-linux-musl", "-p", "cotl-run", "-p", "cotl-http-server", "-p", "cotl"]
 }
 
 # Checks Rust formatting, Clippy, shell/JS syntax, cotl scripts, and editor queries.
