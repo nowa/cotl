@@ -1,0 +1,55 @@
+# Asks each week whether an advisory is known for a package of others that the tool is built with.
+# Who wrote this file last is told by mail where it fails.
+
+name: Advisories
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  pull_request:
+    paths: [Cargo.lock, tools/advisories.cotl, .github/workflows/advisories.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST: "1.100.1"
+
+jobs:
+  advisories:
+    name: Look for advisories of the packages of others
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Of a pull request this is what it would be once merged, and the commit before is the branch
+          # that it goes into.
+          fetch-depth: 2
+
+      # Each change of this repository raises its version, which stands in Cargo.lock. Where the
+      # packages of others are the same as before, there is nothing new to ask for, and a change that
+      # has nothing to do with them does not depend on osv.dev.
+      - name: Look whether a package of others changed
+        id: packages
+        if: github.event_name == 'pull_request'
+        run: |
+          others() { git show "$1:Cargo.lock" | awk '/^name = / { name = $3 } /^version = / { version = $3 } /^source = / { print name, version, $3 }'; }
+          others HEAD^1 > "$RUNNER_TEMP/before"
+          others HEAD > "$RUNNER_TEMP/after"
+          if cmp -s "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" && git diff --quiet HEAD^1 HEAD -- tools/advisories.cotl .github/workflows/advisories.yml; then
+            echo "the $(wc -l < "$RUNNER_TEMP/after") packages of others are the same as before"
+            echo "same=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install pinned Rust toolchain
+        if: steps.packages.outputs.same != 'true'
+        run: rustup toolchain install "$RUST" --profile minimal
+
+      - name: Ask for each package of Cargo.lock
+        if: steps.packages.outputs.same != 'true'
+        run: |
+          rustup run "$RUST" cargo build --locked -p cotl --bin cotl
+          ./target/debug/cotl run tools/advisories.cotl
