@@ -1,0 +1,16 @@
+[package]
+name = "cotl-http"
+description = "HTTP/1.1 as bytes, without a socket: writes the head of a request and reads an answer as it comes. Part of the tool of the language cotl."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cotl", "http", "sans-io"]
+categories = ["web-programming", "parser-implementations"]
+exclude = ["/tests"]
+
+[lints]
+workspace = true

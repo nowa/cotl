@@ -5,7 +5,7 @@ weight: 30
 description: "How cotl-core parses once into a flat IR, infers static kinds, runs 20-byte register bytecode alongside a reference interpreter, and serializes waiting continuations."
 ---
 
-`cotl` is implemented across eight clean Rust crates (`cotl-core`, `cotl-std`, `cotl-rules`, `cotl-c`, `cotl-run`, `cotl-lsp`, `cotl-made`, and `cotl`), plus `cotl-wasm` for the browser playground, `cotl-bench` for the [performance baseline](https://github.com/nowa/cotl/blob/main/bench/README.md) and `cotl-compat` for the [promise of the Rust interface](../releases/compatibility.md#the-rust-interface). Everything in `cotl-core`, `cotl-rules` and `cotl-lsp` forbids `unsafe` and performs zero I/O.
+`cotl` is implemented across nine clean Rust crates (`cotl-core`, `cotl-std`, `cotl-rules`, `cotl-c`, `cotl-http`, `cotl-run`, `cotl-lsp`, `cotl-made`, and `cotl`), plus `cotl-wasm` for the browser playground, `cotl-bench` for the [performance baseline](https://github.com/nowa/cotl/blob/main/bench/README.md) and `cotl-compat` for the [promise of the Rust interface](../releases/compatibility.md#the-rust-interface). Everything in `cotl-core`, `cotl-rules`, `cotl-http` and `cotl-lsp` forbids `unsafe` and performs zero I/O.
 
 ## One reading, five projections
 
@@ -52,6 +52,7 @@ When a Level 2 host with `--state FOLDER` suspends a run at `wait`, `wait until`
 | `cotl-lsp` | Transport-independent Language Server Protocol state machine | Forbidden (`0`) | `0` |
 | `cotl-rules` | Scheduler of rules for embedding hosts: events, `held`, `every`, `mode`, answers, versioned state | Forbidden (`0`) | `0` |
 | `cotl-c` | [The C interface](c.md): `cotl.h` with a shared and a static library over `cotl-core` and `cotl-rules` | At the border to C | `0` |
+| `cotl-http` | HTTP/1.1 as bytes: writes the head of a request and reads an answer as it comes, without a socket | Forbidden (`0`) | `0` |
 | `cotl-run` | `cotl run` (Level 3) and `cotl serve` (Level 2) hosts, process groups, signal multiplexing, `--state` persistence | 1 Unix `sys` module | `libc` |
 | `cotl-made` | Grammar-driven program generator for property tests and differential fuzzing | Forbidden (`0`) | `0` |
 | `cotl-wasm` | Safe buffered WebAssembly linear-memory bridge powering `cotl.dev` | `0` unsafe blocks | `0` |

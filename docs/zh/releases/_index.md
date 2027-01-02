@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.7-alpha.2
+
+2027 年 1 月 2 日。
+
+### 宿主新增
+
+- **Rust：** 新 crate `cotl-http` 写出 HTTP/1.1 的请求头，并随字节到达逐步解析应答。网络能力包建立在它之上。
+
 ## 0.2.7-alpha.1
 
 2027 年 1 月 2 日。
