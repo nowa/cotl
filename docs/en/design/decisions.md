@@ -26,7 +26,7 @@ Each entry says what was chosen, what else was weighed, and what the choice cost
 - **Programs end with the script.** What `proc.start` began is ended when the run ends, unless `stay=true` is written. In a shell it is the other way round, and a script that fails half way leaves its programs behind.
 - **Output is shown unless you ask for it.** `proc.run` shows what a program writes and `proc.read` gives it. One action that always took the output was measured first: 14 of 40 programs lost the progress that is seen while they run.
 - **No action changes the folder or a variable for later calls.** Each call says its own `folder` and `env`. What a call does stands at the call, for you and for `cotl effects`.
-- **No network pack yet.** It would bring a library for TLS. Scripts use `curl` or another program until then.
+- **The host sends requests itself.** `http.get` starts no program. With `curl` a key among the arguments can be seen by every process of the machine, a place that takes `curl` takes any address and any file with it, and the body of an answer that is a failure is hard to have together with its status. The cost is a library for TLS: `rustls` with `ring`, which only `https` uses.
 
 ## Rules
 
@@ -38,4 +38,4 @@ Each entry says what was chosen, what else was weighed, and what the choice cost
 
 - **One layout, no options.** `cotl fmt` has no setting for the width of a level or for tabs. It keeps your line ends: where a line ends is read by the language, and the tool changes only what stands within a line.
 - **The language server is a command of the tool.** It reads a file with the same reader that runs it, so an editor and `cotl check` never disagree.
-- **No packages from outside.** `cotl-core` has none, and the hosts have `libc`. The cost is code of its own for JSON, patterns and the protocol of editors.
+- **Few packages from outside.** The crates that a program embeds have none: `cotl-core`, `cotl-std`, `cotl-rules`, `cotl-lsp`, `cotl-c` and `cotl-http`. `cotl run` and `cotl serve` have `libc`, and for `https` `rustls` with `ring`. The cost is code of its own for JSON, patterns, HTTP and the protocol of editors.

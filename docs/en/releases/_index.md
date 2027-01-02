@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.7-alpha.3
+
+2 January 2027.
+
+### New in the hosts
+
+- **The pack `http`** ([The pack http](../reference/standard-packs.md#the-pack-http)). `http.get`, `http.bytes`, `http.send` and `http.save` are there in `cotl run` and in `cotl serve`. The host sends the requests itself, and a place bounds them with `hosts`. A pack of your own that is named `http`, or that has one of these names, goes before it, so a file that used yours runs as before.
+
+### Changed
+
+- **The tool has crates from outside for `https`:** `rustls` and `ring`. So `cargo install cotl` needs a C compiler. `--no-default-features` builds the tool without `https`, and without either.
+- **A script starts later by about 9 microseconds** on the machine on which it was measured: the system has more addresses to fill in as it loads the larger program. A script that asks for nothing over the network reads no certificates and takes no more memory.
+
 ## 0.2.7-alpha.2
 
 2 January 2027.

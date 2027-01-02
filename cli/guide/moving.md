@@ -224,7 +224,8 @@ action serve(port: int = 8000) {
 | `(?!…)`, `(?=…)`, `(?<=…)`, `(?<!…)` and `\1` in a pattern | Not in a pattern: match more widely and test, `[m.text for m in re.all(t, re"\w+") where not (m.text matches re"^tmp")]`, or take a group, `re.find(t, re"(\w+)=").groups[0]` |
 | `@dataclass`, `TypedDict`, a model of pydantic, for the fields of what was read | `record item { name: text, size: int = 0 }`, whose name then reads a value |
 | `class` with methods, and a function that a name holds | Not here: a record, and a function of the file |
-| `requests`, `urllib` | Not in version 0: `proc.read ["curl", "-fsS", url]` |
+| `requests.get(url)`, `urllib` | `http.get url as got`, whose field `body` is the text. It waits `within=60s` |
+| `requests.post(url, json=x)`, `r.raise_for_status()` | `http.send url json=d as got`, which fails for a status outside 200 to 299 |
 | `input("Name: ")`, `click.confirm("Go?", abort=True)` | `ask.text "Name" as name`, `ask.confirm "Go?"` |
 | `sys.stdin.read()` where a person types it, `message=$(cat)` of a shell | `ask.text "Message" lines=true as message` |
 | `sys.exit(2)`, `parser.error(…)` | `script.fail "why" status=2` |
@@ -237,8 +238,7 @@ These have nothing here. Start a program for them, or leave the part where it is
   says its own `env=`, `folder=` and `mask=`.
 - A program that takes the place of the script, as `exec` does. The last step may be the
   program: a failure that no step takes ends the script with the program's status.
-- A link, the mode of a file that is there, an archive, a request of the web: `ln`, `chmod`,
-  `tar` and `curl` are programs.
+- A link, the mode of a file that is there, an archive: `ln`, `chmod` and `tar` are programs.
 - A text that is put together and then run as code, as with `eval` and with a text for
   `sh -c` that has a variable in it. A command whose program is a shell with `-c` and a text
   with values in it is an error when the file is read, `shell_placeholder`: hand each value

@@ -53,7 +53,7 @@ description: "解析 cotl-core 如何一次读取生成扁平可执行 IR、推�
 | `cotl-rules` | 供宿主内嵌的规则调度器：事件、`held`、`every`、`mode`、应答合并与带版本号的状态 | 全面禁止（`0`） | `0` |
 | `cotl-c` | [C 接口](c.md)：头文件 `cotl.h`，以及基于 `cotl-core` 与 `cotl-rules` 的动态库和静态库 | 仅用于与 C 交界处 | `0` |
 | `cotl-http` | 以字节形式读写 HTTP/1.1：写出请求头，边到达边解析应答，不接触 socket | 全面禁止（`0`） | `0` |
-| `cotl-run` | `cotl run`（Level 3）与 `cotl serve`（Level 2）宿主、进程组与信号多路复用、`--state` 落盘恢复 | 仅 1 个底层 `sys` 模块 | `libc` |
+| `cotl-run` | `cotl run`（Level 3）与 `cotl serve`（Level 2）宿主、进程组与信号多路复用、`--state` 落盘恢复、HTTP 请求 | 仅 1 个底层 `sys` 模块 | `libc`，以及只用于 `https` 的 `rustls` 与 `ring` |
 | `cotl-made` | 按语法生成测试样本的生成器，供属性测试与差分模糊测试使用 | 全面禁止（`0`） | `0` |
 | `cotl-wasm` | 驱动 `cotl.dev` 浏览器试炼场的零 `unsafe` 线性内存桥接层 | `0` 处 `unsafe` 块 | `0` |
 | `cotl-bench` | 性能基线的测量程序：统计各类程序、文件、规则与编辑操作的指令数和堆内存，并与已记录的基线比较；不发布 | 全面禁止（`0`） | `0` |

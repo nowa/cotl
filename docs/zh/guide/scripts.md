@@ -125,9 +125,29 @@ out.write data                     # 原样写出字节
 script.fail [message] [status=]
 ask.confirm title                  # y or yes at the terminal; a no fails with `cancelled`
 ask.text title [initial=] [lines=] # a line, or several, that the person types at the terminal
+http.get url [headers=] [ok=] [most=] [within=] [invalid=]
+http.bytes url [headers=] [ok=] [most=] [within=]
+http.send url [method=] [body=] [json=] [headers=] [ok=] [most=] [within=] [invalid=]
+http.save url to= [sha256=] [mode=] [method=] [body=] [json=] [headers=] [ok=] [most=] [within=]
 ```
 
 图片、签名等不是文本的内容，用读写 `bytes` 的名称处理，见[处理二进制数据](bytes.md)。
+
+## 访问网络
+
+```cotl
+# Prints the titles of the open issues of a repository.
+action main(repo: text) {
+  let token = env("GITHUB_TOKEN")
+  let auth = {authorization: if token == none then none else f"Bearer {token}"}
+  http.get f"https://api.github.com/repos/{repo}/issues?per_page=20" headers=auth within=10s as got
+  for issue in json.parse(got.body) { out.print f"#{issue.number} {issue.title}" }
+}
+
+example {repo: "o/r", "http.get": {body: '[{"number": 7, "title": "A bug"}]'}} gives ["http.get", {"out.print": {text: "#7 A bug"}}]
+```
+
+`http.get` 返回文本，`http.bytes` 返回字节，`http.send` 发送正文，`http.save` 把应答写入文件。状态码不在 200 至 299 之间时，步骤以 `http_status` 失败；没有得到完整的应答时以 `unreachable` 失败。`retry`、`else` 与其他动作的用法相同，也可以用 `ok=[404]` 接受某些状态码。重定向、代理、证书与各个参数见 [http 能力包](../reference/standard-packs.md#http-能力包)。
 
 ## 使用自己程序提供的动作
 
@@ -228,11 +248,10 @@ action main(before: text, after: text) {
 action main(port: int = 8080) {
   file.temp prefix="e2e-" as log
   proc.start ["./server", "--port", text(port)] to=log errors="output"
-  proc.run ["curl", "-fsS", "-o", "/dev/null", f"http://localhost:{port}/health"] errors="drop"
-    retry 20 wait 250ms else {
-      out.error file.read(log)
-      fail "the server did not come up"
-    }
+  http.get f"http://localhost:{port}/health" retry 20 wait 250ms else {
+    out.error file.read(log)
+    fail "the server did not come up"
+  }
   proc.run ["npm", "test"] env={BASE_URL: f"http://localhost:{port}"}
 }
 ```

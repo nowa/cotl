@@ -2,11 +2,11 @@
   "by": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",
   "floors": {
     "start_empty": {
-      "instructions": 352987,
+      "instructions": 380530,
       "heap": 5614
     },
     "start_ten": {
-      "instructions": 730263,
+      "instructions": 759105,
       "heap": 30443
     },
     "start_lines": {
@@ -312,9 +312,34 @@
       "version": "0.2.7-alpha.1",
       "count": "shell_seen instructions",
       "why": "The program does nothing more: with four rounds and with eight, each round of the later ones takes 1% fewer than before. The measure moves with the state of the heap."
+    },
+    {
+      "version": "0.2.7-alpha.3",
+      "count": "start_empty instructions",
+      "why": "`https` brings rustls and ring into the program. All of what a start takes more is taken by the loader of the system: it fills in 5,025 addresses, where there were 3,890, and looks up 12 more functions of the C library. Nothing of the network runs until a script asks for it."
+    },
+    {
+      "version": "0.2.7-alpha.3",
+      "count": "start_ten instructions",
+      "why": "`https` brings rustls and ring into the program. All of what a start takes more is taken by the loader of the system: it fills in 5,025 addresses, where there were 3,890, and looks up 12 more functions of the C library. Nothing of the network runs until a script asks for it."
     }
   ],
-  "raised": [],
+  "raised": [
+    {
+      "version": "0.2.7-alpha.3",
+      "count": "start_empty instructions",
+      "was": 352987,
+      "now": 380530,
+      "why": "`https` brings rustls and ring into the program, and the loader of the system fills in more addresses at each start. The maintainer has agreed to it. The floor is raised by what this change takes and not by what the start took more before it. That is 27,543 instructions."
+    },
+    {
+      "version": "0.2.7-alpha.3",
+      "count": "start_ten instructions",
+      "was": 730263,
+      "now": 759105,
+      "why": "`https` brings rustls and ring into the program, and the loader of the system fills in more addresses at each start. The maintainer has agreed to it. The floor is raised by what this change takes and not by what the start took more before it. That is 28,842 instructions."
+    }
+  ],
   "moved": [
     {
       "from": "rustc 1.100.1, valgrind-3.22.0, glibc 2.39",

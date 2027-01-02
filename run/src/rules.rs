@@ -65,8 +65,8 @@ pub const SERVE: &str = include_str!("../serve.json");
 const WIDEST: &str = r#"{
   "place": "serve",
   "level": 3,
-  "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
-  "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.here", "script.cwd", "script.tool", "script.os", "script.arch"],
+  "packs": ["clock", "env", "file", "files", "proc", "out", "script", "http"],
+  "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.here", "script.cwd", "script.tool", "script.os", "script.arch", "http.*"],
   "keeps": false,
   "parallel": 64,
   "limits": {"text": 67108864, "list": 1000000}

@@ -1402,7 +1402,7 @@ fn the_tool_reads_and_describes_at_the_place_of_the_host() {
     let place = told.lines().next().unwrap_or_default();
     assert!(
         place.starts_with(
-            r#"{"kind": "place", "place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"], "versions""#
+            r#"{"kind": "place", "place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "http"], "versions""#
         ),
         "{place}"
     );

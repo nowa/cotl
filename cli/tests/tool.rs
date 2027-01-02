@@ -803,7 +803,7 @@ fn describe_prints_the_entries_of_a_place() {
 #[test]
 fn describe_prints_a_pack_as_its_file() {
     let names = [
-        "clock", "env", "file", "files", "proc", "out", "script", "ask",
+        "clock", "env", "file", "files", "proc", "out", "script", "ask", "http",
     ];
     // They are the packs that a script is given: a new one is described too.
     let packs = cotl_run::packs();

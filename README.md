@@ -135,7 +135,7 @@ Each [release](https://github.com/nowa/cotl/releases) has the tool for Linux and
 cargo build --release -p cotl
 ```
 
-The tool is `target/release/cotl`. Its tests run on Linux and on macOS. One crate comes from outside, `libc`, for the groups of processes and their signals. Once built, the repository's own tasks and site verifier run in cotl itself (`cotl run tasks.cotl` and `cotl run tasks.cotl verify`).
+The tool is `target/release/cotl`. Its tests run on Linux and on macOS. Three crates come from outside: `libc`, for the groups of processes and their signals, and `rustls` with `ring`, for `https`. `ring` holds C and assembly, so a build needs a C compiler; `--no-default-features` builds the tool without `https` and without them. Once built, the repository's own tasks and site verifier run in cotl itself (`cotl run tasks.cotl` and `cotl run tasks.cotl verify`).
 
 ## The crates
 

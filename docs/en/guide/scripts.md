@@ -125,9 +125,29 @@ out.write data                     # bytes, as they are
 script.fail [message] [status=]
 ask.confirm title                  # y or yes at the terminal; a no fails with `cancelled`
 ask.text title [initial=] [lines=] # a line, or several, that the person types at the terminal
+http.get url [headers=] [ok=] [most=] [within=] [invalid=]
+http.bytes url [headers=] [ok=] [most=] [within=]
+http.send url [method=] [body=] [json=] [headers=] [ok=] [most=] [within=] [invalid=]
+http.save url to= [sha256=] [mode=] [method=] [body=] [json=] [headers=] [ok=] [most=] [within=]
 ```
 
 What is no text, as a picture or a signature, is read and written with the names that give and take `bytes`: [Work with bytes](bytes.md).
+
+## Ask over the network
+
+```cotl
+# Prints the titles of the open issues of a repository.
+action main(repo: text) {
+  let token = env("GITHUB_TOKEN")
+  let auth = {authorization: if token == none then none else f"Bearer {token}"}
+  http.get f"https://api.github.com/repos/{repo}/issues?per_page=20" headers=auth within=10s as got
+  for issue in json.parse(got.body) { out.print f"#{issue.number} {issue.title}" }
+}
+
+example {repo: "o/r", "http.get": {body: '[{"number": 7, "title": "A bug"}]'}} gives ["http.get", {"out.print": {text: "#7 A bug"}}]
+```
+
+`http.get` gives a text, `http.bytes` bytes, `http.send` sends a body, and `http.save` writes the answer to a file. A status outside 200 to 299 fails the step with `http_status`, and no whole answer with `unreachable`; `retry`, `else` and `ok=[404]` go with them as with any other action. Redirects, proxies, certificates and each parameter are in [the pack http](../reference/standard-packs.md#the-pack-http).
 
 ## Actions from a program of your own
 
@@ -228,11 +248,10 @@ What the steps between them give is there for the steps after them, as ever. Why
 action main(port: int = 8080) {
   file.temp prefix="e2e-" as log
   proc.start ["./server", "--port", text(port)] to=log errors="output"
-  proc.run ["curl", "-fsS", "-o", "/dev/null", f"http://localhost:{port}/health"] errors="drop"
-    retry 20 wait 250ms else {
-      out.error file.read(log)
-      fail "the server did not come up"
-    }
+  http.get f"http://localhost:{port}/health" retry 20 wait 250ms else {
+    out.error file.read(log)
+    fail "the server did not come up"
+  }
   proc.run ["npm", "test"] env={BASE_URL: f"http://localhost:{port}"}
 }
 ```

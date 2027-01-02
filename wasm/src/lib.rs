@@ -27,6 +27,7 @@ const PACK_PROC: &str = include_str!("../../run/packs/proc.json");
 const PACK_OUT: &str = include_str!("../../run/packs/out.json");
 const PACK_SCRIPT: &str = include_str!("../../run/packs/script.json");
 const PACK_ASK: &str = include_str!("../../run/packs/ask.json");
+const PACK_HTTP: &str = include_str!("../../run/packs/http.json");
 const PLACE_RUN: &str = include_str!("../../run/place.json");
 
 const PACK_COTTY: &str = r#"{
@@ -154,12 +155,13 @@ static HOST_COTTY: LazyLock<Host> = LazyLock::new(|| {
 });
 
 static HOST_RUN: LazyLock<Host> = LazyLock::new(|| {
-    Host::new(
-        Place::from_json(PLACE_RUN).expect("run place"),
-        BASE_PACKS.clone(),
-    )
-    .expect("run host")
-    .worked_out()
+    // The rules of the playground answer requests, and the events of that pack have names
+    // of this one, which is then not there at `cotl serve` either.
+    let mut packs = BASE_PACKS.clone();
+    packs.push(Pack::from_json(PACK_HTTP).expect("valid built-in pack"));
+    Host::new(Place::from_json(PLACE_RUN).expect("run place"), packs)
+        .expect("run host")
+        .worked_out()
 });
 
 /// Minimal RFC 8259 JSON writer for deterministic, allocation-frugal output.

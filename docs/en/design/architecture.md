@@ -53,7 +53,7 @@ When a Level 2 host with `--state FOLDER` suspends a run at `wait`, `wait until`
 | `cotl-rules` | Scheduler of rules for embedding hosts: events, `held`, `every`, `mode`, answers, versioned state | Forbidden (`0`) | `0` |
 | `cotl-c` | [The C interface](c.md): `cotl.h` with a shared and a static library over `cotl-core` and `cotl-rules` | At the border to C | `0` |
 | `cotl-http` | HTTP/1.1 as bytes: writes the head of a request and reads an answer as it comes, without a socket | Forbidden (`0`) | `0` |
-| `cotl-run` | `cotl run` (Level 3) and `cotl serve` (Level 2) hosts, process groups, signal multiplexing, `--state` persistence | 1 Unix `sys` module | `libc` |
+| `cotl-run` | `cotl run` (Level 3) and `cotl serve` (Level 2) hosts, process groups, signal multiplexing, `--state` persistence, requests over HTTP | 1 Unix `sys` module | `libc`, and `rustls` with `ring` for `https` |
 | `cotl-made` | Grammar-driven program generator for property tests and differential fuzzing | Forbidden (`0`) | `0` |
 | `cotl-wasm` | Safe buffered WebAssembly linear-memory bridge powering `cotl.dev` | `0` unsafe blocks | `0` |
 | `cotl-bench` | Programs, files, rules and edits whose instructions and heap are held against a recorded baseline; not published | Forbidden (`0`) | `0` |

@@ -81,6 +81,8 @@ jobs:
           rustup toolchain install "$RUST" --profile minimal --component clippy
           rustup target add --toolchain "$RUST" \
             aarch64-apple-darwin x86_64-unknown-freebsd x86_64-unknown-linux-musl
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
 
       - name: Lint what macOS and FreeBSD have, and test on Linux without glibc
         run: |
@@ -120,12 +122,24 @@ jobs:
           persist-credentials: false
 
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install "$RUST" --profile minimal
+        run: rustup toolchain install "$RUST" --profile minimal --component clippy
+
+      # The keychains are read only where `https` is there, and that is built for macOS here alone.
+      - name: Lint what only macOS has
+        run: rustup run "$RUST" cargo clippy --locked -p cotl-run -p cotl --all-targets -- -D warnings
 
       # Every test is run, also after one has failed: this run is where most who work on cotl see
       # what macOS does otherwise.
       - name: Run the tests, those of programs, signals and processes among them
         run: rustup run "$RUST" cargo test --locked --workspace --no-fail-fast
+
+      # The test gives this machine certificates that are trusted in one way each, and asks the
+      # system about a server behind each of them. It changes what the machine trusts, and the
+      # machine is thrown away.
+      - name: Hold the roots of the keychains against what macOS says of them
+        env:
+          CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER: sudo -E
+        run: rustup run "$RUST" cargo test --locked -p cotl-run --features tls --lib keychain -- --ignored
 
   bench:
     name: Hold the performance baseline

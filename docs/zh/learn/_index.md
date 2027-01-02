@@ -30,7 +30,7 @@ cotl version
 
 各压缩包的校验和写在同一处的 `SHA256SUMS` 文件中。macOS 版的程序在 macOS 15 上试运行过，但没有注册开发者的签名：用 `curl` 下载的可以直接运行，用浏览器下载的会先被系统拦下，需要手动允许。
 
-如果装有 Rust 1.100 或更新版本，也可以用 Cargo 从 [crates.io](https://crates.io/crates/cotl) 编译安装，不使用 glibc 的 Linux 也适用：
+如果装有 Rust 1.100 或更新版本，也可以用 Cargo 从 [crates.io](https://crates.io/crates/cotl) 编译安装，不使用 glibc 的 Linux 也适用。编译需要 C 编译器，例如 GCC 或 Clang，因为 TLS 库含有 C 与汇编代码：
 
 ```sh
 cargo install cotl

@@ -30,7 +30,7 @@ cotl version
 
 Beside the archives, `SHA256SUMS` has the checksum of each. The programs for macOS are tried on macOS 15, and carry no signature of a registered developer: macOS runs one that `curl` loaded, and stops one that a browser loaded until you allow it.
 
-With Rust 1.100 or newer, Cargo builds the program from [crates.io](https://crates.io/crates/cotl), on Linux without glibc as well:
+With Rust 1.100 or newer, Cargo builds the program from [crates.io](https://crates.io/crates/cotl), on Linux without glibc as well. It needs a C compiler, as `cc` of GCC or Clang, since the library for TLS holds C and assembly:
 
 ```sh
 cargo install cotl
