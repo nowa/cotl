@@ -7,6 +7,42 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.6
+
+2027 年 1 月 2 日。
+
+`cotl serve` 可以使用多个处理器核心；事件源可以直接传送字节，也可以提供流；读取压缩数据不再需要借助其他程序。为 0.2.5 编写的脚本、Rust 宿主、C 宿主与事件源都不需要修改。
+
+### 语言新增
+
+- **`gzip.decode`、`zlib.decode` 与 `zstd.decode`** 读取压缩过的数据，例如归档的日志或请求正文（见[内置函数](../reference/functions.md)）。结果不超出挂载点的限额，文件也可以用 `most` 定得更低。
+- **第 2 级挂载点可以用 `for` 遍历流**（见[执行步骤](../reference/steps.md)）。`cotl serve` 的规则可以逐行读取文件，或者在程序运行的同时逐行读取它的输出。
+
+### 工具新增
+
+- **事件源可以直接传送字节**（见[交互协议](../reference/serve.md#交互协议)）：字节跟在报文行后面，不必写成 base64。`cotl run` 中能力包的外部程序也可以。事件源在 `hello` 中声明这一点；没有声明的，行为不变。
+- **事件源可以提供流**（见[交互协议](../reference/serve.md#交互协议)）。很大的结果可以逐个元素传来，节奏由较慢的一方决定。
+- **`proc.wait_pid`** 按进程号等待程序结束，用于不是由本次运行启动的程序（见[`proc` 能力包](../reference/standard-packs.md#proc-能力包)）。
+
+### 宿主新增
+
+- **`cotl serve` 在多个核心上执行带 `parallel` 的调用**（见[挂载点](../reference/serve.md#挂载点place)），同时继续处理别的事件。一次运行与它的各次调用仍共用同一份限额。
+- **Rust：** 内嵌 cotl 的程序可以用 `Run::apart_within_limits` 与 `Setup::apart` 做到同样的事（见[嵌入](../design/embedding.md#运行规则)）。
+
+### 变更
+
+- **带 `parallel` 的调用得到的入参与交回的值，** 在设有限额的挂载点按宿主交给运行的数据计量。
+- **`base64.encode` 与 `base64.decode` 更快，** 结果不变。
+
+### 修复
+
+- **看上去像失败的键**（见[内联示例断言](../reference/files.md#内联示例断言example)），例如 `"fails note"`，在示例给出的内容中重新成为普通的键。在 0.2.4 与 0.2.5 中，这样的示例可能报错。
+- **活得比宿主久的调用** 不再被当场执行；此前，同时实现 `RuleFacts::act` 与 `RuleFacts::outlasts` 的 Rust 宿主会遇到这个问题。
+- **C：** 没有内容的字段不再出现在 `cotl_rules_next` 给出的记录中，与 `cotl.h` 的说明一致。此前，运行没有给出结果时 `gives` 仍然存在。
+- **`match` 的分支中连写的多个 `|`，** 例如 `1 ||| 2`：`cotl check` 与编辑器的修正建议现在把它们换成一个 `|`。
+
+每项变化的细节见以下各版本的条目。
+
 ## 0.2.6-alpha.8
 
 2027 年 1 月 2 日。

@@ -15,13 +15,13 @@ Repairs only, which are released from the branch `0.1`. What is new goes into 0.
 
 Each of these adds something. None changes what a file means that there is, and a program with cotl inside needs no change.
 
-- **Events that carry bytes,** and compressed data.
-- **`cotl serve` on several cores,** with the same results as on one.
+- **Requests by HTTP and HTTPS,** which a script and a rule send without another program.
+- **Rules that answer requests by HTTP,** with a source of their own for it.
 - **The extensions for editors** can be installed from the stores of the editors.
 
 ## Later
 
-- **The network and large data.** A pack that opens connections, streams of records, and a part of the list of a large folder.
+- **Large data.** Streams of records, and a part of the list of a large folder.
 - **Packs that are written in cotl,** with a tool that fetches them and a file that says which versions are meant.
 - **Links, modes of files and a walk through a folder** for scripts, as use shows the need.
 

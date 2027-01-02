@@ -7,6 +7,42 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.6
+
+2 January 2027.
+
+`cotl serve` uses several cores, a source can send bytes and streams, and compressed data is read without another program. Scripts written for 0.2.5 need no change, and neither do hosts in Rust or in C, nor sources.
+
+### New in the language
+
+- **`gzip.decode`, `zlib.decode` and `zstd.decode`** read what was compressed, as a log that was put away or the body of a request ([Functions](../reference/functions.md)). The result stays within the limits of the place, and `most` says how much a file takes.
+- **A `for` over a stream at level 2** ([Steps](../reference/steps.md)). A rule of `cotl serve` can go through the lines of a file, or through what a program writes while it runs, one after the other.
+
+### New in the tool
+
+- **A source can write bytes as they are** ([The protocol](../reference/serve.md#the-protocol)), behind the line of the message and with no base64. So can the program of a pack in `cotl run`. A source says so in its `hello`; one that does not works as before.
+- **A source can give a stream** ([The protocol](../reference/serve.md#the-protocol)). A large result comes one element after the other, and the slower side sets the pace.
+- **`proc.wait_pid`** waits for the end of a program that the run did not start, by its number ([The pack proc](../reference/standard-packs.md#the-pack-proc)).
+
+### New in the hosts
+
+- **`cotl serve` does the uses of a call with `parallel` on several cores** ([The place](../reference/serve.md#the-place)), and goes on with other events meanwhile. A run and its uses have one amount together, as they had in turns.
+- **In Rust,** `Run::apart_within_limits` and `Setup::apart` do the same for a program that has cotl inside ([Embedding](../design/embedding.md#rules)).
+
+### Changed
+
+- **What the uses of a call with `parallel` are given, and what they give,** counts at a place with limits as what a host hands a run does.
+- **`base64.encode` and `base64.decode` take less time.** What they give stays as it was.
+
+### Mended
+
+- **A key that looks like a failure** ([Examples](../reference/files.md#examples)), as `"fails note"`, is a key as any other again in what an example is given. In 0.2.4 and 0.2.5 such an example could be told as wrong.
+- **A call that outlasts its host** is never done at once, where a host in Rust has both `RuleFacts::act` and `RuleFacts::outlasts`.
+- **C:** a field that says nothing is left out of what `cotl_rules_next` gives, as `cotl.h` says. That was not so for the `gives` of a run that gave nothing.
+- **Several bars in a part of a `match`,** as `1 ||| 2`: the fix that `cotl check` and the editor offer puts one `|` in their place.
+
+The entries of the versions below have each change in full.
+
 ## 0.2.6-alpha.8
 
 2 January 2027.
