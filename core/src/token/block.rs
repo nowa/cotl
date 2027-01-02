@@ -140,10 +140,14 @@ impl Lexer<'_> {
     }
 
     /// Where the line ends on which the place `at` stands: at its line feed, or at the
-    /// carriage return before that.
+    /// carriage return before that. The last line of a file may have none, and a carriage
+    /// return at its end is a character of it.
     fn line_ends(&self, at: usize) -> usize {
         let left = &self.source[at..];
-        let line = left.find('\n').map_or(left, |end| &left[..end]);
+        let Some(end) = left.find('\n') else {
+            return self.source.len();
+        };
+        let line = &left[..end];
         at + line.strip_suffix('\r').unwrap_or(line).len()
     }
 
