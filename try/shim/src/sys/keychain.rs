@@ -387,7 +387,8 @@ subjectAltName = DNS:trust.example
     }
 
     /// Each certificate is trusted in a way of its own. What is said of it here is held
-    /// against what the system says of a server behind it.
+    /// against what the system says of a server behind it. All of them are in the list of the
+    /// administrator: to add one to that of a person, the system asks the person in a window.
     #[test]
     #[ignore = "it changes what the machine trusts: for one that is thrown away, and as root"]
     fn the_system_says_the_same() {
@@ -432,7 +433,6 @@ subjectAltName = DNS:trust.example
                 false,
             ),
             ("one-use", "-d -r trustRoot -p ssl -u 8", true, false),
-            ("person", "-r trustRoot -p ssl", true, true),
         ];
         let mut all: Vec<(&str, bool, bool)> = Vec::new();
         for (name, how, system, here) in by_command {
@@ -451,23 +451,6 @@ subjectAltName = DNS:trust.example
             folder.certificate(&format!("{name}-leaf"), "leaf", name);
             folder.trusts(name, &format!("-d -r {how}"));
             all.push((name, is_root, is_root));
-        }
-        // What the two lists say together.
-        for (name, admin, person, system, here) in [
-            (
-                "admin-first",
-                "-p codeSign",
-                "-r trustRoot -p ssl",
-                false,
-                false,
-            ),
-            ("one-refuses", "-p ssl", "-r deny -p ssl", true, false),
-        ] {
-            folder.certificate(name, "ca", name);
-            folder.certificate(&format!("{name}-leaf"), "leaf", name);
-            folder.trusts(name, &format!("-d -r trustRoot {admin}"));
-            folder.trusts(name, person);
-            all.push((name, system, here));
         }
         // What no command writes.
         let (root, never, nothing) = (entry(true, "", 1), entry(true, "", 3), entry(true, "", 4));
