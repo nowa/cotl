@@ -2633,12 +2633,8 @@ fn a_run_that_is_worked_out_does_nothing() {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .started();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
+        // A run that reads none of it may have ended by now.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
         child.ended()
     };
     let lines = |numbered: &[(u32, &str)]| -> String {

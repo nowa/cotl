@@ -58,11 +58,14 @@ it is the script's. With --trace, each call is printed before it is done. With
 the place of `cotl run` and nothing more; the first line of the script may name that
 file in place of the option, as `place \"FILE\"`. With --dry-run, the run is worked out
 and nothing is done: each call is printed, and gives none or the value of an --assume
-for its action; a fact is read, or is the value of an --assume, which is given once
-for a name. A value is written as a file writes one, a text in quotes:
+for its action; a fact is read, or is the value of an --assume. A value is written as
+a file writes one, a text in quotes:
 --assume proc.read='\" M a.md\"' --assume file.exists=true
---assume 'file.read(\"a.txt\")=\"red\"', for that file alone
+--assume 'file.read(\"a.txt\")=\"red\"' --assume 'file.read(\"b.txt\")=\"blue\"', one for each call
 --assume 'proc.read=fails \"no repository\"', for a failure in its place
+Each name and each call is given once. Where one call of a name has a value, every other
+call of it needs one as well, its own or that of the name alone: one without a value ends
+the run with status 2.
 With --pack, given once for each, the script uses the actions of a pack whose file
 names a program, which the first use starts; the first line of the script may name the
 file after its place, as `place run pack \"FILE\"`. With --place, only the packs of
@@ -169,9 +172,12 @@ them is another, and 2 where they could not be compared.",
 of that name, and does nothing:
 it prints each call that would be made, and what the run would give. An
 --assume gives an argument, a fact, or what an action gives, by its name, as a value
-that is written as a file writes one, a text in quotes; it is given once for a name.
-For a call with certain arguments alone the name has them behind it:
---assume 'file.read(\"a.txt\")=\"red\"'
+that is written as a file writes one, a text in quotes. For a call with certain
+arguments alone the name has them behind it:
+--assume 'file.read(\"a.txt\")=\"red\"' --assume 'file.read(\"b.txt\")=\"blue\"'
+Each name and each call is given once. Where one call of a name has a value, every other
+call of it needs one as well, its own or that of the name alone: one without a value ends
+the run with status 2.
 A failure stands behind the word fails: --assume 'proc.read=fails \"no repository\"'
 Of a rule it says first whether the rule would be set off, with the event of --event,
 an object of JSON, and then the condition of the rule and each fact and kept value

@@ -1865,6 +1865,14 @@ mod tests {
             );
         }
         assert_eq!(first(r"\P{^Z}+", "a b").as_deref(), Some(" "));
+        // These go by ASCII, as in RE2, and `split` and `trim` do not.
+        for ascii in [r"\s", r"\d", r"\w"] {
+            assert_eq!(first(ascii, "\u{a0}\u{3000}٣é"), None, "{ascii}");
+        }
+        assert_eq!(
+            first(r"[\s\pZ]+", "a\t\u{a0}\u{3000}\nb").as_deref(),
+            Some("\t\u{a0}\u{3000}\n")
+        );
         // The categories Zs, Zl and Zp, and no end of a line and no tab.
         let every: String = ('\0'..=char::MAX).collect();
         let found = all(r"\pZ", &every);

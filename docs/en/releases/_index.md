@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.5-alpha.7
+
+2 January 2027.
+
+### Changed
+
+- **`cotl help run` and `cotl help try` show an `--assume` for each of two calls,** and say what comes of a call that has none. They said that an `--assume` is given once for a name, which has not been all of it since 0.2.3.
+- **The reference says that `\s`, `\d` and `\w` of a pattern go by ASCII** ([Values](../reference/values.md)), while `split` and `trim` go by the white space of Unicode: `[\s\pZ]` takes the ideographic space (U+3000) as well. Nothing that a file does changes.
+
 ## 0.2.5-alpha.6
 
 2 January 2027.
