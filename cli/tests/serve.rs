@@ -185,8 +185,9 @@ fn a_condition_that_fails_does_not_hold_and_is_told_once() {
 fn a_rule_that_is_set_off_while_it_runs_does_what_its_mode_says() {
     let scratch = Scratch::new("modes");
     // Five lines come at once, and each run takes a while. The output of the source
-    // ends there: the runs that go on and those that wait their turn are done.
-    let source = "printf '%s\\n' 1 2 3 4 5";
+    // ends there: the runs that go on and those that wait their turn are done. The `printf`
+    // that a shell has in itself may write each line by itself.
+    let source = "env printf '%s\\n' 1 2 3 4 5";
     let rule = |mode: &str| {
         format!(
             "on job {mode} {{\n  defer {{ out.print f\"after {{event.line}}\" }}\n  out.print f\"begins {{event.line}}\"\n  proc.run [\"sleep\", \"0.3\"]\n  out.print f\"done {{event.line}}\"\n}}\n"

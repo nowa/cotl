@@ -12,6 +12,9 @@
 //! the host takes the fields of an event and what a call gave (`Schema::read_wire`), and
 //! bytes that go are such a text by what the pack says of them (`Schema::to_wire`).
 //!
+//! Where both sides say `bytes`, bytes go behind the line as they are: the line says how long
+//! each piece is, and `{"$at": N}` stands for the piece N (see [`crate::messages`]).
+//!
 //! What the host says is written without a wait. A source that does not read leaves
 //! it in the pipe, and past that here, up to what a text of the place may be.
 
@@ -20,9 +23,12 @@ use std::io::{self, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::time::Duration;
 
-use cotl_core::{Ahead, By, Failure, FailureCode, Fallible, Limits, Pack, Record, Schema, Value};
+use cotl_core::{
+    Ahead, By, Failure, FailureCode, Fallible, Limits, Pack, Record, Schema, Value, tools,
+};
 use cotl_rules::Missed;
 
+use crate::messages::{Message, Pieces};
 use crate::sys;
 
 /// The number of the protocol that this host speaks.
@@ -30,6 +36,11 @@ pub(crate) const PROTOCOL: i64 = 0;
 
 /// How long a host waits for the `hello` of a program that speaks the protocol.
 pub(crate) const HELLO: Duration = Duration::from_secs(5);
+
+/// What is said where a program that may write bytes behind a line wrote one of which nobody
+/// knows how much follows it.
+pub(crate) const ASTRAY: &str =
+    "a line of it does not say how many bytes follow, so nobody knows where its next line begins";
 
 /// A line that a source wrote, as the host takes it.
 #[derive(Debug)]
@@ -40,6 +51,8 @@ pub(crate) enum Said {
         protocol: Value,
         pack: Value,
         version: Value,
+        /// Whether it can write bytes behind a line and read them there.
+        bytes: bool,
     },
     Event(Event),
     /// The answer to the event that the source calls this is not needed any more.
@@ -50,6 +63,8 @@ pub(crate) enum Said {
     Done {
         call: i64,
         gives: Value,
+        /// The bytes behind the line, where there may be some.
+        pieces: Option<Vec<Value>>,
     },
     /// A call failed.
     Failed {
@@ -68,6 +83,8 @@ pub(crate) struct Event {
     /// watch of its name.
     pub(crate) watches: Option<Vec<i64>>,
     pub(crate) fields: Record,
+    /// As those of [`Said::Done`].
+    pub(crate) pieces: Option<Vec<Value>>,
 }
 
 /// A line that the host passes over, and why.
@@ -93,11 +110,11 @@ fn passed(of: &'static str, why: impl Into<String>) -> Passed {
     }
 }
 
-/// Reads a line of a source.
-pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
-    let object = match Value::from_json(line, limits) {
-        Ok(Value::Record(object)) => object,
-        Ok(_) => return Err(passed("line", "the line is no object of JSON")),
+/// Reads the object that a line of a source is.
+pub(crate) fn object_of(line: &str, limits: Limits) -> Result<Record, Passed> {
+    match Value::from_json(line, limits) {
+        Ok(Value::Record(object)) => Ok(object),
+        Ok(_) => Err(passed("line", "the line is no object of JSON")),
         // Something in the line is more than a value of the place may be. Where
         // the line is an event, it is refused with what the source calls it.
         Err(failure) if failure.code == FailureCode::Limit => {
@@ -107,20 +124,99 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
                 Some(Glimpse::Call(call)) => (None, Some(call)),
                 None => (None, None),
             };
-            return Err(Passed {
+            Err(Passed {
                 of: "limit",
                 why: format!("the line passes a limit of the place: {}", failure.message),
                 event,
                 call,
-            });
+            })
         }
-        Err(failure) => {
-            return Err(passed(
-                "line",
-                format!("the line is no object of JSON: {}", failure.message),
-            ));
+        Err(failure) => Err(passed(
+            "line",
+            format!("the line is no object of JSON: {}", failure.message),
+        )),
+    }
+}
+
+/// How long each of the pieces is that follow a line, by what its object says in `bytes`. A
+/// line that passes a limit of the place may say it as well. Where nobody can tell, this is
+/// why.
+pub(crate) fn follows(
+    line: &str,
+    object: &Result<Record, Passed>,
+    limits: Limits,
+) -> Result<Vec<u64>, String> {
+    let walked;
+    let bytes = match object {
+        Ok(object) => object.get_str("bytes"),
+        Err(passed) if passed.of == "limit" => {
+            walked = walk(line, limits).filter(|fields| fields.whole);
+            let Some(fields) = &walked else {
+                return Err(passed.why.clone());
+            };
+            fields.bytes.as_ref()
+        }
+        Err(passed) => return Err(passed.why.clone()),
+    };
+    let length = |length: &Value| match length {
+        Value::Int(length) => u64::try_from(*length).ok(),
+        _ => None,
+    };
+    let lengths = match bytes {
+        None | Some(Value::None) => Some(Vec::new()),
+        Some(Value::List(lengths)) => lengths.iter().map(length).collect(),
+        Some(_) => None,
+    };
+    lengths.ok_or_else(|| "its `bytes` are no list of lengths".to_owned())
+}
+
+/// Reads a line of a source behind which no bytes can stand.
+#[cfg(test)]
+pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
+    said(Message::of(line, limits), limits)
+}
+
+/// What a message of a source says.
+pub(crate) fn said(message: Message, limits: Limits) -> Result<Said, Passed> {
+    let Message { object, pieces } = message;
+    let said = said_in(object?)?;
+    let pieces = match pieces {
+        Pieces::Never => return Ok(said),
+        Pieces::Here(pieces) => pieces,
+        Pieces::Over(all) => {
+            let over = |event, call| Passed {
+                of: "limit",
+                why: format!(
+                    "the bytes behind the line are {all}, and a text of the place has at most {}",
+                    limits.text
+                ),
+                event,
+                call,
+            };
+            return match said {
+                Said::Event(event) => Err(over(event.id.map(|id| (id, Some(event.name))), None)),
+                Said::Done { call, .. } => Err(over(None, Some(call))),
+                // The others have no place for bytes, and say what they say.
+                said => Ok(said),
+            };
         }
     };
+    Ok(match said {
+        Said::Event(event) => Said::Event(Event {
+            pieces: Some(pieces),
+            ..event
+        }),
+        Said::Done { call, gives, .. } => Said::Done {
+            call,
+            gives,
+            pieces: Some(pieces),
+        },
+        said => said,
+    })
+}
+
+/// What an object says, without what follows its line.
+fn said_in(object: Record) -> Result<Said, Passed> {
     let kind = match object.get_str("kind") {
         Some(Value::Text(kind)) => kind.as_str().to_owned(),
         _ => return Err(passed("line", "the object has no `kind` that is a text")),
@@ -138,6 +234,7 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
             protocol: field("protocol"),
             pack: field("pack"),
             version: field("version"),
+            bytes: matches!(object.get_str("bytes"), Some(says) if says.equals(&Value::bool(true))),
         }),
         "event" => {
             // The event is refused with what it is called, where that could be read:
@@ -208,6 +305,7 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
                 name,
                 watches,
                 fields,
+                pieces: None,
             }))
         }
         "cancel" => match object.get_str("event") {
@@ -222,6 +320,7 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
         "done" => Ok(Said::Done {
             call: call("done")?,
             gives: field("gives"),
+            pieces: None,
         }),
         "failed" => {
             let call = call("failed")?;
@@ -242,7 +341,7 @@ pub(crate) fn read(line: &str, limits: Limits) -> Result<Said, Passed> {
                 failed.set("final".into(), last.clone());
             }
             // It is what the host answers for the call, whoever wrote it.
-            let mut failure = cotl_core::tools::failure_of(&Value::Record(failed));
+            let mut failure = tools::failure_of(&Value::Record(failed));
             failure.by = By::Host;
             Ok(Said::Failed { call, failure })
         }
@@ -278,6 +377,7 @@ fn glimpse(line: &str, limits: Limits) -> Option<Glimpse> {
         id,
         name,
         call,
+        ..
     } = walk(line, limits)?;
     let Some(Value::Text(kind)) = &kind else {
         return None;
@@ -306,6 +406,9 @@ struct Fields {
     id: Option<Value>,
     name: Option<Value>,
     call: Option<Value>,
+    bytes: Option<Value>,
+    /// Whether the walk came to the end of the object, and nothing stood behind it.
+    whole: bool,
 }
 
 /// Goes through a line at its first level. Nothing is given for a line that is no
@@ -314,6 +417,10 @@ fn walk(line: &str, limits: Limits) -> Option<Fields> {
     let bytes = line.as_bytes();
     let read = |written: &str| Value::from_json(written, limits).ok();
     let (mut kind, mut id, mut name, mut call) = (None, None, None, None);
+    let mut lengths = None;
+    let mut whole = false;
+    // A name that is written with a backslash may be one of these, and is not read here.
+    let mut plain = true;
     let mut at = spaces(bytes, 0);
     if bytes.get(at) != Some(&b'{') {
         return None;
@@ -331,6 +438,7 @@ fn walk(line: &str, limits: Limits) -> Option<Fields> {
         // The ends that the walk finds stand after bytes of ASCII, so a text is cut
         // at a character.
         let field = &line[at..after];
+        plain &= !field.contains('\\');
         at = spaces(bytes, after);
         if bytes.get(at) != Some(&b':') {
             break;
@@ -345,6 +453,7 @@ fn walk(line: &str, limits: Limits) -> Option<Fields> {
             "\"event\"" => Some(&mut id),
             "\"name\"" => Some(&mut name),
             "\"call\"" => Some(&mut call),
+            "\"bytes\"" => Some(&mut lengths),
             _ => None,
         };
         if let Some(slot) = slot {
@@ -353,7 +462,10 @@ fn walk(line: &str, limits: Limits) -> Option<Fields> {
             if slot.is_some() {
                 return None;
             }
-            *slot = Some(if nested {
+            // A list of lengths is read. One that cannot be is no list, and not none at all.
+            *slot = Some(if field == "\"bytes\"" {
+                read(&line[at..after]).unwrap_or(Value::bool(false))
+            } else if nested {
                 Value::None
             } else {
                 read(&line[at..after]).unwrap_or(Value::None)
@@ -361,6 +473,7 @@ fn walk(line: &str, limits: Limits) -> Option<Fields> {
         }
         at = spaces(bytes, after);
         if bytes.get(at) != Some(&b',') {
+            whole = plain && bytes.get(at) == Some(&b'}') && spaces(bytes, at + 1) == bytes.len();
             break;
         }
         at += 1;
@@ -370,6 +483,8 @@ fn walk(line: &str, limits: Limits) -> Option<Fields> {
         id,
         name,
         call,
+        bytes: lengths,
+        whole,
     })
 }
 
@@ -474,22 +589,23 @@ fn value_end(bytes: &[u8], at: usize) -> Option<usize> {
 }
 
 /// Whether the first line of a program is its `hello`, with the number of the protocol
-/// and the name and the version of the pack that the host was given: why not, where it
-/// is not.
-pub(crate) fn greeting(line: &str, pack: &Pack, limits: Limits) -> Result<(), String> {
+/// and the name and the version of the pack that the host was given: then whether it says
+/// `bytes`, and else why it is not.
+pub(crate) fn greeting(message: Message, pack: &Pack, limits: Limits) -> Result<bool, String> {
     let shown = |value: &Value| {
         let mut written = String::new();
-        if !cotl_core::tools::ops::write_most(value, &mut written, 80) {
+        if !tools::ops::write_most(value, &mut written, 80) {
             written.push('…');
         }
         written
     };
-    let (protocol, named, version) = match read(line, limits) {
+    let (protocol, named, version, bytes) = match said(message, limits) {
         Ok(Said::Hello {
             protocol,
             pack,
             version,
-        }) => (protocol, pack, version),
+            bytes,
+        }) => (protocol, pack, version, bytes),
         Ok(_) => return Err("its first line is no `hello`".to_owned()),
         Err(passed) => return Err(format!("its first line is no `hello`: {}", passed.why)),
     };
@@ -514,7 +630,7 @@ pub(crate) fn greeting(line: &str, pack: &Pack, limits: Limits) -> Result<(), St
             pack.version()
         ));
     }
-    Ok(())
+    Ok(bytes)
 }
 
 /// A word of a line as it is said of: its first 40 bytes, at a character.
@@ -526,9 +642,40 @@ fn one_word(word: &str) -> &str {
     &word[..end]
 }
 
-/// Writes an object as a line, without its line feed.
-fn line(object: Record, limits: Limits) -> Fallible<String> {
-    object.to_json(&Ahead(0), limits)
+/// Writes an object as a line, with its line feed.
+fn line(object: Record, limits: Limits) -> Fallible<Vec<u8>> {
+    let mut line = object.to_json(&Ahead(0), limits)?.into_bytes();
+    line.push(b'\n');
+    Ok(line)
+}
+
+/// The same with pieces of bytes behind it, of which the object says how long they are.
+fn line_with(mut object: Record, pieces: &[Value], limits: Limits) -> Fallible<Vec<u8>> {
+    if pieces.is_empty() {
+        return line(object, limits);
+    }
+    let slices = pieces.iter().filter_map(|piece| match piece {
+        Value::Bytes(piece) => Some(piece.as_slice()),
+        _ => None,
+    });
+    let all: usize = slices.clone().map(<[u8]>::len).sum();
+    if all as u64 > limits.text {
+        return Err(Failure::new(
+            FailureCode::Limit,
+            format!(
+                "the bytes are {all}, and a text of the place has at most {}",
+                limits.text
+            ),
+        ));
+    }
+    let lengths = slices.clone().map(|piece| Value::Int(piece.len() as i64));
+    object.set("bytes".into(), Value::list(lengths.collect()));
+    let mut line = line(object, limits)?;
+    line.reserve_exact(all);
+    for piece in slices {
+        line.extend_from_slice(piece);
+    }
+    Ok(line)
 }
 
 fn object(kind: &str) -> Record {
@@ -538,11 +685,13 @@ fn object(kind: &str) -> Record {
 }
 
 /// The line that says the watches: each with its number from 1, the name of its
-/// event, and what the rules ask the event for, where they ask.
+/// event, and what the rules ask the event for, where they ask. With `bytes` it says that
+/// bytes may stand behind each line from the next one on, on either side.
 pub(crate) fn watches<'a>(
     watches: impl Iterator<Item = (&'a str, Option<&'a Value>)>,
+    bytes: bool,
     limits: Limits,
-) -> Fallible<String> {
+) -> Fallible<Vec<u8>> {
     let watches = watches.enumerate().map(|(at, (name, asked))| {
         let mut watch = Record::default();
         watch.set("watch".into(), Value::Int(at as i64 + 1));
@@ -554,6 +703,9 @@ pub(crate) fn watches<'a>(
     });
     let mut said = object("watches");
     said.set("watches".into(), Value::list(watches.collect()));
+    if bytes {
+        said.set("bytes".into(), Value::bool(true));
+    }
     line(said, limits)
 }
 
@@ -568,13 +720,15 @@ pub(crate) enum Judged {
 }
 
 /// The line that says what the rules answered to an event: the name of the answer
-/// and its arguments, or neither where nothing was answered.
+/// and its arguments, or neither where nothing was answered. The `pieces` are those that the
+/// arguments stand for.
 pub(crate) fn answer(
     event: &Value,
     answer: Option<&Record>,
     judged: Judged,
+    pieces: &[Value],
     limits: Limits,
-) -> Fallible<String> {
+) -> Fallible<Vec<u8>> {
     let mut said = object("answer");
     said.set("event".into(), event.clone());
     if let Some(answer) = answer {
@@ -601,30 +755,48 @@ pub(crate) fn answer(
         }
         Judged::Refused => said.set("refused".into(), Value::bool(true)),
     }
-    line(said, limits)
+    line_with(said, pieces, limits)
 }
 
 /// The line that asks the source for a use of an action of its pack, which says what its
-/// arguments are.
+/// arguments are. With `bytes` the bytes among them go behind the line.
 pub(crate) fn call(
     call: i64,
     (action, params): (&str, Option<&Schema>),
     with: &Record,
     event: Option<&Value>,
+    bytes: bool,
     limits: Limits,
-) -> Fallible<String> {
+) -> Fallible<Vec<u8>> {
     let mut said = object("call");
     said.set("call".into(), Value::Int(call));
     said.set("do".into(), Value::text(action));
     let with = Value::Record(with.clone());
-    said.set(
-        "with".into(),
-        params.map_or_else(|| with.clone(), |params| params.to_wire(&with)),
-    );
+    let mut pieces = Vec::new();
+    let with = match params {
+        Some(params) if bytes => tools::to_wire_with(params, &with, &mut pieces),
+        Some(params) => params.to_wire(&with),
+        None => with,
+    };
+    said.set("with".into(), with);
     if let Some(event) = event {
         said.set("event".into(), event.clone());
     }
-    line(said, limits)
+    line_with(said, &pieces, limits)
+}
+
+/// A value that came in a line as JSON, by what the pack says of it, with the bytes that
+/// stood behind the line.
+pub(crate) fn came(
+    schema: Option<&Schema>,
+    value: Value,
+    pieces: Option<&[Value]>,
+) -> Fallible<Value> {
+    match (schema, pieces) {
+        (Some(schema), Some(pieces)) => tools::read_wire_with(schema, value, pieces),
+        (Some(schema), None) => schema.read_wire(value),
+        (None, _) => Ok(value),
+    }
 }
 
 /// What the host says to the source: the pipe into the source's standard input, and
@@ -658,15 +830,17 @@ impl Says {
         self.pipe.is_some()
     }
 
-    /// Says a line. Whether it was taken: not where the source has gone, and not
-    /// where it reads so little that more waits than may.
-    pub(crate) fn say(&mut self, line: &str) -> bool {
-        if self.pipe.is_none() || self.waits.len() + line.len() + 1 > self.most {
+    /// Says a line, with its line feed and the bytes behind it. Whether it was taken: not
+    /// where the source has gone, and not where it reads so little that more waits than may.
+    /// Where nothing waits, a line is taken whatever its length: what it has may be as long
+    /// as a text, and so may the bytes behind it.
+    pub(crate) fn say(&mut self, line: &[u8]) -> bool {
+        let waits = self.waits.len();
+        if self.pipe.is_none() || (waits > 0 && waits + line.len() > self.most) {
             return false;
         }
-        self.waits.extend(line.as_bytes());
-        self.waits.push_back(b'\n');
-        self.said += line.len() as u64 + 1;
+        self.waits.extend(line);
+        self.said += line.len() as u64;
         self.write();
         self.pipe.is_some()
     }
@@ -747,12 +921,13 @@ mod tests {
             protocol,
             pack,
             version,
+            bytes,
         }) = hello
         else {
             panic!("a hello")
         };
         assert!(protocol.equals(&Value::Int(0)) && version.equals(&Value::Int(1)));
-        assert!(pack.equals(&Value::text("hooks")));
+        assert!(pack.equals(&Value::text("hooks")) && !bytes);
 
         let event = read(
             r#"{"kind": "event", "event": "r-7", "name": "http.get", "watches": [1, 3], "fields": {"path": "/health"}}"#,
@@ -777,7 +952,7 @@ mod tests {
         };
         assert!(bare.id.is_none() && bare.watches.is_none() && bare.fields.is_empty());
 
-        let Ok(Said::Done { call, gives }) = read(r#"{"kind": "done", "call": 4}"#, limits())
+        let Ok(Said::Done { call, gives, .. }) = read(r#"{"kind": "done", "call": 4}"#, limits())
         else {
             panic!("a call that is done")
         };
@@ -1047,10 +1222,15 @@ mod tests {
 
     #[test]
     fn the_lines_of_the_host_are_written_as_the_rfc_has_them() {
+        // Each line with its line feed, which is the end of it.
+        let of = |line: Fallible<Vec<u8>>| {
+            let line = String::from_utf8(line.expect("within the limits")).expect("a text");
+            line.strip_suffix('\n').expect("a line").to_owned()
+        };
         let asked = Value::text("/health");
         let both = [("http.get", Some(&asked)), ("job", None)];
         assert_eq!(
-            watches(both.into_iter(), limits()).unwrap(),
+            of(watches(both.into_iter(), false, limits())),
             r#"{"kind": "watches", "watches": [{"watch": 1, "name": "http.get", "asked": "/health"}, {"watch": 2, "name": "job"}]}"#
         );
         let mut respond = Record::default();
@@ -1059,11 +1239,11 @@ mod tests {
         respond.set("text".into(), Value::text("ok"));
         let all = Judged::ByRules(Missed::default());
         assert_eq!(
-            answer(&Value::Int(7), Some(&respond), all, limits()).unwrap(),
+            of(answer(&Value::Int(7), Some(&respond), all, &[], limits())),
             r#"{"kind": "answer", "event": 7, "answer": "respond", "with": {"status": 200, "text": "ok"}}"#
         );
         assert_eq!(
-            answer(&Value::text("r-8"), None, all, limits()).unwrap(),
+            of(answer(&Value::text("r-8"), None, all, &[], limits())),
             r#"{"kind": "answer", "event": "r-8"}"#
         );
         // Beside it stands how many rules gave no judgement, without those that are 0.
@@ -1071,43 +1251,101 @@ mod tests {
         missed.busy = 2;
         missed.late = 1;
         assert_eq!(
-            answer(&Value::Int(9), None, Judged::ByRules(missed), limits()).unwrap(),
+            of(answer(
+                &Value::Int(9),
+                None,
+                Judged::ByRules(missed),
+                &[],
+                limits()
+            )),
             r#"{"kind": "answer", "event": 9, "busy": 2, "late": 1}"#
         );
         missed = Missed::default();
         missed.failed = 1;
         let some = Record::default();
         assert_eq!(
-            answer(
+            of(answer(
                 &Value::Int(9),
                 Some(&some),
                 Judged::ByRules(missed),
+                &[],
                 limits()
-            )
-            .unwrap(),
+            )),
             r#"{"kind": "answer", "event": 9, "with": {}, "failed": 1}"#
         );
         assert_eq!(
-            answer(&Value::Int(9), None, Judged::Refused, limits()).unwrap(),
+            of(answer(&Value::Int(9), None, Judged::Refused, &[], limits())),
             r#"{"kind": "answer", "event": 9, "refused": true}"#
         );
         let mut with = Record::default();
         with.set("text".into(), Value::text("a\nb"));
         assert_eq!(
-            call(
+            of(call(
                 3,
                 ("hooks.log", None),
                 &with,
                 Some(&Value::Int(7)),
+                false,
                 limits()
-            )
-            .unwrap(),
+            )),
             r#"{"kind": "call", "call": 3, "do": "hooks.log", "with": {"text": "a\nb"}, "event": 7}"#
         );
         assert_eq!(
-            call(4, ("hooks.log", None), &Record::default(), None, limits()).unwrap(),
+            of(call(
+                4,
+                ("hooks.log", None),
+                &Record::default(),
+                None,
+                false,
+                limits()
+            )),
             r#"{"kind": "call", "call": 4, "do": "hooks.log", "with": {}}"#
         );
+    }
+
+    #[test]
+    fn bytes_go_behind_the_line_where_both_sides_said_so() {
+        assert_eq!(
+            watches(std::iter::empty(), true, limits()).unwrap(),
+            b"{\"kind\": \"watches\", \"watches\": [], \"bytes\": true}\n"
+        );
+        let pack = Pack::from_json(
+            r#"{"pack": "cam", "version": 1, "actions": [{"name": "cam.show", "params": {"type": "object", "properties": {"image": {"type": "string", "contentEncoding": "base64"}}}}]}"#,
+        );
+        let pack = pack.expect("a pack");
+        let params = pack.params("cam.show");
+        let mut with = Record::default();
+        with.set("image".into(), Value::bytes(*b"\x89P\nG"));
+        let of = |bytes: bool, limits: Limits| {
+            let action = ("cam.show", params);
+            call(1, action, &with, Some(&Value::Int(1)), bytes, limits)
+        };
+        assert_eq!(
+            of(true, limits()).unwrap(),
+            b"{\"kind\": \"call\", \"call\": 1, \"do\": \"cam.show\", \"with\": {\"image\": {\"$at\": 0}}, \"event\": 1, \"bytes\": [4]}\n\x89P\nG"
+        );
+        assert_eq!(
+            of(false, limits()).unwrap(),
+            b"{\"kind\": \"call\", \"call\": 1, \"do\": \"cam.show\", \"with\": {\"image\": \"iVAKRw==\"}, \"event\": 1}\n"
+        );
+        // A line without bytes does not say that it has none.
+        let nothing = Record::default();
+        let line = call(2, ("cam.show", params), &nothing, None, true, limits()).unwrap();
+        assert!(line.ends_with(b"\"with\": {}}\n"), "{line:?}");
+        // All the bytes of a line are together no longer than a text may be.
+        let pieces = [Value::bytes(vec![0; 70]), Value::bytes(vec![0; 51])];
+        let mut few = limits();
+        few.text = 120;
+        let answer = |pieces: &[Value]| answer(&Value::Int(1), None, Judged::Refused, pieces, few);
+        let failure = answer(&pieces).expect_err("121 bytes");
+        assert_eq!(
+            (failure.code, &*failure.message),
+            (
+                FailureCode::Limit,
+                "the bytes are 121, and a text of the place has at most 120"
+            )
+        );
+        assert!(answer(&pieces[..1]).is_ok());
     }
 
     #[test]
@@ -1118,7 +1356,7 @@ mod tests {
         let (mut reader, writer) = io::pipe().unwrap();
         let mut says = Says::new(writer, 300_000).unwrap();
         // More than a pipe holds: the rest waits, and nothing waits for the reader.
-        let long = "x".repeat(99_999);
+        let long = format!("{}\n", "x".repeat(99_999)).into_bytes();
         assert!(says.say(&long) && says.say(&long));
         assert!(says.waiting().is_some());
         // Past what may wait, a line is not taken.
@@ -1144,7 +1382,20 @@ mod tests {
         );
         // A reader that has gone: the next line is not taken, and the pipe is let go.
         drop(reader);
-        assert!(!says.say("more"));
+        assert!(!says.say(b"more\n"));
         assert!(!says.is_open());
+    }
+
+    #[test]
+    fn a_line_goes_whatever_its_length_where_nothing_waits() {
+        // A reader that has gone must be gone at once: no program is started beside.
+        let _alone = crate::sys::alone();
+        let (_reader, writer) = io::pipe().unwrap();
+        let mut says = Says::new(writer, 100_000).unwrap();
+        // Its text and the bytes behind it may each be as long as a text.
+        let long = vec![b'x'; 200_000];
+        assert!(says.say(&long));
+        assert!(says.waits() > 0);
+        assert!(!says.say(b"more\n") && says.is_open());
     }
 }

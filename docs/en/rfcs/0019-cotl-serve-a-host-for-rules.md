@@ -279,24 +279,33 @@ From the source:
 
 | `kind` | Fields | Meaning |
 |---|---|---|
-| `hello` | `protocol`, `pack`, `version` | The first line. The number of the protocol, and the name and the version of the pack that the source gives. |
-| `event` | `event`, `name`, `watches`, `fields` | An event came. `event` is a text or a whole number of the source's choosing, which the answer carries. `name` is the event's name. `watches` lists the watches that it is for; without it, it is for every watch of that name. `fields` is an object; without it, the event has none. |
+| `hello` | `protocol`, `pack`, `version`, `bytes` | The first line. The number of the protocol, and the name and the version of the pack that the source gives. `"bytes": true` says that the source can write bytes behind a line and read them there. |
+| `event` | `event`, `name`, `watches`, `fields`, `bytes` | An event came. `event` is a text or a whole number of the source's choosing, which the answer carries. `name` is the event's name. `watches` lists the watches that it is for; without it, it is for every watch of that name. `fields` is an object; without it, the event has none. |
 | `cancel` | `event` | The answer to this event is not needed any more, as where the client that asked has gone. `event` is what the source called it. |
-| `done` | `call`, `gives` | The call was done, and gives this value; without `gives`, `none`. |
+| `done` | `call`, `gives`, `bytes` | The call was done, and gives this value; without `gives`, `none`. |
 | `failed` | `call`, `code`, `message`, `final` | The call failed, as a failure of RFC 0017: a code, a message, and whether the same call would fail again. |
 
 From the host:
 
 | `kind` | Fields | Meaning |
 |---|---|---|
-| `watches` | `watches` | The first line after `hello`. Each watch has `watch`, its number, `name`, the event, and `asked`, what a rule asks the event for, where it asks. |
-| `answer` | `event`, `answer`, `with`, `busy`, `failed`, `late`, `refused` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. The other fields say which rules gave no judgement ([Events and rules](#events-and-rules)). |
-| `call` | `call`, `do`, `with`, `event` | A use of an action of the pack. `call` is a whole number of the host's choosing. `event` is the event that set off the run which makes the call, where one of this source did. |
+| `watches` | `watches`, `bytes` | The first line after `hello`. Each watch has `watch`, its number, `name`, the event, and `asked`, what a rule asks the event for, where it asks. `"bytes": true` says the same of the host. |
+| `answer` | `event`, `answer`, `with`, `busy`, `failed`, `late`, `refused`, `bytes` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. The other fields say which rules gave no judgement ([Events and rules](#events-and-rules)). |
+| `call` | `call`, `do`, `with`, `event`, `bytes` | A use of an action of the pack. `call` is a whole number of the host's choosing. `event` is the event that set off the run which makes the call, where one of this source did. |
+
+In an `event`, a `done`, an `answer` and a `call`, `bytes` is the lengths of the bytes that follow the line.
 
 - The source must write `hello` first. The host waits 5 s for it. Where it does not come, or where its protocol, its pack or its version is not that of the pack's file, the host closes the source's input, sends TERM to its process group, and KILL after 5 s to what still runs, and ends with status 2.
 - The host writes one watch for each event and asked value that the rules of its files name. A source should send an event with the watches that it is for, and need not send one that no watch is for. What an asked value means is the pack's: the source decides which watches an event is for.
 - A value is written as JSON: `none` as `null`, a duration as its seconds, and a time as its text. JSON has no times, so where the pack says that something is one, with the `format` `date-time`, a text of RFC 3339 is read as that time: in the fields of an event and in what an action gives, and there in each member and each element that the pack describes. Any other text stays a text, also one there that says no time.
 - Where a pack says that something is bytes, with `contentEncoding` `base64`, a text in base64 is read as those bytes, and bytes are written as such a text, as RFC 0017 has it. Where what comes there is no text in base64, it does not stay a text. If a call gave it, the call fails with `bad_input`. If a field of an event has it, the host refuses the event with a warning, as it does with a name that the pack does not have. Both name the field. The limit of bytes is of their length once they are read. The protocol stays as it is: with a pack that says nothing of the kind, what is read and written is what it was.
+- **Bytes without base64.** Where both sides agree, bytes follow the line of a message as they are. The source says `"bytes": true` in its `hello`, and the host in `watches`. Each may write such messages once it has read that of the other.
+  - Such a message has `bytes`, the lengths of the pieces that follow, as `"bytes": [1024, 88]`. The first begins right behind the `\n` of the line. The pieces stand one behind another with nothing between them and nothing at the end, and the byte behind the last one begins the next line.
+  - Where the pack says that something is bytes, `{"$at": N}` stands in place of the text in base64, for the piece N, counted from 0. A piece may be named more than once, and one that is not named is passed over. A text in base64 is taken as before, so a source chooses for each message. Anywhere else `{"$at": N}` is a record as any other.
+  - A piece that is not there is taken as a text that is no base64: the call fails with `bad_input`, and the event is refused.
+  - The pieces of a message are together no longer than a text of the place may be. Where they are, the host reads past them without keeping them, refuses the event or fails the call with `limit`, and goes on with the next message. It asks for memory by what has come, and not by the lengths that are written.
+  - Where a source that said `bytes` writes a line of which the host cannot read how much follows, as one that is too long, is not UTF-8, is no JSON object or has a `bytes` that is no list of whole numbers from 0, nobody knows where the next line begins. The host says so, closes the source's input, and takes the source as ended.
+  - Once both agreed, the host writes all bytes so. A recording has them in base64.
 - A pack of a program cannot say that one place takes both a text and bytes, for the two are one text in JSON. It is refused when it is read, and the message says to have a parameter for each. That is so for the pack of a source as well. A pack of the host itself has no JSON between, and may.
 - An event that holds more than a value of the place may, or which names no event of the pack, is refused, and the host says so. Where the host finds its `event` in the line, it answers the event with nothing, unless the name is that of an event which takes no answer. A line that is longer than a text of the place may be is not read at all: an event in it has no answer.
 - A source that needs an answer no more may write `cancel`, or say nothing and pass the answer over when it comes. After a `cancel`, what is done for this answer alone is ended ([Events and rules](#events-and-rules)). Where the event is answered already, never came or was cancelled before, the host passes the line over and says nothing of it, since a cancel and an answer may cross. A host from before this revision does not know the line, says so and passes it over.
@@ -307,7 +316,7 @@ From the host:
 - In `failed`, the code is `failed` where none is written, and the message is empty where none is. The failure is the one that a `fail` makes of such a record: without `final`, it is final where its code says so, and a record of which `fail` makes no failure, as one with the code `limit`, fails the call with `wrong_kind`.
 - A `done` or a `failed` whose call no run waits for is passed over. The host says so where it never made that call.
 - A `done` or a `failed` that holds more than a value may hold here fails its call with `limit`. One whose line is longer than a text may be, or is not UTF-8, fails the call whose number stands in the first 4,096 bytes of the line, with `limit` or `not_text`. Where these bytes do not say what the line is about, each call that a run waits for fails so.
-- The host writes its lines without waiting for the source. What the source has not read yet waits in the host, up to what a text of the place may be. Past that the host says so, closes the source's input and tells it nothing more: an answer that was to be written is lost, and a call of the source fails with `refused` from then on. A call whose line the input had not taken as a whole when it was closed, by the host or by the source, fails with `refused` as well. One that the input took is waited for.
+- The host writes its lines without waiting for the source. What the source has not read yet waits in the host, up to what a text of the place may be. Where nothing waits, a line is taken with the bytes behind it, however long they are. Past that limit the host says so, closes the source's input and tells it nothing more: an answer that was to be written is lost, and a call of the source fails with `refused` from then on. A call whose line the input had not taken as a whole when it was closed, by the host or by the source, fails with `refused` as well. One that the input took is waited for.
 - While the host ends at a signal it goes on reading the lines of the source, for what they say of calls: a deferred step may use an action of the source. An event that comes then is refused, and is answered with nothing where it takes an answer.
 
 #### Events and rules
@@ -644,6 +653,18 @@ host    {"kind": "call", "call": 2, "do": "http.send", "with": {"text": "done"},
 source  {"kind": "failed", "call": 2, "code": "not_there", "message": "the client has gone", "final": true}
 ```
 
+Bytes behind the lines, where both sides said that they can have them:
+
+```text
+source  {"kind": "hello", "protocol": 0, "pack": "cam", "version": 1, "bytes": true}
+host    {"kind": "watches", "watches": [{"watch": 1, "name": "cam.frame"}], "bytes": true}
+source  {"kind": "event", "event": 1, "name": "cam.frame", "fields": {"image": {"$at": 0}}, "bytes": [4]}
+source  89 50 4e 47, and the next line right behind them
+host    {"kind": "call", "call": 1, "do": "cam.show", "with": {"image": {"$at": 0}}, "event": 1, "bytes": [4]}
+host    89 50 4e 47
+source  {"kind": "done", "call": 1}
+```
+
 ### Known implementations
 
 The crate `cotl-run` of this repository has the host, with all five steps of [Implementation](#implementation), and the tool has `cotl serve`.
@@ -758,3 +779,4 @@ In this order, each step with its tests:
 - 2027-01-01: It is said that a name written as a call in `facts` is that call as a whole, and what an `--assume` with arguments does in a play ([Events played by their times](#events-played-by-their-times)). The maintainer confirmed this revision on 2027-01-01.
 - 2027-01-01: The fact `script.here` (see [The place](#the-place)). A file that was taken with `use` could not tell its own folder, so it could not read what lies beside it unless the script that used it handed it the path. The maintainer confirmed this revision on 2027-01-01.
 - 2027-01-02: The uses of a call with `parallel` are done by other threads of the host ([The place](#the-place)). They took turns in the run, and a rule that computes much held up every other. A host that records, works its runs out or replays them keeps them in turns. To run the rules themselves on several threads was not chosen: what a recording says of the order of events and of kept values would hold no longer. The maintainer confirmed this revision on 2027-01-02.
+- 2027-01-02: Bytes can follow the line of a message as they are, where the source and the host both say so ([The protocol](#the-protocol)). In base64 they take a third more, and each side works them over once. Where a pack says nothing of bytes, and where one side does not say that it can have them, nothing changes. The maintainer confirmed this revision on 2027-01-02.

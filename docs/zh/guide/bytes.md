@@ -148,7 +148,7 @@ action main(out: text, files: list) {
 ## 把字节交给别人
 
 - **JSON、TOML 与 CSV 没有字节类型。** `json.text` 遇到字节以 `wrong_kind` 失败，因为读取 JSON 的一方必须知道那里是什么编码。请写 `base64.encode(b)` 或 `hex.encode(b)`，读回时用对应的函数。
-- **能力包的程序与 `cotl serve` 的事件源**也用 JSON 通信。在能力包中用 `{"type": "string", "contentEncoding": "base64"}` 声明某个字段或参数是字节，协议行里就是 base64 文本，而文件里得到的是字节，见[交互协议](../reference/serve.md#交互协议)。
+- **能力包的程序与 `cotl serve` 的事件源**也用 JSON 通信。在能力包中用 `{"type": "string", "contentEncoding": "base64"}` 声明某个字段或参数是字节，协议行里就是 base64 文本，而文件里得到的是字节，见[交互协议](../reference/serve.md#交互协议)。程序在 `hello` 中写 `"bytes": true` 之后，可以把字节原样写在报文行后面；字节越多，省下的时间越多。
 - **`main` 的参数**不能是 `bytes`，因为命令行上的词可能是十六进制数字、base64 或路径。请用文本接收路径，再用 `file.bytes` 读取。
 - **流只产出文本行。** 大到一个值放不下的内容，可以用 `pipe` 在程序之间传递，可以写入文件，也可以用 `file.bytes(path, from=at, count=1048576)` 分段读取。
 

@@ -21,6 +21,7 @@ use std::time::Instant;
 
 use cotl_core::{Failure, FailureCode, Fallible, Limits, Pack, Record, Reply, Value};
 
+use crate::messages::{Message, Messages, Next};
 use crate::programs::{Errors, GRACE, How, Input, To};
 use crate::protocol::{self, About, HELLO, Judged, Said, Says};
 use crate::script::tell;
@@ -80,8 +81,13 @@ pub(crate) struct PackProgram {
     says: Option<Says>,
     /// Until when its `hello` may come, while it has not.
     hello_by: Option<Instant>,
-    /// The calls that are said once the `hello` has come.
-    held: Vec<(i64, String)>,
+    /// The calls that are said once the `hello` has come, each with its arguments: whether
+    /// bytes among them go as they are is known then.
+    held: Vec<(i64, Record)>,
+    /// What the program writes, as messages.
+    messages: Messages,
+    /// Whether both said that bytes go behind a line as they are.
+    bytes: bool,
     /// The calls that the run waits for, by the numbers that the program was told.
     calls: HashMap<i64, Called>,
     /// How many calls there were.
@@ -105,6 +111,8 @@ impl PackProgram {
             says: None,
             hello_by: None,
             held: Vec::new(),
+            messages: Messages::default(),
+            bytes: false,
             calls: HashMap::default(),
             called: 0,
             over: None,
@@ -140,22 +148,34 @@ impl PackProgram {
             return Err(over.clone());
         }
         self.called += 1;
-        let params = self.pack.params(action);
-        let line = protocol::call(self.called, (action, params), args, None, limits)?;
         let mut call = Called {
             ask: id,
             action: action.into(),
             upto: u64::MAX,
         };
         if self.hello_by.is_some() {
-            self.held.push((self.called, line));
-        } else if !self.tell(&line) {
-            return Err(self.reads_no_more());
+            self.held.push((self.called, args.clone()));
         } else {
+            let line = self.line_of(self.called, action, args, limits)?;
+            if !self.tell(&line) {
+                return Err(self.reads_no_more());
+            }
             call.upto = self.says.as_ref().map_or(0, Says::said);
         }
         self.calls.insert(self.called, call);
         Ok(())
+    }
+
+    /// The line that asks the program for a use, and the bytes behind it.
+    fn line_of(
+        &self,
+        number: i64,
+        action: &str,
+        args: &Record,
+        limits: Limits,
+    ) -> Fallible<Vec<u8>> {
+        let of = (action, self.pack.params(action));
+        protocol::call(number, of, args, None, self.bytes, limits)
     }
 
     /// Starts the program, as `proc.start` starts one, with a pipe to its input and
@@ -198,7 +218,7 @@ impl PackProgram {
 
     /// Says a line to the program. Whether it was taken: not where the program has
     /// closed its input.
-    fn tell(&mut self, line: &str) -> bool {
+    fn tell(&mut self, line: &[u8]) -> bool {
         self.says.as_mut().is_some_and(|says| says.say(line))
     }
 
@@ -217,29 +237,28 @@ impl PackProgram {
             program.ends_with_its_program();
         }
         while self.over.is_none() {
-            let Some(line) = self.program.as_mut().and_then(Started::line) else {
+            let messages = &mut self.messages;
+            let next = self.program.as_mut();
+            let Some(next) = next.and_then(|program| program.message(messages, limits)) else {
                 break;
             };
-            match line {
-                Reply::Gave(Value::Text(line)) if self.hello_by.is_some() => {
-                    match protocol::greeting(line.as_str(), &self.pack, limits) {
-                        Ok(()) => self.greeted(limits),
+            match next {
+                Next::Message(message) if self.hello_by.is_some() => {
+                    match protocol::greeting(message, &self.pack, limits) {
+                        Ok(bytes) => self.greeted(bytes, limits, &mut answers),
                         Err(why) => self.gone(&why, &mut answers),
                     }
                 }
-                Reply::Gave(Value::Text(line)) => {
-                    self.heard(line.as_str(), now, limits, &mut answers);
-                }
-                Reply::Failed(failure) if self.hello_by.is_some() => {
+                Next::Message(message) => self.heard(message, now, limits, &mut answers),
+                Next::Lost { failure, .. } if self.hello_by.is_some() => {
                     let why = format!("its first line is no `hello`: {}", failure.message);
                     self.gone(&why, &mut answers);
                 }
                 // A line that is longer than a text may be, or that is no text: what
                 // became of the call that its beginning names. Where that names none,
                 // it may be about any of the calls.
-                Reply::Failed(failure) => {
-                    let head = self.program.as_mut().map(Started::head);
-                    let about = protocol::about(&head.unwrap_or_default(), limits);
+                Next::Lost { head, failure } => {
+                    let about = protocol::about(&head, limits);
                     let lost: Vec<Called> = match about {
                         About::Call(call) => self.calls.remove(&call).into_iter().collect(),
                         About::Any => self.calls.drain().map(|(_, call)| call).collect(),
@@ -254,10 +273,14 @@ impl PackProgram {
                     let failed = |call: Called| (call.ask, Reply::Failed(failure.clone()));
                     answers.extend(lost.into_iter().map(failed));
                 }
-                _ if self.hello_by.is_some() => {
+                // What stands behind that line would be taken for what the program says.
+                Next::Astray(why) => {
+                    self.gone(&format!("{}: {why}", protocol::ASTRAY), &mut answers);
+                }
+                Next::Ended { .. } if self.hello_by.is_some() => {
                     self.gone("its output ended before its `hello`", &mut answers);
                 }
-                _ => self.gone(
+                Next::Ended { .. } => self.gone(
                     "its output has ended, and it can say of no call what became of it",
                     &mut answers,
                 ),
@@ -273,13 +296,28 @@ impl PackProgram {
 
     /// The `hello` came: the program is told that no rule watches for its events, as
     /// one that was made for `cotl serve` waits for that line, and then the calls that
-    /// were held back.
-    fn greeted(&mut self, limits: Limits) {
+    /// were held back. With `bytes` both can have bytes behind a line from here on.
+    fn greeted(&mut self, bytes: bool, limits: Limits, answers: &mut Vec<(u32, Reply)>) {
         self.hello_by = None;
-        if let Ok(line) = protocol::watches(std::iter::empty(), limits) {
+        self.bytes = bytes;
+        if bytes && let Some(program) = &mut self.program {
+            program.agree(&mut self.messages);
+        }
+        if let Ok(line) = protocol::watches(std::iter::empty(), bytes, limits) {
             self.tell(&line);
         }
-        for (number, line) in std::mem::take(&mut self.held) {
+        for (number, args) in std::mem::take(&mut self.held) {
+            let Some(call) = self.calls.get(&number) else {
+                continue;
+            };
+            let line = match self.line_of(number, &call.action, &args, limits) {
+                Ok(line) => line,
+                Err(failure) => {
+                    answers.push((call.ask, Reply::Failed(failure)));
+                    self.calls.remove(&number);
+                    continue;
+                }
+            };
             // One that cannot be told fails with the others that were not.
             self.tell(&line);
             let upto = self.says.as_ref().map_or(0, Says::said);
@@ -330,17 +368,24 @@ impl PackProgram {
         }
     }
 
-    /// A line of the program after its `hello`.
-    fn heard(&mut self, line: &str, now: Instant, limits: Limits, answers: &mut Vec<(u32, Reply)>) {
-        match protocol::read(line, limits) {
-            Ok(Said::Done { call, gives }) => {
+    /// A message of the program after its `hello`.
+    fn heard(
+        &mut self,
+        message: Message,
+        now: Instant,
+        limits: Limits,
+        answers: &mut Vec<(u32, Reply)>,
+    ) {
+        match protocol::said(message, limits) {
+            Ok(Said::Done {
+                call,
+                gives,
+                pieces,
+            }) => {
                 // A time and bytes come as their text, and are that by what the pack says.
                 let called = self.calls.get(&call);
                 let schema = called.and_then(|called| self.pack.gives(&called.action));
-                let gives = match schema {
-                    Some(schema) => schema.read_wire(gives),
-                    None => Ok(gives),
-                };
+                let gives = protocol::came(schema, gives, pieces.as_deref());
                 let reply = gives.map_or_else(Reply::Failed, Reply::Gave);
                 self.call_is_over(call, reply, now, answers);
             }
@@ -399,7 +444,7 @@ impl PackProgram {
         };
         let waits = self.says.as_ref().map_or(0, Says::waits);
         if waits < ANSWERS
-            && let Ok(line) = protocol::answer(id, None, Judged::Refused, limits)
+            && let Ok(line) = protocol::answer(id, None, Judged::Refused, &[], limits)
         {
             self.tell(&line);
         }

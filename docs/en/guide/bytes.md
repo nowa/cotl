@@ -148,7 +148,7 @@ action main(out: text, files: list) {
 ## Hand bytes on
 
 - **JSON, TOML and CSV have no bytes.** `json.text` fails with `wrong_kind` where it meets some, for who reads the JSON has to know what stands there. Write `base64.encode(b)` or `hex.encode(b)`, and read it back with the same name.
-- **A program of a pack, and the source of `cotl serve`,** speak in JSON too. The pack says of a field or a parameter that it is bytes, with `{"type": "string", "contentEncoding": "base64"}`. The lines have base64 then, and the file has bytes: [the protocol](../reference/serve.md#the-protocol).
+- **A program of a pack, and the source of `cotl serve`,** speak in JSON too. The pack says of a field or a parameter that it is bytes, with `{"type": "string", "contentEncoding": "base64"}`. The lines have base64 then, and the file has bytes: [the protocol](../reference/serve.md#the-protocol). A program that says `"bytes": true` in its `hello` can write them behind the line as they are. That saves the more time, the more bytes there are.
 - **A parameter of `main`** cannot be `bytes`, for a word of a command line could be digits, base64 or a path. Take the path as a text, and read it with `file.bytes`.
 - **A stream has lines of text alone.** Bytes that are too many for one value go from program to program through `pipe`, or from file to file, or are read a part at a time with `file.bytes(path, from=at, count=1048576)`.
 

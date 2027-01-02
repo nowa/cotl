@@ -327,7 +327,7 @@ fn the_transcript_of_a_source_that_takes_answers_is_played() {
         .iter()
         .find(|block| block.contains("fn signed(request)"))
         .expect("the rules of the listener");
-    let lines = transcript("\"kind\": \"hello\"");
+    let lines = transcript("\"kind\": \"hello\", \"protocol\": 0, \"pack\": \"hooks\"");
     assert_eq!(lines.len(), 6);
     let steps = format!("{}rest\n", played(&lines));
     let (ended, heard) = spoken(&scratch, &[], rules, &hooks("60"), &steps);
@@ -2113,5 +2113,300 @@ rest
         lines[1]
             .starts_with(r#"{"kind": "host", "message": "a line of the source is passed over: "#),
         "{said}"
+    );
+}
+
+/// A camera: an event with bytes that is answered with bytes, and an action that takes some
+/// and gives some.
+const CAM: &str = r#"{
+  "pack": "cam",
+  "version": 1,
+  "actions": [
+    {"name": "cam.show", "main": "image",
+     "params": {"type": "object", "properties": {"image": {"type": "string", "contentEncoding": "base64"}}, "required": ["image"]},
+     "gives": {"type": "object", "properties": {"back": {"type": "string", "contentEncoding": "base64"}}}}
+  ],
+  "events": [
+    {"name": "cam.frame",
+     "fields": {"type": "object", "properties": {"image": {"type": "string", "contentEncoding": "base64"}, "said": {"type": "string"}}},
+     "answers": [{"name": "keep", "main": "thumb",
+       "params": {"type": "object", "properties": {"thumb": {"type": "string", "contentEncoding": "base64"}}, "required": ["thumb"]}}]}
+  ]
+}"#;
+
+const CAM_RULES: &str = r#"on cam.frame {
+  out.print f"{len(event.image)} {hex.encode(event.image)}"
+  cam.show event.image as shown
+  out.print f"{hex.encode(shown.back)}"
+  return keep(shown.back)
+}
+"#;
+
+/// What a source does more where bytes stand behind a line: it writes so many of them down.
+const TAKES: &str = r#"takes() { printf ' %s\n' "$(dd bs=1 count="$1" 2> /dev/null | od -An -v -tx1 | xargs)" >> "$heard"; }
+"#;
+
+/// Bytes go behind the line as they are where the source said that it can write them: from
+/// the source, and to it, the line feed and what looks like a line among them.
+#[test]
+fn bytes_go_behind_a_line_where_the_source_says_that_it_can() {
+    let scratch = Scratch::new("raw");
+    let steps = TAKES.to_owned()
+        + r#"say '{"kind": "hello", "protocol": 0, "pack": "cam", "version": 1, "bytes": true}'
+hear
+say '{"kind": "event", "event": 1, "name": "cam.frame", "fields": {"image": {"$at": 0}, "said": "x"}, "bytes": [5]}'
+printf '{}\n\377\000'
+hear; takes 5
+say '{"kind": "done", "call": 1, "gives": {"back": {"$at": 0}}, "bytes": [2]}'
+printf '\n\n'
+hear; takes 2
+say '{"kind": "event", "event": 2, "name": "cam.frame", "fields": {"image": {"$at": 0}}, "bytes": [0]}'
+hear
+say '{"kind": "done", "call": 2, "gives": {"back": "AQI="}}'
+hear; takes 2
+rest
+"#;
+    let file = scratch.path("made.jsonl");
+    let (ended, heard) = spoken(&scratch, &["--record", &file], CAM_RULES, CAM, &steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(
+        heard,
+        [
+            r#"{"kind": "watches", "watches": [{"watch": 1, "name": "cam.frame"}], "bytes": true}"#,
+            r#"{"kind": "call", "call": 1, "do": "cam.show", "with": {"image": {"$at": 0}}, "event": 1, "bytes": [5]}"#,
+            " 7b 7d 0a ff 00",
+            r#"{"kind": "answer", "event": 1, "answer": "keep", "with": {"thumb": {"$at": 0}}, "bytes": [2]}"#,
+            " 0a 0a",
+            r#"{"kind": "call", "call": 2, "do": "cam.show", "with": {"image": {"$at": 0}}, "event": 2, "bytes": [0]}"#,
+            r#"{"kind": "answer", "event": 2, "answer": "keep", "with": {"thumb": {"$at": 0}}, "bytes": [2]}"#,
+            " 01 02",
+        ]
+    );
+    let printed = "5 7b7d0aff00\n0a0a\n0 \n0102\n";
+    assert_eq!((out(&ended).as_str(), err(&ended).as_str()), (printed, ""));
+    // A recording is lines of JSON as ever: it has the bytes as their text, and plays them.
+    let made = std::fs::read_to_string(&file).expect("the recording");
+    assert!(
+        made.contains(r#""image": {"$bytes": "e30K/wA="}"#) && !made.contains("$at"),
+        "{made}"
+    );
+    let (rules, pack) = (scratch.path("rules.cotl"), scratch.path("pack.json"));
+    let played = cotl()
+        .args([
+            "try", "--place", "serve", "--pack", &pack, "--events", &file, &rules,
+        ])
+        .ended();
+    assert_eq!(played.status.code(), Some(0), "{}", out(&played));
+    for line in printed.lines() {
+        assert!(out(&played).contains(line), "{line}: {}", out(&played));
+    }
+}
+
+/// The bytes of the transcript are written in words there, those of each side alike.
+#[test]
+fn the_transcript_of_bytes_behind_the_lines_is_played() {
+    let scratch = Scratch::new("raw-transcript");
+    let lines = transcript("\"bytes\": true");
+    assert_eq!(lines.len(), 5);
+    let mut steps = TAKES.to_owned();
+    for line in &lines {
+        steps += &played(std::slice::from_ref(line));
+        if line.1.contains("\"bytes\": [4]") {
+            steps += if line.0 {
+                "printf '\\211PNG'\n"
+            } else {
+                "takes 4\n"
+            };
+        }
+    }
+    let rules = "on cam.frame {\n  cam.show event.image\n  out.print hex.encode(event.image)\n}\n";
+    let (ended, heard) = spoken(&scratch, &[], rules, CAM, &(steps + "rest\n"));
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    let mut wanted = of_host(&lines);
+    wanted.push(" 89 50 4e 47".to_owned());
+    // No rule answers the event of this pack, which the transcript has nothing of.
+    wanted.push(r#"{"kind": "answer", "event": 1}"#.to_owned());
+    assert_eq!(heard, wanted);
+    assert_eq!(
+        (out(&ended).as_str(), err(&ended).as_str()),
+        ("89504e47\n", "")
+    );
+}
+
+/// The word of the source is what counts. Without it `bytes` is a field like another that
+/// this host does not know, and what follows is read as lines.
+#[test]
+fn without_the_word_of_the_source_bytes_are_their_text() {
+    let scratch = Scratch::new("no-raw");
+    let steps = r#"say '{"kind": "hello", "protocol": 0, "pack": "cam", "version": 1, "bytes": "yes"}'
+hear
+say '{"kind": "event", "event": 1, "name": "cam.frame", "fields": {"image": "AQI="}, "bytes": [2]}'
+printf '\001\n'
+hear
+say '{"kind": "done", "call": 1, "gives": {"back": "AwQ="}}'
+hear
+say '{"kind": "event", "event": 2, "name": "cam.frame", "fields": {"image": {"$at": 0}}}'
+rest
+"#;
+    let (ended, heard) = spoken(&scratch, &[], CAM_RULES, CAM, steps);
+    assert_eq!(
+        heard[..3],
+        [
+            r#"{"kind": "watches", "watches": [{"watch": 1, "name": "cam.frame"}]}"#,
+            r#"{"kind": "call", "call": 1, "do": "cam.show", "with": {"image": "AQI="}, "event": 1}"#,
+            r#"{"kind": "answer", "event": 1, "answer": "keep", "with": {"thumb": "AwQ="}}"#,
+        ]
+    );
+    assert_eq!(out(&ended), "2 0102\n0304\n");
+    let told = err(&ended);
+    assert!(told.lines().count() == 2, "{told}");
+    assert!(told.contains("no JSON"), "{told}");
+}
+
+/// A piece that is not there and bytes that pass the limit: the event is refused, the call
+/// fails, and the line behind the bytes is heard. One that no value names is passed over.
+#[test]
+fn bytes_that_do_not_fit_their_line_lose_that_line_alone() {
+    let scratch = Scratch::new("raw-wrong");
+    let event = |id: u32, fields: &str, bytes: &str| {
+        format!(
+            "say '{{\"kind\": \"event\", \"event\": {id}, \"name\": \"cam.frame\", \"fields\": {fields}, \"bytes\": {bytes}}}'\n"
+        )
+    };
+    let steps = [
+        TAKES,
+        r#"say '{"kind": "hello", "protocol": 0, "pack": "cam", "version": 1, "bytes": true}'
+hear
+"#,
+        &event(1, r#"{"image": {"$at": 1}}"#, "[1]"),
+        "printf a; hear\n",
+        &event(2, r#"{"image": "AQI="}"#, "[1]"),
+        "printf a; hear; takes 2\n",
+        "say '{\"kind\": \"done\", \"call\": 1, \"gives\": {\"back\": {\"$at\": 1}}, \"bytes\": [1]}'\n",
+        "printf a; hear\n",
+        &event(3, r#"{"image": {"$at": 0}}"#, "[67108865]"),
+        "head -c 67108865 /dev/zero; hear\n",
+        &event(4, r#"{"image": {"$at": 0}}"#, "[1]"),
+        "printf a; hear; takes 1\n",
+        "say '{\"kind\": \"done\", \"call\": 2, \"gives\": {\"back\": {\"$at\": 0}}, \"bytes\": [67108865]}'\n",
+        "head -c 67108865 /dev/zero; hear\n",
+        "rest\n",
+    ]
+    .concat();
+    let (ended, heard) = spoken(&scratch, &[], CAM_RULES, CAM, &steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(
+        heard[1..],
+        [
+            r#"{"kind": "answer", "event": 1, "refused": true}"#,
+            r#"{"kind": "call", "call": 1, "do": "cam.show", "with": {"image": {"$at": 0}}, "event": 2, "bytes": [2]}"#,
+            " 01 02",
+            r#"{"kind": "answer", "event": 2, "failed": 1}"#,
+            r#"{"kind": "answer", "event": 3, "refused": true}"#,
+            r#"{"kind": "call", "call": 2, "do": "cam.show", "with": {"image": {"$at": 0}}, "event": 4, "bytes": [1]}"#,
+            " 61",
+            r#"{"kind": "answer", "event": 4, "failed": 1}"#,
+        ]
+    );
+    let told = err(&ended);
+    let told: Vec<&str> = told.lines().collect();
+    let of_the_piece = "is the piece 1 of the bytes, counted from 0, and 1 piece came";
+    let over =
+        "the bytes behind the line are 67108865, and a text of the place has at most 67108864";
+    assert_eq!(told.len(), 4, "{told:#?}");
+    assert_eq!(
+        told[0],
+        format!(
+            "cotl serve: an event `cam.frame` of the source is refused: `image` {of_the_piece}"
+        )
+    );
+    assert!(
+        told[1].ends_with(&format!("failed: bad_input: `back` {of_the_piece}")),
+        "{told:#?}"
+    );
+    assert_eq!(
+        told[2],
+        format!("cotl serve: a line of the source is passed over: {over}")
+    );
+    assert!(
+        told[3].ends_with(&format!("failed: limit: the source: {over}")),
+        "{told:#?}"
+    );
+}
+
+/// A line of which nobody knows how many bytes follow it is the last that is read: what stands
+/// behind it may be what another person gave, and is not taken for what the source says.
+#[test]
+fn a_source_that_goes_astray_is_heard_no_more() {
+    let scratch = Scratch::new("raw-astray");
+    for (line, why) in [
+        (r#"printf 'no JSON\n'"#, "no object of JSON"),
+        (r#"printf '{"kind": "log", "text": "\377"}\n'"#, "UTF-8"),
+        (
+            r#"say '{"kind": "event", "name": "cam.frame", "fields": {"image": {"$at": 0}}, "bytes": 7}'"#,
+            "no list of lengths",
+        ),
+    ] {
+        let steps = format!(
+            r#"say '{{"kind": "hello", "protocol": 0, "pack": "cam", "version": 1, "bytes": true}}'
+hear
+{line}
+say '{{"kind": "event", "event": 1, "name": "cam.frame", "fields": {{"image": "AQI="}}}}'
+while IFS= read -r line; do printf '%s\n' "$line" >> "$heard"; done
+"#
+        );
+        let (ended, heard) = spoken(&scratch, &[], CAM_RULES, CAM, &steps);
+        assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+        assert_eq!(heard.len(), 1, "{line}: {heard:#?}");
+        assert_eq!(out(&ended), "", "{line}");
+        let told = err(&ended);
+        assert!(
+            told.contains(why) && told.lines().count() == 1,
+            "{line}: {told}"
+        );
+        std::fs::remove_file(scratch.path("heard")).expect("what it heard");
+    }
+}
+
+/// Bytes that were cut off are none: the line before them is passed over as the output ends.
+#[test]
+fn bytes_that_were_cut_off_lose_their_line() {
+    let scratch = Scratch::new("raw-cut");
+    let steps = r#"say '{"kind": "hello", "protocol": 0, "pack": "cam", "version": 1, "bytes": true}'
+hear
+say '{"kind": "event", "event": 1, "name": "cam.frame", "fields": {"image": {"$at": 0}}, "bytes": [3]}'
+printf ab
+rest
+"#;
+    let (ended, heard) = spoken(&scratch, &[], CAM_RULES, CAM, steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!((heard.len(), out(&ended).as_str()), (1, ""), "{heard:#?}");
+    assert_eq!(
+        err(&ended),
+        "cotl serve: the output of the source ended before the bytes of its last line had come: the line is passed over\n"
+    );
+}
+
+/// A host that works its runs out reads bytes as any other, and prints its answer as JSON.
+#[test]
+fn a_dry_run_reads_bytes_and_prints_their_text() {
+    let scratch = Scratch::new("raw-dry");
+    let steps = r#"say '{"kind": "hello", "protocol": 0, "pack": "cam", "version": 1, "bytes": true}'
+hear
+say '{"kind": "event", "event": 1, "name": "cam.frame", "fields": {"image": {"$at": 0}}, "bytes": [2]}'
+printf '\001\002'
+rest
+"#;
+    let rules = "on cam.frame { return keep(event.image) }\n";
+    let (ended, heard) = spoken(&scratch, &["--dry-run"], rules, CAM, steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    // The source is answered with nothing, as of any host that works its runs out.
+    assert_eq!(heard[1..], [r#"{"kind": "answer", "event": 1}"#]);
+    assert!(
+        out(&ended).contains(
+            "{\"kind\": \"answer\", \"event\": 1, \"answer\": \"keep\", \"with\": {\"thumb\": \"AQI=\"}}\n"
+        ),
+        "{}",
+        out(&ended)
     );
 }

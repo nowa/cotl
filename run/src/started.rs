@@ -20,9 +20,10 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-use cotl_core::{Failure, FailureCode, Fallible, Record, Reply, Value};
+use cotl_core::{Failure, FailureCode, Fallible, Limits, Record, Reply, Value};
 
 use crate::lines::Lines;
+use crate::messages::{Messages, Next};
 use crate::programs::{self, GRACE, How, LOOK};
 use crate::step_files::Opened;
 use crate::sys::{self, End, PassedOver, Sent, Signals};
@@ -501,10 +502,20 @@ impl Started {
         }
     }
 
-    /// How the line begins that [`Started::line`] last gave as a failure.
-    pub(crate) fn head(&mut self) -> String {
-        let written = self.written.as_mut();
-        written.map_or_else(String::new, |written| written.lines.head())
+    /// The next message of a program that speaks the protocol, or nothing where more must be
+    /// read first.
+    pub(crate) fn message(&mut self, messages: &mut Messages, limits: Limits) -> Option<Next> {
+        match &mut self.written {
+            Some(written) => messages.next(&mut written.lines, limits),
+            None => Some(Next::Ended { short: false }),
+        }
+    }
+
+    /// The program said that it can write bytes behind a line, and so can the host.
+    pub(crate) fn agree(&mut self, messages: &mut Messages) {
+        if let Some(written) = &mut self.written {
+            messages.agree(&mut written.lines);
+        }
     }
 
     /// Takes the output of a program that has ended as ended, once all that it wrote

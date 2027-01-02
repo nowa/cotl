@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.6-alpha.5
+
+2 January 2027.
+
+### New in the tool
+
+- **A source can write bytes as they are** ([The protocol](../reference/serve.md#the-protocol)). It says `"bytes": true` in its `hello`, and the bytes of an event or of what a call gives follow the line with no base64. The host writes its bytes to such a source in the same way. So does `cotl run` with the program of a pack. A source that does not say it reads and writes what it did.
+
 ## 0.2.6-alpha.4
 
 2 January 2027.
