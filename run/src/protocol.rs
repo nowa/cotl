@@ -737,7 +737,8 @@ fn object(kind: &str) -> Record {
 
 /// The line that says the watches: each with its number from 1, the name of its
 /// event, and what the rules ask the event for, where they ask. With `bytes` it says that
-/// bytes may stand behind each line from the next one on, on either side.
+/// bytes may stand behind each line from the next one on, on either side, and how long a
+/// line and what stands behind it may be.
 pub(crate) fn watches<'a>(
     watches: impl Iterator<Item = (&'a str, Option<&'a Value>)>,
     bytes: bool,
@@ -756,6 +757,10 @@ pub(crate) fn watches<'a>(
     said.set("watches".into(), Value::list(watches.collect()));
     if bytes {
         said.set("bytes".into(), Value::bool(true));
+        // A longer line would end the source, since nobody knows what follows it.
+        let mut most = Record::default();
+        most.set("text".into(), Value::Int(limits.text.cast_signed()));
+        said.set("limits".into(), Value::Record(most));
     }
     line(said, limits)
 }
@@ -1497,7 +1502,7 @@ mod tests {
     fn bytes_go_behind_the_line_where_both_sides_said_so() {
         assert_eq!(
             watches(std::iter::empty(), true, limits()).unwrap(),
-            b"{\"kind\": \"watches\", \"watches\": [], \"bytes\": true}\n"
+            b"{\"kind\": \"watches\", \"watches\": [], \"bytes\": true, \"limits\": {\"text\": 1048576}}\n"
         );
         let pack = Pack::from_json(
             r#"{"pack": "cam", "version": 1, "actions": [{"name": "cam.show", "params": {"type": "object", "properties": {"image": {"type": "string", "contentEncoding": "base64"}}}}]}"#,

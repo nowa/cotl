@@ -291,7 +291,7 @@ cotl try hooks.cotl:8 --place serve --pack hooks.json --event '{"headers": {"x-h
 
 | `kind` | 字段 | 含义 |
 |---|---|---|
-| `watches` | `watches`、`bytes` | 收到 `hello` 后发出的首行报文。数组中每个元素包含监听项编号 `watch`、事件名 `name`，以及规则订阅该事件时传入的参数 `asked`（若规则指定了订阅参数）。`"bytes": true` 表示宿主同样支持。 |
+| `watches` | `watches`、`bytes`、`limits` | 收到 `hello` 后发出的首行报文。数组中每个元素包含监听项编号 `watch`、事件名 `name`，以及规则订阅该事件时传入的参数 `asked`（若规则指定了订阅参数）。`"bytes": true` 表示宿主同样支持。`limits` 是事件源写出的内容的上限，见下文。 |
 | `answer` | `event`、`answer`、`with`、`busy`、`failed`、`late`、`refused`、`bytes` | 规则对该事件给出的最终应答：包含应答名称 `answer` 及其参数 `with`。若不含 `answer` 字段，表示没有任何规则给出应答。其余字段说明哪些规则没有给出判断，见[事件分发与规则触发](#事件分发与规则触发)。 |
 | `call` | `call`、`do`、`with`、`event`、`bytes` | 调用事件源能力包中的一个动作。`call` 为宿主分配的整数调用编号；若发起该调用的运行是由本事件源上报的某个事件触发的，则 `event` 携带该事件的标识。 |
 | `open` | `stream`、`fact`、`with`、`event`、`bytes` | 规则开始遍历能力包的一个流式事实。`stream` 是宿主选定的整数，`with` 是参数。`event` 与 `call` 中的相同。 |
@@ -310,6 +310,7 @@ cotl try hooks.cotl:8 --place serve --pack hooks.json --event '{"headers": {"x-h
   - 引用了不存在的段，按“不是合法 base64 文本”处理：调用以 `bad_input` 失败，事件被拒收。
   - 一条报文的各段字节合计不超过挂载点单个文本的上限。超过时，宿主读过这些字节但不保存，事件被拒收，调用以 `limit` 失败，后面的报文不受影响。宿主按实际收到的字节分配内存，不按声明的长度。
   - 声明了 `bytes` 的事件源，只要有一行无法读出 `bytes` 的内容（行过长、不是 UTF-8、不是 JSON 对象，或 `bytes` 不是由非负整数组成的列表），宿主就不知道下一行从哪里开始。这时宿主给出告警，关闭它的标准输入，并按事件源已经结束处理。
+  - 宿主的 `watches` 同时带有 `"limits": {"text": N}`，N 是挂载点单个文本的上限，以字节计。事件源写出的每一行，以及一条报文的各段字节合计，都不应超过 N。没有写 `limits` 的是较早版本的宿主；`cotl serve` 与 `cotl run` 的 N 是 67,108,864，除非 `--place` 另有规定。
   - 双方都同意之后，宿主发出的字节一律这样传送。录制文件中仍写成 base64。
 - 由外部程序提供的能力包，不能让同一处既接受文本又接受字节，因为两者在 JSON 中都是文本。这样的能力包加载即失败，消息指出应分成两个参数；事件源的能力包也是如此。宿主自身的能力包不经过 JSON，可以这样声明。
 - 若某个事件携带的数据超出挂载点单个值的大小上限，或事件名不在能力包定义之内，宿主会拒收该事件并输出告警。只要宿主仍能从该行解析出 `event` 标识，就会为其写回一行空应答（不含 `answer` 字段），除非该事件名称对应的是不需要应答的事件。若整行文本本身已超出挂载点单段文本的长度上限，宿主根本不会读取解析该行，其中的事件也不会收到应答。
@@ -664,7 +665,7 @@ source  {"kind": "failed", "call": 2, "code": "not_there", "message": "the clien
 
 ```text
 source  {"kind": "hello", "protocol": 0, "pack": "cam", "version": 1, "bytes": true}
-host    {"kind": "watches", "watches": [{"watch": 1, "name": "cam.frame"}], "bytes": true}
+host    {"kind": "watches", "watches": [{"watch": 1, "name": "cam.frame"}], "bytes": true, "limits": {"text": 67108864}}
 source  {"kind": "event", "event": 1, "name": "cam.frame", "fields": {"image": {"$at": 0}}, "bytes": [4]}
 source  89 50 4e 47，紧接着就是下一行
 host    {"kind": "call", "call": 1, "do": "cam.show", "with": {"image": {"$at": 0}}, "event": 1, "bytes": [4]}

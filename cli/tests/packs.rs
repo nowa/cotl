@@ -1342,7 +1342,7 @@ rest"#;
     assert_eq!(
         scratch.heard(),
         r#"started
-{"kind": "watches", "watches": [], "bytes": true}
+{"kind": "watches", "watches": [], "bytes": true, "limits": {"text": 67108864}}
 {"kind": "call", "call": 1, "do": "blob.turn", "with": {"of": {"$at": 0}}, "bytes": [3]}
  0a ff 00
 {"kind": "call", "call": 2, "do": "blob.turn", "with": {"of": {"$at": 0}}, "bytes": [1]}

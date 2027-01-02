@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.8-alpha.1
+
+2 January 2027.
+
+### New in the tool
+
+- **A source that writes bytes as they are hears how long a line may be** ([The protocol](../reference/serve.md#the-protocol)): `"limits": {"text": 67108864}` in `watches`. A longer line ends such a source, since nobody knows what follows it, and until now a source had to know by itself what a `--place` had changed. So does the program of a pack in `cotl run`.
+
 ## 0.2.7
 
 3 January 2027.
