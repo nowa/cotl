@@ -1,6 +1,7 @@
 ---
 title: "Syntax"
 weight: 10
+group: language
 description: "The grammar of cotl, how lines end, how texts, names and numbers are written, and what is refused."
 ---
 

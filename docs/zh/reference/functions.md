@@ -1,6 +1,7 @@
 ---
 title: "内置函数"
 weight: 40
+group: language
 description: "语言自带的全部函数：接受什么、返回什么、何时失败。"
 ---
 

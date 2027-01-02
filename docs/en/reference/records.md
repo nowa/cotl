@@ -2,6 +2,7 @@
 title: "Records that a file declares"
 linkTitle: "Declared records"
 weight: 35
+group: language
 description: "How a file says which fields a value has, and how a value is read by that."
 ---
 

@@ -1,6 +1,7 @@
 ---
 title: "步骤与动作"
 weight: 50
+group: language
 description: "动作调用、循环、等待、重试、延后步骤与并发，以及一次运行怎样失败。"
 ---
 

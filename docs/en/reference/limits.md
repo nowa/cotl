@@ -1,6 +1,7 @@
 ---
 title: "Limits"
 weight: 80
+group: language
 description: "How much a file, a value and a run may take at each level."
 ---
 

@@ -1,6 +1,7 @@
 ---
 title: "cotl-http-server"
 weight: 135
+group: tool
 description: "把 HTTP 请求交给规则的事件源：事件字段、订阅参数、应答、各项上限与命令行。"
 ---
 

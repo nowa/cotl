@@ -7,7 +7,8 @@
 # 3. Parallel `cotl fmt --check` & `cotl check` across all repo .cotl scripts,
 #    authored documentation ```cotl blocks, and Playground presets.
 # 4. Built site integrity in site/public/ (wrangler.jsonc, _headers, WASM magic
-#    & size budgets, JSON search indexes, llms.txt, and 0 broken links/anchors).
+#    & size budgets, JSON search indexes, llms.txt, and 0 broken links/anchors),
+#    and the menus of its top navigation, which have every page of their part.
 
 let banned_zh = [
   ["持有者的计数", "引用计数"],
@@ -578,12 +579,39 @@ action _check_built_site(root) {
     set errors += ["Missing Design System specification `DESIGN.md` at repository root"]
   }
 
+  # The menus of the top navigation, as the pages themselves say them
+  let menus = {en: {}, zh: {}}
+  for lang in ["en", "zh"] {
+    for section in menu_sections {
+      let sources = file.glob(path.join([root, "docs", lang, section, "*.md"]))
+      let of_menu = [page_of_menu(path.name(source), file.read(source)) for source in sources where path.name(source) != "_index.md"]
+      let address = (if lang == "en" then "/" else f"/{lang}/") + section + "/"
+      set menus[lang][section] = [{address: address, name: if lang == "en" then "Overview" else "概览"}]
+        + [{address: f"{address}{one.stem}/", name: one.name} for one in sort(sort(of_menu, by="weight"), by="column")]
+    }
+  }
+
   # HTML internal links & #anchor fragments
   let html_files = sort(file.glob(path.join(pub, "**/*.html")))
   let pages = {}
   for hf in html_files {
     let rel = path.relative(hf, pub)
-    set pages[rel] = inspect_html(file.read(hf))
+    let html = file.read(hf)
+    set pages[rel] = inspect_html(html)
+    if "class=\"top-nav\"" in html {
+      let lang = if rel starts "zh/" then "zh" else "en"
+      for section in menu_sections {
+        let shown = menu_items(html, section)
+        let wanted = menus[lang][section]
+        if shown != wanted {
+          let lacks = join([item.name for item in wanted where item not in shown], ", ")
+          let more = join([item.name for item in shown where item not in wanted], ", ")
+          set errors += [f"{rel}: the menu `{section}` is not the pages of docs/{lang}/{section}/ by weight; it lacks [{lacks}] and has [{more}] beside them"]
+        }
+      }
+    } else if rel in ["index.html", "zh/index.html"] {
+      set errors += [f"{rel}: no top navigation"]
+    }
   }
 
   for hf in html_files {
@@ -831,6 +859,39 @@ fn inspect_html(html) {
   let srcs = [m.groups[0] for m in re.all(html, re"<(?:script|img)\b[^>]*?\bsrc=\"([^\"]+)\"")]
   return {ids: ids, refs: hrefs + srcs}
 }
+
+# --- The menus of the top navigation ---
+
+let menu_sections = ["guide", "reference"]
+
+# What a menu takes from a page: the name of its file, its weight, its short name, and in which column it stands.
+fn page_of_menu(file_name, markdown) {
+  let front = split(markdown, "\n---\n", max=2)[0]
+  let says = {}
+  for line in lines(front) {
+    let m = re.find(line, re"^([A-Za-z]+): *(.*)$") ?? none
+    if m != none { set says[m.groups[0]] = json.parse(m.groups[1]) ?? m.groups[1] }
+  }
+  return {
+    stem: strip_suffix(file_name, ".md"),
+    weight: says.weight ?? 0,
+    name: says.linkTitle ?? says.title ?? "",
+    column: if (says.group ?? "") == "tool" then 1 else 0
+  }
+}
+
+# The items of one menu of a built page, in their order: the address and the name of each.
+fn menu_items(html, section) {
+  let parts = split(html, f"data-nav-menu=\"{section}\"")
+  if len(parts) != 2 { return [] }
+  let menu = split(split(parts[1], "</nav>")[0], "data-nav-menu=")[0]
+  return [{address: m.groups[0], name: html_text(m.groups[1])} for m in re.all(menu, re"<a class=\"dropdown-item[^>]*\bhref=\"([^\"]+)\"[^>]*>\s*<span>([^<]*)</span>")]
+}
+
+fn html_text(t) = replace(replace(replace(replace(t, "&#39;", "'"), "&#34;", "\""), "&lt;", "<"), "&amp;", "&")
+
+example page_of_menu("a-b.md", "---\ntitle: \"Long\"\nlinkTitle: \"Short\"\nweight: 20\ngroup: tool\n---\n\nname: x\n") gives {stem: "a-b", weight: 20, name: "Short", column: 1}
+example menu_items("<nav><div data-nav-menu=\"guide\"><a class=\"dropdown-item is-active\" href=\"/guide/a/\"><span>A &amp; B</span></a></div><div data-nav-menu=\"reference\"><a class=\"dropdown-item\" href=\"/b/\"><span>B</span></a></div></nav>", "guide") gives [{address: "/guide/a/", name: "A & B"}]
 
 # --- Pure sRGB & WCAG 2.1 AA Contrast Algebra ---
 

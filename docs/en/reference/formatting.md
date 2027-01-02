@@ -1,6 +1,7 @@
 ---
 title: "Formatting rules"
 weight: 150
+group: tool
 description: "The one layout that cotl fmt gives a file."
 ---
 

@@ -2,6 +2,7 @@
 title: "用 record 声明记录的字段"
 linkTitle: "记录声明"
 weight: 35
+group: language
 description: "文件如何声明记录有哪些字段，以及如何按声明读取一个值。"
 ---
 

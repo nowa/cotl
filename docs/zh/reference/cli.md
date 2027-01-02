@@ -2,6 +2,7 @@
 title: "命令行"
 linkTitle: "命令行"
 weight: 105
+group: tool
 description: "cotl 二进制全部子命令、选项开关、JSON 输出结构与退出状态码的完整参考。"
 ---
 

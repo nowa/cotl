@@ -1,6 +1,7 @@
 ---
 title: "语法"
 weight: 10
+group: language
 description: "cotl 的完整文法：行与步骤怎样结束，文本、名称和数字怎样书写，哪些写法会被拒绝。"
 ---
 

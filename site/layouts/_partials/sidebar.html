@@ -37,7 +37,7 @@
               {{- if $isSingleSec -}}
                 {{ .Title }}
               {{- else -}}
-                {{ if $zh }}概览{{ else }}Overview{{ end }}
+                {{ T "nav_overview" }}
               {{- end -}}
             </a>
             {{- if and $isOverviewActive $hasHeadings }}

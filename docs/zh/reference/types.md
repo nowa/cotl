@@ -1,6 +1,7 @@
 ---
 title: "运行前的类型检查"
 weight: 30
+group: language
 description: "`cotl check` 在运行之前能推断出哪些值的类型，又会报告哪些问题。"
 ---
 

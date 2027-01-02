@@ -415,6 +415,17 @@ body {
   min-width: 13.5rem;
 }
 
+/* The two menus have every page of their part, and go as far as the window does. */
+.dropdown-menu.is-nav-menu,
+.dropdown-menu.is-nav-wide {
+  max-height: calc(100dvh - var(--nav-height) - 0.75rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dropdown-menu.is-nav-wide > .dropdown-item {
+  grid-column: 1 / -1;
+}
+
 .dropdown-menu.is-nav-wide {
   left: 50%;
   right: auto;
@@ -430,20 +441,6 @@ body {
   display: none;
 }
 
-@media (max-width: 560px) {
-  .dropdown-menu.is-nav-wide {
-    left: 0;
-    transform: none;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .dropdown-col + .dropdown-col {
-    padding-left: 0;
-    padding-top: 0.45rem;
-    border-left: none;
-    border-top: 1px solid var(--rule);
-  }
-}
-
 .dropdown-col {
   display: flex;
   flex-direction: column;
@@ -452,6 +449,18 @@ body {
 .dropdown-col + .dropdown-col {
   padding-left: 0.55rem;
   border-left: 1px solid var(--rule);
+}
+
+@media (max-width: 620px) {
+  .dropdown-menu.is-nav-wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dropdown-col + .dropdown-col {
+    padding-left: 0;
+    padding-top: 0.45rem;
+    border-left: none;
+    border-top: 1px solid var(--rule);
+  }
 }
 
 .dropdown-group-title {
@@ -576,6 +585,16 @@ body {
     overflow-x: auto;
     padding-top: 0.25rem;
     scrollbar-width: none;
+  }
+  /* The row of links scrolls sideways, and would cut off a menu that hangs on one of them:
+     there the two menus hang on the header. */
+  .top-nav .nav-dropdown { position: static; }
+  .top-nav .dropdown-menu {
+    left: 0.75rem;
+    right: 0.75rem;
+    width: auto;
+    transform: none;
+    max-height: calc(100dvh - 100% - 0.75rem);
   }
 }
 

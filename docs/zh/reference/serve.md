@@ -1,6 +1,7 @@
 ---
 title: "cotl serve"
 weight: 130
+group: tool
 description: "规则宿主怎样从程序读取事件、作出应答并保存状态。"
 ---
 

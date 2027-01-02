@@ -1,6 +1,7 @@
 ---
 title: "能力包与挂载点格式"
 weight: 90
+group: tool
 description: "宿主用来声明事实、动作、事件与挂载点的 JSON 格式。"
 ---
 

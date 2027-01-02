@@ -1,6 +1,7 @@
 ---
 title: "cotl serve"
 weight: 130
+group: tool
 description: "How a host of rules reads events from a program, answers them and keeps its state."
 ---
 

@@ -1,6 +1,7 @@
 ---
 title: "Values and operators"
 weight: 20
+group: language
 description: "The kinds of value, every operator, how names are found, and the codes with which a value fails."
 ---
 

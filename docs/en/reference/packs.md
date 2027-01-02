@@ -1,6 +1,7 @@
 ---
 title: "Pack and place format"
 weight: 90
+group: tool
 description: "The JSON with which a host declares its facts, actions, events and places."
 ---
 

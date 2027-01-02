@@ -1,6 +1,7 @@
 ---
 title: "Checks before a run"
 weight: 30
+group: language
 description: "What cotl check knows of the kinds of values before anything runs."
 ---
 
