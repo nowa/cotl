@@ -7,6 +7,33 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.4
+
+2 January 2027.
+
+A program in C, or in any language that can call a C function, can have cotl inside. An example can say that a fact or an action fails, and a host may do an action at once. Scripts written for 0.2.3 need no change, and neither do hosts in Rust.
+
+### New in the language
+
+- **An example may say that a fact or an action fails** ([Test and dry-run](../guide/testing.md#what-happens-when-something-fails)): `{"proc.read": fails "no repository"}`. What stands in an `else`, a `retry` and the fields of `failed` can have an example so. `--assume` takes the same, as `--assume 'proc.read=fails "no repository"'`.
+
+### New in the tool
+
+- **A warning where an example reads a time that it does not give** ([Files, places and examples](../reference/files.md#examples)). `cotl check` and the editors say `fact_not_given`, with what to write: the time is in 1970 otherwise, and a comparison that is the wrong way round holds. Files that had no finding before may have this one.
+
+### New in the hosts
+
+- **cotl can be inside a program in C,** and in any language that can call a C function ([cotl in a C program](../design/c.md)). The library `libcotl` has one header, `cotl.h`: it loads files, computes their values, does runs that wait for their host, writes a run down and takes it up again, and does rules. What a file means is the same as in every other host. Each release from this one on has the library as an archive, `cotl-c-VERSION-TARGET`, for Linux and macOS, each on both processors, and for Windows on x86_64.
+- **A host may do an action at once** ([Inside a Rust program](../design/embedding.md#inside-a-rust-program)). `Facts::act`, and `RuleFacts::act` for rules, is asked for each use of an action before the run stops for it. With a result the run goes on in place. What a file means and what is counted is the same both ways.
+- **A whole program with cotl inside, to read and to play** ([A whole program to read](../design/embedding.md#a-whole-program-to-read)): Open Hand, a card puzzle whose cards are files of cotl. It shows what a card will do before it is played, by running it on a copy of the table.
+- **In Rust,** `Loaded::compute_until` takes the word that `Run::stop_at` takes, so that the computing of a value can be stopped. `Rules::not_kept_and_refused` is as `Rules::not_kept`, for a host that does nothing behind a state which it could not keep.
+
+### Mended
+
+- **The `fix` of a text block on one line takes its mistake away.** Where another quote stood right behind, the `fix` made three quotes again, and the same mistake was told once more. Such a place has no `fix` now ([Texts of several lines](../guide/language.md#texts-of-several-lines)).
+
+The entries of the versions below have each change in full.
+
 ## 0.2.4-alpha.7
 
 2 January 2027.
