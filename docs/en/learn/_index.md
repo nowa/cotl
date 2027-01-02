@@ -12,7 +12,7 @@ description: "Install cotl, write your first everyday script and durable event r
 Each [release](https://github.com/nowa/cotl/releases) has the program for four systems. Set `target` to yours:
 
 ```sh
-version=0.2.6
+version=0.2.7
 target=x86_64-unknown-linux-gnu
 from=https://github.com/nowa/cotl/releases/download/v$version
 curl -fLO "$from/cotl-$version-$target.tar.gz"

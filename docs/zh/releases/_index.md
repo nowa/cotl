@@ -7,6 +7,32 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.7
+
+2027 年 1 月 3 日。
+
+脚本与规则可以直接访问网络，不再借助其他程序。为 0.2.6 编写的脚本、Rust 宿主、C 宿主与事件源都不需要修改。
+
+### 语言新增
+
+- **挂载点可以限定能访问的主机**（见[挂载点](../reference/packs.md#挂载点place规范)），例如 `"hosts": ["api.example.com", "*.example.org"]`。写明的网址由 `cotl check` 核对，计算得到的网址在运行时、动作开始之前核对。
+
+### 工具新增
+
+- **`http` 能力包**（见 [http 能力包](../reference/standard-packs.md#http-能力包)）：`http.get`、`http.bytes`、`http.send` 与 `http.save`，支持 HTTP 与 HTTPS，在 `cotl run` 与 `cotl serve` 中都可以使用。请求由宿主自己发送：密钥不会出现在程序的参数中，连接可以重复使用，失败带有代码。你自己的同名能力包优先于它。
+- **告警 `bad_uri`** 指出写明的网址漏掉了 `https://`。
+
+### 宿主新增
+
+- **Rust：** `Place::reaches` 按挂载点的主机列表核对一个网址（见[嵌入](../design/embedding.md)）；crate `cotl-http` 以字节形式读写 HTTP/1.1。
+
+### 变更
+
+- **`cargo install cotl` 需要 C 编译器，** 用于编译 `https` 所需的库。加上 `--no-default-features` 时不编译这个库，工具不支持 `https`。
+- **脚本的启动时间增加约 9 微秒，** 因为程序变大。不访问网络的脚本不读取证书，也不为此分配内存。
+
+每项变化的细节见以下各版本的条目。
+
 ## 0.2.7-alpha.3
 
 2027 年 1 月 2 日。

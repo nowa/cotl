@@ -7,6 +7,32 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.7
+
+3 January 2027.
+
+A script and a rule ask over the network without another program. Scripts written for 0.2.6 need no change, and neither do hosts in Rust or in C, nor sources.
+
+### New in the language
+
+- **A place says which hosts may be reached** ([Places](../reference/packs.md#places)), as `"hosts": ["api.example.com", "*.example.org"]`. `cotl check` holds each address that is written to the list, and the run each one that is computed, before the action begins.
+
+### New in the tool
+
+- **The pack `http`** ([The pack http](../reference/standard-packs.md#the-pack-http)): `http.get`, `http.bytes`, `http.send` and `http.save`, for HTTP and HTTPS, in `cotl run` and in `cotl serve`. The host sends the requests itself: no key stands among the arguments of a program, a connection is used again, and a failure has a code. A pack of your own with that name goes before it.
+- **The warning `bad_uri`** tells of a written address that lacks its `https://`.
+
+### New in the hosts
+
+- **In Rust,** `Place::reaches` holds an address to the hosts of a place ([Embedding](../design/embedding.md)), and the crate `cotl-http` reads and writes HTTP/1.1 as bytes.
+
+### Changed
+
+- **`cargo install cotl` needs a C compiler,** for the library of `https`. `--no-default-features` builds the tool without `https` and without that library.
+- **A script starts about 9 microseconds later,** since the program is larger. One that asks for nothing over the network reads no certificates and sets no memory aside for them.
+
+The entries of the versions below have each change in full.
+
 ## 0.2.7-alpha.3
 
 2 January 2027.
