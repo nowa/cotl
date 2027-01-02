@@ -27,9 +27,9 @@ example is_rust_work("/tmp/notes", ["todo.txt"]) gives false
 
 ## Level 2：有界步骤与常驻规则层（`∀P, P↓`，可选 `+ keeps`）
 
-Level 2 在纯值之上开放宿主 `action` 调用、`on` 事件/时钟规则、有限列表 `for` 循环、`retry N wait D`、`wait until … up to D` 与 `defer { … }`，但**从语法结构上禁止 `while`、无界流循环以及任何函数或动作间的递归环**。
+Level 2 在纯值之上开放宿主 `action` 调用、`on` 事件/时钟规则、遍历列表与流的 `for` 循环、`retry N wait D`、`wait until … up to D` 与 `defer { … }`，但**从语法结构上禁止 `while` 以及任何函数或动作间的递归环**。
 
-- **数学性质：** 依据 Meyer 与 Ritchie（1967）的有界循环程序定理，语法结构本身决定了每条执行路径必在有限步内结束；配合宿主的步数与调用次数上限，只要所用的宿主动作都会返回，每次触发就必然结束，**单次事件响应绝不会卡死守护进程**。
+- **数学性质：** 依据 Meyer 与 Ritchie（1967）的有界循环程序定理，语法结构本身决定了每条执行路径必在有限步内结束；配合宿主的步数与调用次数上限，只要所用的宿主动作都会返回，每次触发就必然结束，**单次事件响应绝不会卡死守护进程**。遍历流的循环在文本中没有这样的界限：它随流结束，最迟在步数达到上限时结束，循环期间的等待不使步数重新计算。
 - **配 `keeps` 状态持久化：** 在开启了 `keeps` 的挂载点（如 `cotl serve --state FOLDER`）中，`keep NAME = VALUE` 可跨触发轮次保存状态；遇到 `wait`、`held 2m`、`every 15m` 或重试等待时，运行状态以源码坐标的形式写入磁盘，因此等待时间的运行在进程重启后可以继续。哪些运行不会写入，见[保证的边界](_index.md#保证的边界)。
 - **典型场景：**
   - `cotl serve` 本机日志监控、目录监控、定时巡检与自定义 JSON pack Webhook 守护；
@@ -57,7 +57,7 @@ on deploy mode queue 5 when event.branch == "main" {
 当开发者从命令行主动运行脚本（`cotl run script.cotl`）时，往往需要持续读取外部流直到结束，或轮询分页接口直到返回为空。Level 3 为此放开了：
 
 - `while VALUE { … }` 循环；
-- 常数内存占用的流式逐行迭代（`for line in file.lines(path)`、`proc.lines(p)`、`script.lines`）；
+- 挂载点不设限额时，可以随流一直进行的流式循环（`for line in file.lines(path)`、`proc.lines(p)`、`script.lines`）；
 - 递归函数与动作；
 - 多核工作线程并发执行（`each x in items parallel N`）。
 

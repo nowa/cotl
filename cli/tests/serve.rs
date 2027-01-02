@@ -1102,6 +1102,56 @@ fn a_stream_that_cannot_be_opened_fails_its_for() {
     assert_eq!(told.lines().count(), 1, "{told}");
 }
 
+/// The place `serve` is of level 2 and has streams. A rule that follows one without an end, and
+/// waits at each element, comes to its limit: no wait begins its units anew there.
+#[test]
+fn a_rule_goes_through_a_file_and_through_what_a_program_writes() {
+    let scratch = Scratch::new("streams");
+    scratch.file("names", "ada\ngrace\nhedy\n");
+    let file = scratch.file(
+        "rules.cotl",
+        r#"on job when event.line == "read" {
+  defer { file.write path.join([script.dir, "done"]) text="" }
+  for name in file.lines(path.join([script.dir, "names"])) where name != "grace" {
+    wait 1ms
+    out.print name
+  }
+  proc.start ["printf", "1\\n2\\n3\\n"] output="read" as numbers
+  for n in proc.lines(numbers) take 2 { out.print n }
+}
+
+on job when event.line == "follow" {
+  defer { file.write path.join([script.dir, "over"]) text="" }
+  proc.start ["yes"] output="read" as all
+  for _line in proc.lines(all) { wait 1ms }
+}
+"#,
+    );
+    // A run that waits ends with its source, so the source stays until the run is over.
+    let until = |mark: &str| {
+        let mark = scratch.0.join(mark);
+        format!("until [ -e '{}' ]; do sleep 0.02; done", mark.display())
+    };
+    let source = format!("echo read; {}", until("done"));
+    let ended = with_source(&file, "job", &source);
+    assert_eq!((&*out(&ended), &*err(&ended)), ("ada\nhedy\n1\n2\n", ""));
+    assert_eq!(ended.status.code(), Some(0));
+
+    let place = scratch.file(
+        "place.json",
+        r#"{"place": "small", "level": 2, "packs": ["clock", "file", "files", "out", "proc", "script"],
+            "only": ["file.*", "out.*", "proc.start", "proc.lines", "script.dir"],
+            "units": 300, "calls": 100}"#,
+    );
+    let source = format!("echo follow; {}", until("over"));
+    let ended = served(&[
+        "--place", &place, &file, "--lines", "job", "--", "sh", "-c", &source,
+    ]);
+    let told = err(&ended);
+    assert!(told.contains("rules.cotl:14: failed: limit: "), "{told}");
+    assert_eq!(told.lines().count(), 1, "{told}");
+}
+
 #[test]
 fn a_started_program_ends_with_its_run_and_not_with_the_host() {
     let scratch = Scratch::new("started");

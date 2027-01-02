@@ -32,7 +32,7 @@ This page has the words that the other pages use, and what always holds.
 ## What always holds
 
 1. Computing a value uses no action, starts nothing, and changes nothing.
-2. At levels 1 and 2, every value and every run ends by its form, and at the latest at a limit of [Limits](limits.md). At level 3 a run ends with its steps, at a limit where its place sets one, or when its host or the person ends it.
+2. At levels 1 and 2, every value and every run ends by its form, and at the latest at a limit of [Limits](limits.md). A `for` over a stream ends with the stream, and at the latest at the limit of units: at levels 1 and 2 a `wait` does not begin the units anew while the run goes through a stream. At level 3 a run ends with its steps, at a limit where its place sets one, or when its host or the person ends it.
 3. At levels 1 and 2, a function or an action of a file never reaches itself, by any chain.
 4. The name of an action in a step, and the name of a function in a value, is written in the text and never computed. A function that is given to a function is written where it is given, and has no name.
 5. A value becomes one argument. It is never read again as text of the language, and never split.

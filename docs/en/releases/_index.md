@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.6-alpha.6
+
+2 January 2027.
+
+### New in the language
+
+- **A `for` over a stream at level 2** ([The language: steps](../reference/steps.md)). A rule of `cotl serve` can go through the lines of a file, and through those of a program that it started. While a run goes through a stream, no wait begins its units anew, so that it ends at its limit at the latest. At level 3 all is as it was. A host that gives a run no streams takes them out of its place with `only`, as before.
+
 ## 0.2.6-alpha.5
 
 2 January 2027.

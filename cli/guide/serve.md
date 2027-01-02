@@ -83,11 +83,14 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
 
 ## A run
 
-- This place is of level 2: no `while`, no `for` over a stream, and no action or function that
-  reaches itself. A run has 10,000,000 units of work between two waits and 10,000 calls, and
-  fails with `limit` past either. A call is a use of an action of a pack; to read a fact is
-  none. A service that reads a stream in a rule asks for level 3,
-  with `--place FILE`.
+- This place is of level 2: no `while`, and no action or function that reaches itself. A run
+  has 10,000,000 units of work between two waits and 10,000 calls, and fails with `limit` past
+  either. A call is a use of an action of a pack; to read a fact is none. A service that needs
+  a `while` asks for level 3, with `--place FILE`.
+- A rule may go through a stream: the lines of a file, or those of a program that it started.
+  A `wait` inside such a loop does not begin the units anew, so the loop ends at the limit at
+  the latest. What has no end is for a source: each line is an event then, with limits of its
+  own.
 - The steps use the facts and the actions of `cotl run`, with the same failures, but for
   seven: `script.input`, `script.bytes`, `script.lines`, `script.terminal`, `ask.confirm` and
   `ask.text` are not here, as a rule has no standard input and no terminal, nor is

@@ -47,7 +47,7 @@ The grammar keeps the two kinds of constructs apart (`Value ∩ Step = ∅`):
 | **Where a request comes from is decidable.** | The same graph carries, for each request, the inputs that its arguments are computed from and those that decide whether it is made. The list is an over-approximation too: it may name an input that changes nothing, and leaves out none that does. A failure, which ends the run, is said apart. | At every level |
 | **The interpreter of the effects can be replaced.** | The engine and the host share requests and replies alone. `--dry-run --assume` is a host that performs nothing. The same source with the same sequence of replies takes the same steps and counts the same units. | At every level |
 | **A program has no ambient authority.** | Each fact and each action comes from the packs that a place mounts. At a place without packs a program computes and does nothing else. | At every level |
-| **Every run ends by its form.** | Loops range over finite lists, and there is no `while`, no loop over a stream and no recursion (Meyer and Ritchie, 1967). | At levels 1 and 2, where each action returns |
+| **Every run ends by its form.** | Loops range over finite lists, and there is no `while` and no recursion (Meyer and Ritchie, 1967). A loop over a stream ends with the stream, and at the latest at the limit of units, which no wait begins anew meanwhile. | At levels 1 and 2, where each action returns |
 | **A waiting run is data.** | Values hold no closure. The continuation is a position in the source, the bindings and the counts, with the hash of each file, and is written in terms of the text and not of the engine. | At a place that keeps, for waits on a time |
 
 ### Three levels
@@ -57,8 +57,8 @@ A host chooses for each place how much of the language it admits. [Levels](level
 | Level | Admits | Guarantees | Canonical places |
 |---|---|---|---|
 | **1** | Expressions, comprehensions, `fn` without recursion | No effects (`E = ∅`). Ends within the units of the place. | Conditions of keybindings, routing and policy guards, functions that describe a view |
-| **2** | Level 1, with actions, `for` over lists, `retry`, `defer` and `on` | Ends by its form, where each action returns. Waits for a time can outlive the host (`keeps`). | `cotl serve` for events and times, actions that a person starts in an application |
-| **3** | Level 2, with `while`, streams (`file.lines`, `proc.lines`, `script.lines`), recursion and multicore `parallel N` | The whole-file check, the `example`s, the manifest and the dry run of the other levels. No guarantee that it ends. | `cotl run` for everyday scripts and multi-command project taskfiles |
+| **2** | Level 1, with actions, `for` over lists and streams, `retry`, `defer` and `on` | Ends by its form, and in a loop over a stream at the latest at its limit of units, where each action returns. Waits for a time can outlive the host (`keeps`). | `cotl serve` for events and times, actions that a person starts in an application |
+| **3** | Level 2, with `while`, recursion, runs without a limit and multicore `parallel N` | The whole-file check, the `example`s, the manifest and the dry run of the other levels. No guarantee that it ends. | `cotl run` for everyday scripts and multi-command project taskfiles |
 
 ### Host-owned time
 

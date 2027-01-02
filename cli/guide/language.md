@@ -760,9 +760,10 @@ example {is_open: false} gives []
 A place of a host takes the language at a level. At level 3, which `cotl run` has, every form
 of this page is there. Whether a place has events and whether it keeps is its own: `cotl run`
 has neither, so a rule and a `keep` are errors there. At level 2, which `cotl serve` has
-unless its place says 3, every run ends by its form: there is no `while`, no `for` over a
-stream, and no function or action that reaches itself, by any chain. A host may also set
-limits on the work of a run and on the number of its calls, and other limits than the
+unless its place says 3, every run ends by its form: there is no `while`, and no
+function or action that reaches itself, by any chain. A `for` over a stream ends with the
+stream, and at the latest at the limit of units: there a `wait` does not begin the units anew
+while a run goes through a stream. A host may also set limits on the work of a run and on the number of its calls, and other limits than the
 defaults for the size of a text, of a list and of a file.
 
 ## Words of other languages

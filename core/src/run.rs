@@ -7,6 +7,7 @@
 //! may put it aside for as long as it likes. A fact is another matter: a value that
 //! reads one asks the host at once, through [`Facts`], and gets its answer at once.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::apart::UseApart;
@@ -223,6 +224,20 @@ pub(crate) struct Counts {
     /// What only a run with limits has whose host does uses apart in this process, and such a
     /// use: [`Run::apart_within_limits`].
     shared: Option<Box<Shared>>,
+    /// Whether the run ends by its limits at the latest, as at each place below level 3.
+    bounded: bool,
+    /// How many streams such a run goes through, once it went through one.
+    streams: Option<Rc<Cell<u32>>>,
+}
+
+/// A `for` goes through a stream, until this is dropped.
+#[derive(Debug)]
+pub(crate) struct InStream(Rc<Cell<u32>>);
+
+impl Drop for InStream {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() - 1);
+    }
 }
 
 /// What a run with limits and its uses in other threads have with one another.
@@ -276,7 +291,28 @@ impl Counts {
             ends_at: Vec::new(),
             waited: None,
             shared: None,
+            bounded: false,
+            streams: None,
         }
+    }
+
+    /// Whether the run is to end by its limits at the latest.
+    pub(crate) fn bounded(mut self, bounded: bool) -> Self {
+        self.bounded = bounded;
+        self
+    }
+
+    /// A `for` begins to go through a stream, which may have no end. While one does, a wait
+    /// does not begin the units anew where the run is to end by its limits.
+    pub(crate) fn goes_through(&mut self) -> Option<InStream> {
+        let streams = self.bounded.then(|| self.streams.get_or_insert_default())?;
+        streams.set(streams.get() + 1);
+        Some(InStream(Rc::clone(streams)))
+    }
+
+    /// Whether a run that is to end by its limits goes through a stream.
+    fn is_in_a_stream(&self) -> bool {
+        self.streams.as_ref().is_some_and(|open| open.get() > 0)
     }
 
     /// The counts of the steps of a function. A function makes no call and does not
@@ -416,7 +452,7 @@ impl Counts {
     /// The run has waited: the work between two waits begins anew.
     pub(crate) fn rested(&mut self, work: &mut Work) {
         // What is left of the tenth of the deferred steps stays what it is.
-        if !self.over {
+        if !self.over && !self.is_in_a_stream() {
             self.most_spent = self.spent(work);
             self.units += work.units();
             let fresh = Work::new(self.most_units, self.limits).watching(self.stop.clone());

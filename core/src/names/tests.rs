@@ -1242,15 +1242,9 @@ fn a_stream_stands_after_the_in_of_a_for() {
         message("action a() {\n  defer { for line in input.lines { notify line } }\n  stop\n}\n")
             .ends_with("what is put off waits for nothing but its calls")
     );
-    let finding = one(
+    fine(
         "rules",
         "action a() {\n  for line in file.lines(\"a\") { notify line }\n}\n",
-    );
-    assert_eq!(finding.code.as_str(), "not_here");
-    assert!(
-        finding
-            .message
-            .ends_with("to a `for` at level 3, and the place `rules` is of level 2")
     );
 }
 
@@ -1943,15 +1937,19 @@ fn a_family_of_facts_has_every_name_with_one_word_for_its_star() {
             "1:17 bad_arguments the fact `var.file` takes no arguments, and is read by its name alone"
         ]
     );
-    // And give a stream, to a `for` at level 3.
-    let streams = with_families(3, "");
+    // And give a stream, to a `for` among steps.
     let source = "action a() {\n  for line in feed.news {\n    say line\n  }\n}\n";
-    assert_eq!(told(&streams, source), Vec::<String>::new());
-    let found = told(&with_families(2, ""), source);
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0].starts_with("2:15 not_here `feed.news` gives its elements one at a time"),
-        "{found:?}"
+    for level in [2, 3] {
+        assert_eq!(
+            told(&with_families(level, ""), source),
+            Vec::<String>::new()
+        );
+    }
+    assert_eq!(
+        told(&with_families(1, ""), "let a = feed.news\n"),
+        [
+            "1:9 not_here `feed.news` gives its elements one at a time, to a `for` among steps, and the place `p` is of level 1 and takes values alone"
+        ]
     );
     // A place mounts a family whole, or none of it.
     let narrow = with_families(1, r#", "only": ["folder", "var.*"]"#);
@@ -2909,7 +2907,7 @@ fn a_fact_that_needs_no_argument_is_read_by_its_name_alone() {
             ),
             (
                 "rules",
-                format!("action a() {{\n  for line in {written} {{ }}\n}}\n"),
+                format!("action a() {{\n  defer {{ for line in {written} {{ }} }}\n}}\n"),
             ),
         ] {
             let bracket = text.replace(written, "typed.lines(raw=true)");

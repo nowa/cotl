@@ -92,7 +92,7 @@ pub struct Fact {
     /// For a fact with arguments, what they are: an object.
     pub(crate) params: Option<Schema>,
     pub(crate) effect: Effects,
-    /// Whether it gives its elements one at a time, to a `for` at level 3.
+    /// Whether it gives its elements one at a time, to a `for` among steps.
     pub(crate) stream: bool,
     /// Whether it reads something that the run holds, as its input: no use of a call
     /// with `parallel` reaches it.
