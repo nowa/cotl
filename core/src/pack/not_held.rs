@@ -85,7 +85,8 @@ fn of_schema(schema: &Node<'_, '_>, with_effect: bool, of_params: bool, all: &mu
             "anyOf" | "oneOf" if read == Some(word) => of_alternatives(&inside, all),
             "const" if schema.get("enum").is_none() => {}
             "additionalProperties" if takes_all_or_nothing(inside.value) => {}
-            "format" if *inside.value == Json::Text("date-time".to_owned()) => {}
+            "format" if matches!(inside.value, Json::Text(of) if of == "date-time" || of == "uri") =>
+                {}
             "contentEncoding" if is_base64(inside.value) => {}
             "effect" if with_effect => {}
             _ if forbids_nothing(word) => {}

@@ -197,6 +197,10 @@ cotl serve hooks.cotl -- hooks-listener 127.0.0.1:8080
   `minItems`, `maxItems`, `format` and `description`, and of a parameter itself `effect`: the
   words that a use has only with that argument, as `cotl effects` lists them. It passes over the
   rest, as `pattern`: the source looks at what it is given.
+- **An address** is a parameter with `"format": "uri"`. A place file with
+  `"hosts": ["api.example.com", "*.example.org", "127.0.0.1:*"]` lets each such parameter reach
+  these hosts and no others: a written one that is not in the list is an error when the file is
+  read, and a computed one fails its step with `refused`.
 - **What an action does** is its `effect`, in words of yours, and `[]` where it does nothing
   outside the file. Without the field `cotl effects` lists each use with `effect unknown`.
   `cotl check --pack FILE` names what a pack leaves out, and each field that is not read.

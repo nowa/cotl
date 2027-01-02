@@ -7,6 +7,19 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.7-alpha.1
+
+2 January 2027.
+
+### New in the language
+
+- **A place may say which hosts may be reached** ([Places](../reference/packs.md#places)), as `"hosts": ["api.example.com", "*.example.org", "127.0.0.1:*"]`. A pack says with `"format": "uri"` which of its parameters are addresses, and each of these is held to the list: as the file is read where the host is known by then, and in the run otherwise, before the action begins.
+- **The warning `bad_uri`.** At a place without `hosts`, `cotl check` tells of a written address that lacks its `https://`.
+
+### New in the hosts
+
+- **In Rust,** `Place::reaches` holds an address to the same rule, for a host that follows a redirect ([Embedding](../design/embedding.md)).
+
 ## 0.2.6
 
 2 January 2027.

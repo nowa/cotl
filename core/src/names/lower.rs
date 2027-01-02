@@ -1149,6 +1149,14 @@ impl<'a> Lower<'a> {
         }
         let at = self.form.facts.len() as u32;
         self.form.facts.push(name.into());
+        let host: &Host = self.finder.host;
+        if let Mounted::Here(fact) = host.fact(name)
+            && let Some(params) = &fact.params
+            && params.names_hosts()
+        {
+            let reaching = self.form.reaching.get_or_insert_default();
+            reaching.0.push((at, Rc::new(params.clone())));
+        }
         self.fact_at.insert(name.to_owned(), at);
         at
     }

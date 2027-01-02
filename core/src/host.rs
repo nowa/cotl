@@ -150,6 +150,16 @@ impl Host {
                 fact.effect.is_said = true;
             }
         }
+        if let Some(hosts) = place.hosts() {
+            for pack in &mut packs {
+                let of_facts = pack
+                    .facts
+                    .iter_mut()
+                    .filter_map(|fact| fact.params.as_mut());
+                let of_actions = pack.actions.iter_mut().map(|action| &mut action.params);
+                of_facts.chain(of_actions).for_each(|of| of.reaches(hosts));
+            }
+        }
         // What a program or a source does is asked for over a pipe, whatever its pack says.
         for pack in packs.iter_mut().filter(|pack| place.asks_for(&pack.name)) {
             for action in &mut pack.actions {
@@ -698,14 +708,15 @@ impl Host {
     /// The pack that has an action or a stream of this name, where a program does its actions
     /// which the host starts for a run: the host asks that program for it.
     pub(crate) fn pack_of_program(&self, name: &str) -> Option<&Pack> {
-        if self.place.programs.is_empty() {
+        let programs = &self.place.rare.as_ref()?.programs;
+        if programs.is_empty() {
             return None;
         }
         let action = self.names.action(name).filter(|entry| entry.mounted);
         let fact = || self.fact_entry(name).filter(|entry| entry.mounted);
         let entry = action.or_else(fact)?;
         let pack = self.names.pack_name(entry);
-        let has_program = self.place.has_program(pack);
+        let has_program = programs.iter().any(|of| of == pack);
         has_program.then(|| &self.packs()[entry.pack])
     }
 
@@ -723,7 +734,9 @@ impl Host {
         if entry.mounted {
             None
         } else if self.place.sources.iter().any(|of| of == pack) && self.is_a_fact(name) {
-            let why = self.place.taken_for_source.as_deref().unwrap_or_default();
+            let why = self.place.rare.as_ref();
+            let why = why.and_then(|rare| rare.taken_for_source.as_deref());
+            let why = why.unwrap_or_default();
             Some(format!(
                 "it is of the pack `{pack}`, which is read as the source of `cotl serve`, and of its facts a source gives streams alone{why}"
             ))
@@ -763,14 +776,14 @@ impl Host {
 
     /// Why an action of this name is not there, where the host left its pack out.
     pub(crate) fn gave_way(&self, action: &str) -> Option<&str> {
-        let mut left = self.place.gave_way.iter();
+        let mut left = self.place.rare.as_ref()?.gave_way.iter();
         left.find(|(name, _)| name == action)
             .map(|(_, why)| why.as_str())
     }
 
     /// Takes what is said beside a missing fact of a source ([`Self::left_out`]).
     pub(crate) fn say_why_a_source(&mut self, why: String) {
-        self.place.taken_for_source = Some(why);
+        self.place.rare.get_or_insert_default().taken_for_source = Some(why);
     }
 
     /// The place keeps nothing from here on.

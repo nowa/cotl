@@ -12,6 +12,8 @@
 
 mod steps;
 
+use std::rc::Rc;
+
 use crate::tables::HashMap;
 
 use super::code::{
@@ -698,7 +700,14 @@ impl<'a> Maker<'a> {
         let facts = &mut self.program.facts;
         *self.facts.entry(entry).or_insert_with(|| {
             facts.push(self.form.facts[at as usize].clone());
-            facts.len() as u32 - 1
+            let number = facts.len() as u32 - 1;
+            if let Some(reaching) = &self.form.reaching
+                && let Some((_, params)) = reaching.0.iter().find(|(fact, _)| *fact == at)
+            {
+                let reaching = self.program.reaching.get_or_insert_default();
+                reaching.0.push((number, Rc::clone(params)));
+            }
+            number
         })
     }
 

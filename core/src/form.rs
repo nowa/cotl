@@ -10,6 +10,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::failure::{Failure, FailureCode};
+use crate::fits::Reaching;
 use crate::functions::{FUNCTIONS, KindSet};
 use crate::head::ActionHead;
 use crate::kinds::Known;
@@ -899,6 +900,8 @@ pub(crate) struct Form {
     pub(crate) pack_actions: Vec<PackAction>,
     /// The names of the facts that the file reads.
     pub(crate) facts: Vec<Box<str>>,
+    /// Those of them that take an address, at a place that names its hosts.
+    pub(crate) reaching: Option<Box<Reaching>>,
     /// The arguments that uses of facts leave out, in the order of the nodes: each
     /// stands in the form as `none`, and is none that the file writes.
     pub(crate) left_out: Vec<At>,

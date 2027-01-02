@@ -1461,6 +1461,9 @@ impl Doing<'_> {
             self.facts.fact(name, &[])?
         } else {
             let args = self.v.some(ins.b, ins.c as usize);
+            if let Some(reaching) = self.program.reaching.as_deref() {
+                fits::reach(Some(reaching), (ins.d, name), args, self.work)?;
+            }
             value::hand_out(args.iter(), self.work)?;
             let given = self.facts.fact(name, args);
             self.v.empty(ins.b, ins.c as usize);

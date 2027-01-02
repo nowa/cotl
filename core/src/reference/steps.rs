@@ -1366,7 +1366,9 @@ impl Machine {
                     Err(failure) => return self.failed(cx, counts, failure),
                 }
             }
-            Step::ForStream { args, take, .. } => {
+            Step::ForStream {
+                fact, args, take, ..
+            } => {
                 // The arguments of the fact and the number of `take` are computed once.
                 let mut given = Vec::with_capacity(args.len());
                 for arg in args {
@@ -1389,7 +1391,9 @@ impl Machine {
                     None => None,
                 };
                 // They go to the host when it is asked for the first element.
-                if let Err(failure) = value::hand_out(given.iter(), cx.work) {
+                let of = (*fact, &*cx.form.facts[*fact as usize]);
+                let held = fits::reach(cx.form.reaching.as_deref(), of, &given, cx.work);
+                if let Err(failure) = held.and_then(|()| value::hand_out(given.iter(), cx.work)) {
                     return self.failed(cx, counts, failure);
                 }
                 self.push(Doing::Stream(Streaming {

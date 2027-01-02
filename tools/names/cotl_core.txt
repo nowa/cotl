@@ -43,6 +43,13 @@ cotl_core::ActionHead: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::ActionHead: name: String
 cotl_core::ActionHead: params: Vec<HeadParam>
 cotl_core::ActionHead: struct, may grow
+cotl_core::Address: behind: &'a str
+cotl_core::Address: fn has_default_port(&self) -> bool
+cotl_core::Address: host: &'a str
+cotl_core::Address: is Clone, Copy, Debug, Eq, PartialEq, Send, Sync
+cotl_core::Address: is_secure: bool
+cotl_core::Address: port: u16
+cotl_core::Address: struct, may grow
 cotl_core::Ahead: impl Zone for Ahead
 cotl_core::Ahead: is Clone, Copy, Debug, Default, Eq, PartialEq, Send, Sync
 cotl_core::Ahead: struct Ahead(pub i32)
@@ -97,6 +104,7 @@ cotl_core::Code: BadAnswer
 cotl_core::Code: BadArguments
 cotl_core::Code: BadExample
 cotl_core::Code: BadKind
+cotl_core::Code: BadUri
 cotl_core::Code: ComparedSignature
 cotl_core::Code: Cycle
 cotl_core::Code: DeferLast
@@ -497,6 +505,7 @@ cotl_core::Place: fn limits(&self) -> Limits
 cotl_core::Place: fn mounts(&self, name: &str) -> bool
 cotl_core::Place: fn name(&self) -> &str
 cotl_core::Place: fn packs(&self) -> &[String]
+cotl_core::Place: fn reaches<'a>(&self, address: &'a str) -> Fallible<Address<'a>>
 cotl_core::Place: fn units(&self) -> Option<u64>
 cotl_core::Place: is Clone, Debug, Eq, PartialEq, Send, Sync
 cotl_core::Place: struct
