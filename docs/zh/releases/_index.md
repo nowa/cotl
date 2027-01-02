@@ -7,6 +7,19 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.7-alpha.3
+
+2027 年 1 月 2 日。
+
+### 宿主新增
+
+- **`http` 能力包**（见 [http 能力包](../reference/standard-packs.md#http-能力包)）。`cotl run` 与 `cotl serve` 都可以使用 `http.get`、`http.bytes`、`http.send` 与 `http.save`。请求由宿主自己发送，挂载点用 `hosts` 限定可以访问的主机。你自己名为 `http` 的能力包，或含有这些名称之一的能力包，会取代它，原来使用它的文件照常运行。
+
+### 变更
+
+- **工具为 `https` 引入了外部 crate：** `rustls` 与 `ring`，因此 `cargo install cotl` 需要 C 编译器。加上 `--no-default-features` 时两者都不编译，工具不支持 `https`。
+- **脚本的启动时间** 在测量所用的机器上增加约 9 微秒：程序变大，系统加载时要填写的地址更多。不访问网络的脚本不读取证书，占用的内存也不增加。
+
 ## 0.2.7-alpha.2
 
 2027 年 1 月 2 日。

@@ -61,7 +61,13 @@ let GLIBC = "2.35"
 
 # The libraries that a program may ask for, each a part of the system.
 let OF_LINUX = ["ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1", "libc.so.6", "libgcc_s.so.1", "libm.so.6"]
-let OF_MACOS = ["/usr/lib/libSystem.B.dylib", "/usr/lib/libiconv.2.dylib"]
+# The two frameworks are those of the keychains, which hold the roots for `https`.
+let OF_MACOS = [
+  "/usr/lib/libSystem.B.dylib",
+  "/usr/lib/libiconv.2.dylib",
+  "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+  "/System/Library/Frameworks/Security.framework/Versions/A/Security",
+]
 
 # What the program is tried with: a file is written, a program reads it, and its words come back.
 let TRIED = "action main() {
@@ -339,13 +345,18 @@ action _licenses(folders: list) {
   let rustc = slice(cargo, 0, len(cargo) - 1) + ["rustc"]
   proc.read rustc + ["--print", "sysroot"] folder=repo as toolchain
   proc.read cargo + ["metadata", "--format-version", "1", "--locked"] folder=repo as told
-  let others = [p for p in json.parse(told).packages where p.source != none]
+  # Of these the ones that are in what is built: others are for the build, for tests or for a system
+  # that has no archive.
+  let built = ["tree", "--locked", "-p", "cotl", "-p", "cotl-c", "-e", "normal", "--prefix", "none", "-f", "{p}"] + flat([["--target", target] for target in TARGETS])
+  proc.read cargo + built folder=repo as tree
+  let names = unique([split(line, " ")[0] for line in lines(tree) where line != ""])
+  let others = [p for p in json.parse(told).packages where p.source != none and p.name in names]
   for folder in folders {
     file.mkdir path.join([folder, "licenses"])
     for text in ["LICENSE-MIT", "LICENSE-APACHE"] { file.copy path.join([repo, text]) to=path.join([folder, text]) }
     for package in others {
       let there = path.parent(package.manifest_path)
-      let texts = [text for text in file.list(there) where text starts "LICENSE"]
+      let texts = [text for text in file.list(there) where lower(text) starts "license"]
       if texts == [] { script.fail f"{package.name} has no text of a license beside its manifest" }
       for text in texts { file.copy path.join([there, text]) to=path.join([folder, "licenses", f"{package.name}-{text}"]) }
     }

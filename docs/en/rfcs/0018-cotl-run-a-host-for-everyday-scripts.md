@@ -10,7 +10,7 @@ affects:
 
 ## Summary
 
-`cotl run` runs a file of cotl as a script: a person starts it from a shell, it starts programs and reads and writes files, and it ends with a status. It is the second host of cotl, the language of [RFC 0017](0017-a-language-for-rules-and-steps.md), and it adds nothing to the language. Its place is of level 3 of that language, so a script may loop until its work is done, take the lines of a file or of a program as they come, do one thing for several at a time, and use other files of its project. A script is an action, and the words of the command line are its arguments. A program that a script starts writes to the terminal while it runs; a script that wants what a program says asks with another action, which gives the text. A program that ends with a status other than 0 fails its step, and a failure that no step takes is the status of the script. The programs that a run started and the temporary files that it made end with the run. Since the file is cotl, all of it is read before its first step is done, a tool lists the programs it may start and the files it may write, and a dry run works it out with nothing started. What the packs hold is set by a measurement of forty everyday scripts written again in cotl. Version 0 has no rules and no pack for the network, and runs on Linux and macOS.
+`cotl run` runs a file of cotl as a script: a person starts it from a shell, it starts programs and reads and writes files, and it ends with a status. It is the second host of cotl, the language of [RFC 0017](0017-a-language-for-rules-and-steps.md), and it adds nothing to the language. Its place is of level 3 of that language, so a script may loop until its work is done, take the lines of a file or of a program as they come, do one thing for several at a time, and use other files of its project. A script is an action, and the words of the command line are its arguments. A program that a script starts writes to the terminal while it runs; a script that wants what a program says asks with another action, which gives the text. A program that ends with a status other than 0 fails its step, and a failure that no step takes is the status of the script. The programs that a run started and the temporary files that it made end with the run. Since the file is cotl, all of it is read before its first step is done, a tool lists the programs it may start and the files it may write, and a dry run works it out with nothing started. What the packs hold is set by a measurement of forty everyday scripts written again in cotl. Version 0 has no rules, and runs on Linux and macOS.
 
 ## Motivation
 
@@ -172,7 +172,7 @@ A script says `stay=true` or `keep=true` where it wants otherwise. So `defer` is
 
 ### What a host for scripts leaves out
 
-The packs hold what at least three of the forty measured programs used, and what those need. Anything else is a program away: a script that wants an archive starts `tar`, and one that wants a page starts `curl`. The facts of the script and of its machine are the exception. The count could not tell them from the names that a program gives, and they are what a script cannot learn without starting a program. The hash of a file and the lines that come one at a time are here by another count, that of the 119 Python scripts: two of the forty programs asked for a hash, and 38 of those 119 import `hashlib`.
+The packs hold what at least three of the forty measured programs used, and what those need. Anything else is a program away: a script that wants an archive starts `tar`. The facts of the script and of its machine are the exception. The count could not tell them from the names that a program gives, and they are what a script cannot learn without starting a program. The hash of a file and the lines that come one at a time are here by another count, that of the 119 Python scripts: two of the forty programs asked for a hash, and 38 of those 119 import `hashlib`.
 
 ## Specification
 
@@ -325,11 +325,11 @@ What `main` returns is not used.
 #### The place
 
 ```json
-{"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"],
+{"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask", "http"],
  "only": ["clock.now", "env", "env.names",
           "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines",
           "file.bytes", "file.sha256", "file.hmac_sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
-          "proc.*", "out.*", "script.*", "ask.*"],
+          "proc.*", "out.*", "script.*", "ask.*", "http.*"],
  "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
 ```
 
@@ -490,6 +490,73 @@ action clean(folder, yes: bool = false) {
 - **A dry run** asks nothing and prints the call as any other; `--assume` says what `ask.text` gives, with `\n` where an answer has several lines. **A recording** has the answers, with the text that was typed, and a replay asks nothing.
 - The effect of both is `asks`. `cotl serve` does not have this pack: nobody is there who could answer.
 
+#### The pack http
+
+| Name | Is | Gives |
+|---|---|---|
+| `http.get` | An action, its main parameter `url` | `{status, url, headers, body}`, with a text as the `body` |
+| `http.bytes` | An action, its main parameter `url` | As `http.get`, with bytes as the `body` |
+| `http.send` | An action, its main parameter `url` | As `http.get` |
+| `http.save` | An action, its main parameter `url` | `{status, url, headers, size}`; the content is written to the file `to` |
+
+| Parameter | Of | Type | Meaning |
+|---|---|---|---|
+| `url` | each | a text, `"format": "uri"` | The address, in the form that RFC 0017 gives under `hosts`, at a place without `hosts` as well. |
+| `headers` | each | a record | The headers of the request, each a text. One that is `none` is as one that is not written. |
+| `method` | `send`, `save` | `"POST"`, `"PUT"`, `"PATCH"` or `"DELETE"` | Without it `POST`, and `GET` for `http.save` without a body. |
+| `body` | `send`, `save` | a text or bytes | What is sent, as it is. |
+| `json` | `send`, `save` | any value | What is sent, as the text that `json.text` gives. Not beside `body`. |
+| `ok` | each | a list of ints | The statuses that are no failure, beside 200 to 299. |
+| `most` | each | an int | The most bytes that the body of the answer may have, 0 or more. One that has more fails with `out_of_range`. Without it `http.save` has no limit, and the others have that of a value, past which they fail with `limit`. |
+| `within` | each | a duration | The longest that the step may take, from the look-up of the host to the end of the answer, with every redirect. Without it 60 seconds, and 10 minutes for `http.save`. |
+| `invalid` | `get`, `send` | `"replace"` | What is no UTF-8 in the body becomes U+FFFD. Without it the step fails with `not_text`. |
+| `to` | `save` | a text | The file. |
+| `sha256` | `save` | a text | The SHA-256 that the content must have, as 64 hexadecimal digits, small or capital. |
+| `mode` | `save` | a text | The bits of the mode of the file, as `mode` of `file.write`. |
+
+- **Effects.** `http.get` and `http.bytes` have `fetches`, `http.send` has `sends`, and `http.save` has `fetches` and `writes`, and `sends` as well where `body`, `json` or `method` is written. An address may carry something out too, so what the list says of where the address comes from counts beside the label.
+- **A text and bytes are two actions.** The type of a result does not turn on an argument. So a text given to `gzip.decode`, or bytes given to `json.parse`, is an error when the file is read. Bytes that come as the answer to what was sent go to a file by `http.save`.
+- **The headers of a request.** Capital and small letters are the same in a name, and a name that is written twice fails with `bad_arguments`. So do `host`, `connection`, `content-length`, `expect`, `keep-alive`, `proxy-authorization`, `proxy-connection`, `te`, `trailer`, `transfer-encoding` and `upgrade`, which are the host's, a name that is no name of a header, and a value with a carriage return, a line feed or another control character than the tab. Without `user-agent` it is `cotl/VERSION`. Without `content-type` it is `application/json` for `json`, `text/plain; charset=utf-8` for a text and `application/octet-stream` for bytes.
+- **The headers of an answer** have small letters in their names. Headers of one name are joined by `, ` in their order. Those of `set-cookie` are joined by a line feed, since a value of it may hold a comma: `lines(got.headers["set-cookie"] ?? "")` gives each. What is no UTF-8 in a value becomes U+FFFD.
+- **Compression.** A request asks for none, and an answer is not decompressed. A file that writes `accept-encoding` itself takes the content with `http.bytes` and gives it to `gzip.decode` or `zstd.decode`.
+- **An answer that is a failure.** Where the status is none that is taken, the step fails with `http_status`. `failed.result` has `status`, `url`, `headers` and `body`. The `body` is a text for each of the four: the first 64 KiB, in which what is no UTF-8 becomes U+FFFD.
+- **Redirects.** A request that is a `GET` without a body follows the `location` of a 301, 302, 303, 307 and 308, up to ten times, and then fails with `http_status`. It does not where the status is in `ok`: the file then reads `got.headers.location` itself. Nor does it where the answer has no `location`, and the status then decides. `url` of the result is the last address. Any other request follows none, and a status from 300 on is for `ok` to take.
+  - A `location` that is relative is completed by the address before. The whole address is held to the form of `url`, and to the `hosts` of the place where it has them. Where it does not fit, the step fails with `refused`, with the host alone in its message, and nothing is asked there.
+  - Where the scheme, the host or the port is another than that of the address before, of `headers` only `accept`, `accept-encoding`, `accept-language` and `user-agent` are sent from then on, also where a later redirect leads back. So the new host gets neither `authorization` and `cookie` nor a key in another header, as `x-api-key`. From `https` to `http` on the same host is another. An address without a port has the default port of its scheme here, so `https://example.com` and `https://example.com:443` are the same.
+  - All the requests have one `within` together.
+- **What is held before anything is asked.** An address, a header, a `method`, a `sha256` or a `most` that does not fit fails with `bad_arguments`, and no request goes out.
+- **A connection is kept and used again** for later requests of the host, where the scheme, the host, the port and the proxy are the same. That changes how long a request takes and nothing else. The uses of a call with `parallel` have connections of their own. The other side may have closed a connection that was kept, and so:
+  - A `GET` without a body that went out on a kept connection, which broke before any byte of an answer came, is sent once more, on a new one.
+  - Nothing else is sent again, and the step fails with `unreachable`: where a new connection broke, where a part of an answer had come, where the request has a body, and where its `method` is not `GET`. Whether the other side has done what was asked is then not known, and whether to ask again is for the file to say, as with `retry`.
+- **`http.save`** writes to a file for the time being in the folder of `to`, and gives it the name of `to` once all of it has come and `sha256` fits. Where the step fails, is late, or its run is ended, that file is removed, and the one under `to` is as it was. A content that does not fit `sha256` fails with `bad_input`.
+- **Not in it:** HTTP/2, a request with `HEAD`, the keeping of cookies, forms and bodies of several parts, WebSocket, an answer that comes piece by piece, a certificate of the client, and a proxy by SOCKS.
+
+A script that saves the source of the newest release of a repository. It asks with `GITHUB_TOKEN` where that is set. The host of both addresses is written, so the token goes to `api.github.com` alone:
+
+```text
+# Downloads the source of the newest release of a repository.
+action main(repo: text, to: text = "release.tar.gz") {
+  let api = f"https://api.github.com/repos/{repo}"
+  let token = env("GITHUB_TOKEN")
+  let auth = {authorization: if token == none then none else f"Bearer {token}"}
+  http.get f"{api}/releases/latest" headers=auth within=20s retry 2 wait 5s as got else {
+    fail f"no release of {repo}: {failed.message}"
+  }
+  let tag = json.parse(got.body).tag_name
+  http.save f"{api}/tarball/{url.encode(tag)}" to=to headers=auth as saved
+  out.print f"{tag}: {saved.size} bytes"
+}
+
+example {repo: "o/r", "http.get": {body: '{"tag_name": "v1"}'}, "http.save": {size: 9}} gives ["http.get", {"http.save": {url: "https://api.github.com/repos/o/r/tarball/v1"}}, {"out.print": {text: "v1: 9 bytes"}}]
+example {repo: "o/r", "http.get": fails "api.github.com answered 404"} fails "no release of o/r: api.github.com answered 404"
+```
+
+- **Protocol and certificates.** The host sends the requests itself and starts no program for them: by HTTP/1.1, and for `https` by TLS 1.2 or 1.3. A certificate is always held to account, and nothing turns that off. The roots are those of the system: on Linux its file of certificates, and on macOS those of its keychains—the roots of the system, and those that the person or an administrator has added and trusts for SSL, without those that one of them has marked as not trusted. A certificate that is trusted for one host, one program or one use of its key alone is none of them. With the variable `SSL_CERT_FILE` they are those of that PEM file alone. Where no root is found, a request by `https` fails with `unreachable`, and the message names `SSL_CERT_FILE`.
+- **A proxy** is named by a variable of the environment, as `http://HOST:PORT`, with `USER:PASSWORD@` before the host where it needs one. Without a port it is 80.
+  - A request by `http` goes by `http_proxy` in small letters alone: the `HTTP_PROXY` of a CGI program is what the other side wrote in the header `Proxy`. One by `https` goes by `https_proxy`, or else by `HTTPS_PROXY`, and reaches its host by `CONNECT`, so that the proxy does not see what is said.
+  - `no_proxy`, or else `NO_PROXY`, lists the hosts that are reached without it, with commas between them: a name, which stands for the names below it as well, an IP address, a range as `10.0.0.0/8`, or `*` for all. `localhost`, `127.0.0.0/8` and `[::1]` never go by a proxy.
+  - `hosts` is held to the host that is asked, and not to the proxy: that is named by the one who runs the script.
+
 #### Packs from a program
 
 A pack may come from a program, which the pack's file names in `program`. A script uses its actions as it uses those of this host.
@@ -537,8 +604,11 @@ action main(customer) {
 | `io` | The system refused something else. The message is the system's. | No |
 | `cancelled` | The person said no to `ask.confirm`, or took a question back with Ctrl+D. | Yes |
 | `lost` | With `--parallel processes`, the process that did a use ended by a fault, or wrote what the host could not read. | Yes |
+| `http_status` | The status of an answer is none that is taken. | No |
+| `unreachable` | No whole answer came: the host was not found or not reached, the proxy did not pass it on, its certificate was not accepted, the answer was not HTTP/1.1, or the connection broke. | No |
 
 - The message of `exit`, `signal` and `late` names the program, and none of its arguments.
+- The messages of `http_status` and `unreachable`, and that of `refused` for a host that is not in `hosts`, name the host and nothing else of the address, and no header: a key may stand there.
 - `bad_arguments`, `refused` and `limit` are those of RFC 0017.
 - **A text for a shell with a value inside it.** A written command, in `command` or in `pipe`, whose program is `sh`, `bash`, `zsh`, `dash` or `fish`, with `-c` and then a text with values, is an error when the file is read, `shell_placeholder`, as in cotty. Its `hint` shows the value handed over as an argument of its own: `["sh", "-c", "grep \"$1\" notes", "sh", word]`.
 
@@ -698,7 +768,7 @@ $ sed -n 2,5p last.rec
 | `gzip.decompress(b)`, `zlib.decompress(b)` | `gzip.decode(b)`, `zlib.decode(b)` |
 | `struct.unpack_from(">I", b, 16)` | `bytes.int(bytes.part(b, 16, 4), order="big")` |
 | `class`, and a function that a name holds | Not here: a record, and a function of the file |
-| `requests`, `urllib` | Not in version 0: `proc.read ["curl", "-fsS", url]` |
+| `requests.get(url)`, `requests.post(url, json=x)`, `urllib` | `http.get url as got` and `http.send url json=x as got`, and then `got.body` |
 | `sys.exit(2)`, `parser.error(…)` | `script.fail "why" status=2` |
 
 ### Detection and fallback
@@ -722,11 +792,10 @@ A test with a server of its own. The server is ended and the log is removed howe
 action main(port: int = 8080) {
   file.temp prefix="e2e-" as log
   proc.start ["./server", "--port", text(port)] to=log errors="output"
-  proc.run ["curl", "-fsS", "-o", "/dev/null", f"http://localhost:{port}/health"] errors="drop"
-    retry 20 wait 250ms else {
-      out.error file.read(log)
-      fail "the server did not come up"
-    }
+  http.get f"http://localhost:{port}/health" retry 20 wait 250ms else {
+    out.error file.read(log)
+    fail "the server did not come up"
+  }
   proc.run ["npm", "test"] env={BASE_URL: f"http://localhost:{port}"}
 }
 ```
@@ -997,6 +1066,12 @@ The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, 
 
 - **A script can do what the person can.** It starts any program, and a program is outside anything that the host could refuse. So the host prevents nothing here, and says so.
 - **A pack from a program** gives a script nothing that `proc.start` would not. Where a person takes `proc` away with `--place`, a script brings no pack either: only `--pack` mounts one there.
+- **The pack `http`.**
+  - An address is read once: the host that is held to `hosts` is the one that is then reached, that stands in the request and that the certificate is held to. It is the name and not the address that it leads to: where a name of `hosts` leads is up to who has that domain.
+  - An address or a header with a carriage return, a line feed or a NUL is refused before anything goes out, so that none can put in another header or another request.
+  - The headers of an answer have 256 KiB together at most, and its body is held to `most` or to the limit of a value. An answer that says its length in two ways is not taken.
+  - A kept connection is used again only where the scheme, the host, the port and the proxy are the same. A run may use one that another run of the same host left. A connection stands for nobody: a key stands in the headers of each request and nowhere else.
+  - A recording has the headers of the requests, as it has the variables of the environment, and the person alone can read it.
 - **What is offered is knowing ahead.** The whole file is read before a step is done. `cotl effects` lists what it may start, write and remove, with what each argument is computed from and what decides whether it happens. It does not say what the file does with these, nor what a program that is started does. `cotl run --dry-run` shows the calls for one command line. An agent that wrote a script, and a person who took one from elsewhere, can read these first.
 - **A value is one argument.** No text reaches a shell through the host, and a text with values for a shell that the script names itself is an error when the file is read.
 - **A value that begins with `-`** is still an argument that a program may read as an option. cotty refuses such a text where a program gave it; here the words of the command line are the person's own, and passing options on is what a wrapping script is for. A text that a file or a program gave is not held to that rule in version 0, by open question 7: the one who writes the script writes `"--"` before it.
@@ -1018,7 +1093,7 @@ The crate `cotl-run` of this repository, with the tool `cotl`, which has `run`, 
 - **Lines side by side stand mixed.** A person who runs four programs at a time and wants to read what they wrote takes it with `proc.read`, or gives each a file.
 - **A program whose lines are no longer taken comes to a stop.** After a `for` that ended early it waits at its write once the system holds no more for it, and nothing says so. The guide says to give such a program a file.
 - **A script and a program can wait for each other.** Where the program waits at its write until its lines are taken, and the run waits in `proc.write` until the program reads, neither goes on. `within` ends that; taking the lines between two writes, or `to` a file, prevents it.
-- **No questions to the person,** no network, no short option beside a long one, no rules. Each is a program away or an open question, and each will be asked for.
+- **No questions to the person,** no short option beside a long one, no rules. Each is a program away or an open question, and each will be asked for.
 - **Streams of texts alone.** `proc.start`, `proc.lines`, `file.lines` and `script.lines` have to do with texts alone. Bytes come whole, by `proc.bytes`, `file.bytes` and `script.bytes`, or go from program to program through `pipe` and files.
 - **A script is slower to start than a shell's,** by the reading of the host's packs, of the whole file and of its examples. The time is measured, and stands in the verification.
 - **A recording is as large as what the run was given and what it handed on.** A script that reads a log of 1 GB line by line has a recording that is larger than the log.
@@ -1045,7 +1120,7 @@ They stand together. The second asks something of the language, and so of RFC 00
 2. **Rules in a script:** `on file.changed`, `every`, `keep`. They need a host that stays and a folder for its state. Decided on 2026-11-30: a later version, as `cotl run --stay`, after the forty units are written again. Changed on 2026-12-29: such a script is a file of rules, run by `cotl serve FILE`, which has `file.changed` as an event of its own ([RFC 0019](0019-cotl-serve-a-host-for-rules.md#files-that-change)).
 3. **A file that uses another.** Decided on 2026-11-29, in RFC 0017: `use`. Four of the ten Python units took functions from other files of their project, and 30 of the 119 fetched Python scripts change `sys.path` for it.
 4. **Steps side by side, and a program's output piece by piece.** Decided on 2026-11-29 that both are specified; RFC 0017 has the call for each element and the stream. Decided the same day for this host, as they were proposed: the lines of programs side by side stand mixed, and such a program has no standard input; a program whose lines are read is started with `output="read"` and read with `proc.lines`; `file.sha256` is here, and no hash of a text; and this place sets no limit of work.
-5. **A pack for the network.** Decided on 2026-11-29: version 0 has none, and a script starts `curl`. A later version needs TLS, and so a decision on a dependency by the [engineering](https://nowa.im/cotty/handbook/engineering/) rules.
+5. **A pack for the network.** Decided on 2026-11-29: version 0 has none. Decided on 2027-01-02: there is [the pack `http`](#the-pack-http), which the host does itself, with `rustls` and `ring` for TLS.
 6. **Narrowing by arguments:** only these programs, only this folder. A place can already mount less. Whether the host should refuse by arguments depends on whom that stops, since a started program is outside it. Decided on 2026-11-30: not in version 0.
 7. **A text that begins with `-`.** cotty refuses a text that a program gave as an element of a command, when it begins with `-` and no `--` stands before it. Here such a text comes from a file, from what a program wrote or from `file.glob`, and is trusted less than the person; the words of the command line are the person's own. Against the rule, a script that reads options from a file hands them on in just this way. Put off on 2026-11-30, until `cotl effects` lists the commands of a script: with it, it is counted in the forty programs how many hand such a text to a command, and how many of those mean an option. Until then this host refuses no such text. Counted on 2026-12-04 in the 80 programs that agents of two makers wrote for the forty units ([The forty units with the guide](https://nowa.im/cotty/evidence/2026-12-the-forty-units-with-the-guide/)): 24 programs hand such a text on, in 78 elements of their commands, and none of the 78 means an option; they are paths under a folder that a program named, names from a listing, the paths of a glob, and a version or a number that a program wrote. The programs that hand options on take them from the command line or from the default of a parameter. The elements were sorted by the text of the programs and then read, by one reader. Decided on 2026-12-04, with the same question of [RFC 0019](0019-cotl-serve-a-host-for-rules.md): this host refuses no such text in version 0. A value does not say where it came from, so the host cannot tell a text that a file gave from a word of the person's, which a script that hands its words on must be free to give; a value that said it would be a change of the values of the language, for every host. The one who writes the script writes `"--"` before such an element, as the guide has it, and `cotl effects` lists each command with the elements that are computed. What the count says is the cost of such a rule, should values come to say where they are from: it would refuse nothing that these programs mean.
 8. **A question to the person.** Two of the forty programs asked for a yes. Decided on 2026-11-30: `ask.confirm` and `ask.text`, with cotty's names and parameters, in the version after 0. Done on 2026-12-30 ([The pack ask](#the-pack-ask)).
@@ -1057,7 +1132,7 @@ They stand together. The second asks something of the language, and so of RFC 00
 
 ## Implementation
 
-A crate `cotl-run`, open source under MIT OR Apache-2.0 as the other crates of cotl: the host and its four packs. It depends on `libc`, for the groups of processes and their signals, and on no other package from outside. Its calls of the system are in one module, the only one of cotl's crates that has `unsafe`. The tool `cotl` gains `run`, `guide` and `describe place`. How the host stands on the engine is in [cotl](https://nowa.im/cotty/architecture/cotl/). This host is the first that is built: its work is step 3 of RFC 0017's order, after the reader and the values, and before anything of cotty's. Its own order:
+A crate `cotl-run`, open source under MIT OR Apache-2.0 as the other crates of cotl: the host and its four packs. It depends on `libc`, for the groups of processes and their signals, and from 2027-01-02 on `rustls` with its library `ring`, for `https` alone. Its calls of the system are in the module `sys`, the only one of this crate that has `unsafe`. The tool `cotl` gains `run`, `guide` and `describe place`. How the host stands on the engine is in [cotl](https://nowa.im/cotty/architecture/cotl/). This host is the first that is built: its work is step 3 of RFC 0017's order, after the reader and the values, and before anything of cotty's. Its own order:
 
 1. The place and the packs as data, and `cotl describe place`.
 2. The way from a command line to arguments, the usage, and its target in the fuzzer.
@@ -1131,3 +1206,4 @@ Read first: [RFC 0017](0017-a-language-for-rules-and-steps.md), [cotl](https://n
 - 2027-01-02: `proc.wait_pid` waits for a process by its number ([The pack proc](#the-pack-proc)). `proc.wait` took what `proc.start` gave and nothing else, and `proc.stop_pid` sends a signal. So a script waited for a program that another one started by a third, and by another on each system: `tail --pid` on Linux and `caffeinate -w` on macOS. It is an action of its own, since only a parent learns how a process ended, and what this one gives is not what `proc.wait` gives. The maintainer confirmed this revision on 2027-01-02.
 - 2027-01-02: Bytes can go between the host and the program of a pack without base64, where both say so ([Packs from a program](#packs-from-a-program)). It is the same as with a source, which has the reason ([RFC 0019](0019-cotl-serve-a-host-for-rules.md#revisions)). The maintainer confirmed this revision on 2027-01-02.
 - 2027-01-02: of the pack of a program the facts that are streams are mounted beside its actions ([Packs from a program](#packs-from-a-program)). A script could ask such a program for one value at a time, and had a large result as a whole or not at all. The maintainer confirmed this revision on 2027-01-02.
+- 2027-01-02: [The pack `http`](#the-pack-http) is there. A script started `curl` for the network before. A key among its arguments could be seen by the other processes of the machine, a place that took `curl` took any address and any file with it, and the body of an answer that was a failure could not be had together with its status. The maintainer confirmed this revision on 2027-01-02.

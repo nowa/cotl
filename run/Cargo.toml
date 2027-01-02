@@ -13,13 +13,24 @@ categories = ["compilers", "development-tools"]
 # The tests read the pages of the repository, which a package has not.
 exclude = ["/tests"]
 
+[features]
+# `https`, by rustls with ring, whose build needs a compiler for C. Without it a request by
+# `https` fails, and everything else is there.
+tls = ["dep:ring", "dep:rustls", "dep:webpki"]
+
 [dependencies]
 cotl-core.workspace = true
+# The messages of the pack `http`.
+cotl-http.workspace = true
 # The rules of `cotl serve`.
 cotl-rules.workspace = true
 cotl-std.workspace = true
 # For the groups of processes and their signals (RFC 0018).
 libc.workspace = true
+# TLS for the pack `http`. The three are of one tree: rustls asks for the other two.
+ring = { version = "0.17", optional = true }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["ring", "std"], optional = true }
 
 [dev-dependencies]
 # The tests run with a language that checks itself.

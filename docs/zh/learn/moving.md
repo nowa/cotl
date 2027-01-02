@@ -190,4 +190,4 @@ action serve(port: int = 8000) {
 | `struct.unpack_from(">I", b, 16)` | `bytes.int(bytes.part(b, 16, 4), order="big")` |
 | 用 `@dataclass`、`TypedDict` 或 pydantic 模型写明读入数据的字段 | `record item { name: text, size: int = 0 }`，再用 `item(json.parse(t))` 读取 |
 | 带方法的 `class`，以及把函数赋给变量传递 | 不支持：用记录表示结构化数据，直接调用文件顶层定义的函数 |
-| `requests`、`urllib` | 版本 0 暂未内置网络包：改用 `proc.read ["curl", "-fsS", url]` |
+| `requests.get(url)`、`requests.post(url, json=x)`、`urllib` | `http.get url as got` 与 `http.send url json=x as got`，再读 `got.body` |

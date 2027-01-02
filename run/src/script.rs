@@ -28,6 +28,7 @@ use cotl_std::Standard;
 use crate::apart::{self, Again, Handed, Inbox, Report, Shared, Threads, Workers};
 use crate::asks::{self, Question};
 use crate::files::ToRead;
+use crate::http::Exchange;
 use crate::lines::Lines;
 use crate::pack_programs::{self, PackProgram};
 use crate::processes::Processes;
@@ -977,6 +978,8 @@ enum Waits {
     },
     /// `ask.confirm` and `ask.text`: the line of the person at the terminal.
     Answer(Question),
+    /// A step of the pack `http`: the answer to its request.
+    Http(Box<Exchange>),
     /// An action that this host does not do itself. The program of its pack was asked
     /// for it; or, under a loop with many runs, the loop has asked the source of its
     /// events. The answer comes when that has said what became of it.
@@ -1094,6 +1097,8 @@ pub(crate) enum Reads {
     End(u32),
     /// The terminal at which the run has asked, by the number of what was asked.
     Terminal(u32),
+    /// What a step of the pack `http` reads, by the number of what was asked.
+    Http(u32),
     /// What the program of a pack wrote, by its place among those of the run.
     Pack(usize),
 }
@@ -1263,7 +1268,7 @@ fn replaces(invalid: Option<&Value>) -> bool {
 }
 
 /// A duration among the arguments: as one, or as its seconds.
-fn duration(given: Option<&Value>, name: &str) -> Fallible<Option<Duration>> {
+pub(crate) fn duration(given: Option<&Value>, name: &str) -> Fallible<Option<Duration>> {
     let seconds = seconds(given, name)?;
     // A time of nothing or less is no time, and one past `LONG` is that.
     Ok(seconds.map(|seconds| Duration::from_secs_f64(seconds.clamp(0.0, LONG))))
@@ -2358,6 +2363,7 @@ impl<'a> Script<'a> {
                 | Waits::EndPid { .. }
                 | Waits::Write { .. }
                 | Waits::Files { .. }
+                | Waits::Http(_)
                 | Waits::Answer(_)
                 | Waits::Outside => given_up(),
             };
@@ -2897,6 +2903,18 @@ impl<'a> Script<'a> {
                     Err(failure) => Did::Gave(Reply::Failed(failure)),
                 }
             }
+            "http.get" | "http.bytes" | "http.send" | "http.save" if !self.is_given(action) => {
+                let now = Instant::now();
+                let place = self.host.place();
+                match Exchange::begin(action, args, place, self.limits, &self.zone, now) {
+                    Ok(exchange) => {
+                        let waits = Waits::Http(Box::new(exchange));
+                        self.asks.push(Ask { id, waits });
+                        Did::Waits
+                    }
+                    Err(failure) => Did::Gave(Reply::Failed(failure)),
+                }
+            }
             // An action of a pack that comes from a program: the program does it.
             other if tools::from_program(self.host, other).is_some() => {
                 let pack = tools::from_program(self.host, other).map_or("", Pack::name);
@@ -3417,6 +3435,7 @@ impl<'a> Script<'a> {
                 Waits::Line { idle_at, .. } => *idle_at,
                 Waits::Write { late_at, .. } | Waits::Files { late_at, .. } => *late_at,
                 Waits::Answer(question) => question.file().is_none().then(|| now + asks::LOOK),
+                Waits::Http(exchange) => Some(exchange.due(now)),
                 Waits::Outside => None,
             }))
             .chain(self.programs.iter().filter_map(PackProgram::due))
@@ -3454,6 +3473,10 @@ impl<'a> Script<'a> {
                 }
                 Waits::Answer(_) => {
                     reads.push(Reads::Terminal(ask.id));
+                    continue;
+                }
+                Waits::Http(_) => {
+                    reads.push(Reads::Http(ask.id));
                     continue;
                 }
                 _ => continue,
@@ -3523,13 +3546,18 @@ impl<'a> Script<'a> {
                 Waits::Answer(question) if ask.id == id => question.file(),
                 _ => None,
             }),
+            Reads::Http(id) => self.asks.iter().find_map(|ask| match &ask.waits {
+                Waits::Http(exchange) if ask.id == id => exchange.reads(),
+                _ => None,
+            }),
             Reads::Pack(at) => self.programs[at].reads(),
         }
     }
 
     /// The files that are waited for until more can be written to them: the standard
     /// input of each started program that a step has more to write to, and that of the
-    /// program of a pack that has not taken all that it was told. The next turn asks
+    /// program of a pack that has not taken all that it was told, and the connection of a
+    /// request that is not sent yet, or that is still to be there. The next turn asks
     /// the step for its answer, and the program for what it says, which writes.
     pub(crate) fn writes(&self) -> Vec<BorrowedFd<'_>> {
         let mut programs: Vec<usize> = Vec::new();
@@ -3542,10 +3570,15 @@ impl<'a> Script<'a> {
         }
         let input = |program: usize| self.started[program].input();
         let of_packs = self.programs.iter().filter_map(PackProgram::writes);
+        let of_requests = self.asks.iter().flat_map(|ask| match &ask.waits {
+            Waits::Http(exchange) => exchange.writes(),
+            _ => Vec::new(),
+        });
         programs
             .into_iter()
             .filter_map(input)
             .chain(of_packs)
+            .chain(of_requests)
             .collect()
     }
 
@@ -3562,8 +3595,13 @@ impl<'a> Script<'a> {
                 }
             }
             // The next turn asks the stream for its line, which reads, the files of the
-            // step, the process whether it has ended, and the terminal for the answer.
-            Reads::File(_) | Reads::Files(_) | Reads::End(_) | Reads::Terminal(_) => {}
+            // step, the process whether it has ended, the terminal for the answer, and the
+            // connection for that of a request.
+            Reads::File(_)
+            | Reads::Files(_)
+            | Reads::End(_)
+            | Reads::Terminal(_)
+            | Reads::Http(_) => {}
             Reads::Pack(at) => self.programs[at].read(),
         }
     }
@@ -3696,6 +3734,7 @@ impl<'a> Script<'a> {
             // The programs of the step are started once its files are open, and the
             // loop above this host answers what it was asked.
             Waits::Answer(question) => turn.then(|| question.turn()).flatten(),
+            Waits::Http(exchange) => exchange.turn(self.host.place(), now),
             Waits::Files { .. } | Waits::Outside => None,
         }
     }

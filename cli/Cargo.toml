@@ -13,6 +13,11 @@ categories = ["command-line-utilities", "development-tools", "compilers"]
 # The tests read the pages of the repository, which a package has not.
 exclude = ["/tests"]
 
+[features]
+default = ["tls"]
+# `https` of the pack `http`. Its build needs a compiler for C.
+tls = ["cotl-run/tls", "dep:rustls"]
+
 [dependencies]
 cotl-core.workspace = true
 cotl-lsp.workspace = true
@@ -20,6 +25,9 @@ cotl-rules.workspace = true
 cotl-run.workspace = true
 # The text of its packs, which `cotl describe pack` prints.
 cotl-std.workspace = true
+# For the tests of `https` alone, which have a server of their own. What only tests ask for cannot
+# be left out with a feature, and would be built where there is no compiler for C.
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 
 [dev-dependencies]
 # The tests run with a language that checks itself.

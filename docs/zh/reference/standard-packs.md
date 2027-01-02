@@ -175,6 +175,73 @@ action clean(folder, yes: bool = false) {
 - **试运行**不提问，照常打印这次调用；`ask.text` 的返回值可用 `--assume` 指定，多行回答中的换行写作 `\n`。**录制**会记下回答，包括用户输入的文本；重放时不再提问。
 - 两者的 `effect` 都是 `asks`。`cotl serve` 没有这个能力包，因为它运行时没有可以回答的人。
 
+## http 能力包
+
+| 名称 | 类别 | 返回值 |
+|---|---|---|
+| `http.get` | 动作；主参数为 `url` | `{status, url, headers, body}`，`body` 是文本 |
+| `http.bytes` | 动作；主参数为 `url` | 与 `http.get` 相同，`body` 是字节 |
+| `http.send` | 动作；主参数为 `url` | 与 `http.get` 相同 |
+| `http.save` | 动作；主参数为 `url` | `{status, url, headers, size}`，内容写入文件 `to` |
+
+| 参数 | 适用动作 | 类型 | 说明 |
+|---|---|---|---|
+| `url` | 全部 | 字符串，`"format": "uri"` | 网址，写法见[挂载点](packs.md#挂载点place规范)的 `hosts`；挂载点没有写 `hosts` 时也是如此。 |
+| `headers` | 全部 | 记录 | 请求头，值是文本；值为 `none` 时视为没有写这一项。 |
+| `method` | `send`、`save` | `"POST"`、`"PUT"`、`"PATCH"` 或 `"DELETE"` | 省略时为 `POST`；`http.save` 没有正文时为 `GET`。 |
+| `body` | `send`、`save` | 文本或字节 | 正文，原样发送。 |
+| `json` | `send`、`save` | 任意值 | 正文，写成 `json.text` 给出的文本。不能与 `body` 同用。 |
+| `ok` | 全部 | 整数列表 | 除 200 至 299 之外，还有哪些状态码不算失败。 |
+| `most` | 全部 | 整数 | 应答正文最多多少字节，不能为负数，超过时以 `out_of_range` 失败。省略时，`http.save` 没有上限，其余受单个值的上限约束，超过时以 `limit` 失败。 |
+| `within` | 全部 | 时长 | 整个步骤最多用时，从查找主机到收完应答，包括所有重定向。省略时为 60 秒，`http.save` 为 10 分钟。 |
+| `invalid` | `get`、`send` | `"replace"` | 正文中不是 UTF-8 的部分替换为 U+FFFD。省略时以 `not_text` 失败。 |
+| `to` | `save` | 字符串 | 目标文件。 |
+| `sha256` | `save` | 字符串 | 内容应有的 SHA-256，64 个十六进制数字，大小写均可。 |
+| `mode` | `save` | 字符串 | 文件的权限位，与 `file.write` 的 `mode` 相同。 |
+
+- **效果。** `http.get` 与 `http.bytes` 为 `fetches`，`http.send` 为 `sends`，`http.save` 为 `fetches` 与 `writes`，写了 `body`、`json` 或 `method` 时另有 `sends`。网址的参数也可能把内容带出去，所以应当看清单中网址的来源，而不只看标签。
+- **文本与字节是两个动作。** 结果的类型不随参数变化，因此把文本交给 `gzip.decode`，或把字节交给 `json.parse`，在加载时就会报错。发送之后得到的字节用 `http.save` 存成文件。
+- **请求头。** 名称不区分大小写，同一个名称写两次以 `bad_arguments` 失败。`host`、`connection`、`content-length`、`expect`、`keep-alive`、`proxy-authorization`、`proxy-connection`、`te`、`trailer`、`transfer-encoding` 与 `upgrade` 由宿主决定，写了同样失败。名称不是合法的头名称，或者值中有回车、换行或制表符以外的其他控制字符时也是如此。没有写 `user-agent` 时为 `cotl/VERSION`。没有写 `content-type` 时，`json` 为 `application/json`，文本为 `text/plain; charset=utf-8`，字节为 `application/octet-stream`。
+- **应答头。** 名称一律为小写。同名的头按出现的顺序用 `, ` 连接；只有 `set-cookie` 用换行连接，因为它的值可能含有逗号：`lines(got.headers["set-cookie"] ?? "")` 得到每一个。值中不是 UTF-8 的部分替换为 U+FFFD。
+- **压缩。** 请求不要求压缩，应答也不解压。自己写了 `accept-encoding` 时，用 `http.bytes` 取得内容，再交给 `gzip.decode` 或 `zstd.decode`。
+- **失败的应答。** 状态码不算成功时，步骤以 `http_status` 失败。`failed.result` 有 `status`、`url`、`headers` 与 `body`；四个动作的 `body` 都是文本，取正文的前 64 KiB，不是 UTF-8 的部分替换为 U+FFFD。
+- **重定向。** 没有正文且 `method` 为 `GET` 的请求，遇到 301、302、303、307 与 308 时跟随 `location`，最多 10 次；再多时以 `http_status` 失败。状态码写在 `ok` 中时不跟随，由文件自己读取 `got.headers.location`；应答没有 `location` 时也不跟随，按状态码判断。结果的 `url` 是最后一个网址。其他请求不跟随，3xx 按 `ok` 判断。
+  - 相对的 `location` 先按前一个网址补全。补全后的网址按 `url` 的写法核对，挂载点写有 `hosts` 时再按它核对；不符合时步骤以 `refused` 失败，不发出请求，消息只写出主机名。
+  - 协议、主机、端口中任何一项与前一个网址不同时，此后 `headers` 中只继续发送 `accept`、`accept-encoding`、`accept-language` 与 `user-agent`，即使之后又回到原来的主机。`authorization` 与 `cookie` 因此不会发给新的主机，写在 `x-api-key` 等其他头里的密钥也不会。从 `https` 转到同一主机的 `http` 也算不同。没有写端口时，按协议的默认端口比较，因此 `https://example.com` 与 `https://example.com:443` 相同。
+  - 全部请求共用一个 `within`，不重新计时。
+- **核对在发出请求之前。** 网址、请求头、`method`、`sha256` 或 `most` 不合规定时，步骤以 `bad_arguments` 失败，不发出任何请求。
+- **连接会保留并复用。** 一次请求完成后，连接留给宿主之后的请求使用，只用于协议、主机、端口与代理都相同的请求。复用只影响速度，`parallel` 的各次调用各自建立连接。保留的连接可能已被对方关闭，因此：
+  - 没有正文且 `method` 为 `GET` 的请求，如果用的是保留的连接，并且在收到应答的任何一个字节之前连接就断开，宿主换一个新连接重发一次。
+  - 其他情况一律不重发，步骤以 `unreachable` 失败：新建的连接断开、应答已经到了一部分、请求带有正文，或者 `method` 不是 `GET`。这时对方是否已经处理了请求，宿主无从知道；是否再做一次由文件决定，例如写 `retry`。
+- **`http.save`。** 内容先写入与目标同目录的临时文件，全部写完、并与 `sha256` 核对之后，再改名为目标文件。失败、到时或运行被停止时删除临时文件，目标文件保持原样。与 `sha256` 不符时以 `bad_input` 失败。
+- **不包含：** HTTP/2、`HEAD` 请求、cookie 的存取、表单与多部分正文、WebSocket、逐段到达的应答、客户端证书，以及 SOCKS 代理。
+
+下载一个仓库最新发布的源代码。设置了 `GITHUB_TOKEN` 时用它请求；两个网址的主机都是写明的，因此令牌只发往 `api.github.com`：
+
+```cotl
+# Downloads the source of the newest release of a repository.
+action main(repo: text, to: text = "release.tar.gz") {
+  let api = f"https://api.github.com/repos/{repo}"
+  let token = env("GITHUB_TOKEN")
+  let auth = {authorization: if token == none then none else f"Bearer {token}"}
+  http.get f"{api}/releases/latest" headers=auth within=20s retry 2 wait 5s as got else {
+    fail f"no release of {repo}: {failed.message}"
+  }
+  let tag = json.parse(got.body).tag_name
+  http.save f"{api}/tarball/{url.encode(tag)}" to=to headers=auth as saved
+  out.print f"{tag}: {saved.size} bytes"
+}
+
+example {repo: "o/r", "http.get": {body: '{"tag_name": "v1"}'}, "http.save": {size: 9}} gives ["http.get", {"http.save": {url: "https://api.github.com/repos/o/r/tarball/v1"}}, {"out.print": {text: "v1: 9 bytes"}}]
+example {repo: "o/r", "http.get": fails "api.github.com answered 404"} fails "no release of o/r: api.github.com answered 404"
+```
+
+- **协议与证书。** 宿主自己发送请求，不启动其他程序：HTTP/1.1，`https` 使用 TLS 1.2 或 1.3。证书总是要核对，不能关闭。受信任的根证书取自系统：在 Linux 上是系统的证书文件；在 macOS 上取自钥匙串，包括系统自带的根证书，以及用户或管理员添加并设为对 SSL 信任的证书，其中被用户或管理员设为不信任的除外。只对某个主机、某个程序或某种密钥用途信任的证书不算。设置了环境变量 `SSL_CERT_FILE` 时，只用它所指的 PEM 文件。一张根证书也没有找到时，`https` 的请求以 `unreachable` 失败，消息说明可以设置 `SSL_CERT_FILE`。
+- **代理** 由环境变量指定，写作 `http://HOST:PORT`，可以带 `USER:PASSWORD@`；没有写端口时为 80。
+  - `http` 的请求只读取小写的 `http_proxy`：CGI 程序的 `HTTP_PROXY` 来自请求的 `Proxy` 头，可以由对方填写。`https` 的请求读取 `https_proxy`，没有时读取 `HTTPS_PROXY`，经 `CONNECT` 到达目标，代理因此看不到内容。
+  - `no_proxy`，没有时 `NO_PROXY`，列出不经代理的主机，以逗号分隔：主机名包括它的各级子域，也可以写 IP 地址、`10.0.0.0/8` 这样的地址段，或表示全部的 `*`。`localhost`、`127.0.0.0/8` 与 `[::1]` 总是不经代理。
+  - `hosts` 核对的是要访问的主机，不是代理：代理由运行脚本的人指定。
+
 ## 宿主错误码
 
 | 错误码 | 触发条件 | 是否不可重试（Final） |
@@ -188,7 +255,10 @@ action clean(folder, yes: bool = false) {
 | `io` | 操作系统拒绝了其他文件系统或 I/O 操作，错误消息取自系统底层提示。 | 否 |
 | `cancelled` | 用户对 `ask.confirm` 回答“否”，或按 Ctrl+D 取消了提问。 | 是 |
 | `lost` | 在 `--parallel processes` 模式下，执行调用项的 worker 子进程崩溃异常退出，或写出了宿主无法解析的响应数据。 | 是 |
+| `http_status` | 应答的状态码不算成功。 | 否 |
+| `unreachable` | 没有得到完整的应答：找不到主机、连接不上、代理不转接、证书不被接受、应答不符合 HTTP/1.1，或连接中途断开。 | 否 |
 
 - `exit`、`signal` 与 `late` 生成的错误消息中仅包含目标程序名，绝不拼接其命令行参数（以防泄露敏感参数）。
+- `http_status`、`unreachable`，以及因主机不在 `hosts` 中而得到的 `refused`，消息只写出主机，不写网址的其余部分和任何头：那里可能有密钥。
 - `bad_arguments`、`refused` 与 `limit` 的含义见[步骤与动作](steps.md)。
 - **禁止向 shell `-c` 传入带变量插值的命令文本。** 在源码字面量编写的 `command` 或 `pipe` 命令中，若目标程序为 `sh`、`bash`、`zsh`、`dash` 或 `fish`，且带有 `-c` 参数及包含插值表达式的字符串，静态检查阶段会直接报 `shell_placeholder` 错误拒绝加载，并在修复提示（`hint`）中给出通过位置参数安全传值的写法：`["sh", "-c", "grep \"$1\" notes", "sh", word]`。

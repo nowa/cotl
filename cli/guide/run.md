@@ -239,6 +239,10 @@ action out.write data
 action script.fail [message] [status=]
 action ask.confirm title
 action ask.text title [initial=] [lines=]
+action http.get url [headers=] [ok=] [most=] [within=] [invalid=]
+action http.bytes url [headers=] [ok=] [most=] [within=]
+action http.send url [method=] [body=] [json=] [headers=] [ok=] [most=] [within=] [invalid=]
+action http.save url to= [sha256=] [mode=] [method=] [body=] [json=] [headers=] [ok=] [most=] [within=]
 ```
 
 ### Programs
@@ -340,7 +344,9 @@ late          the step took longer than its within
 no_program    the program was not found, or could not be started, as in a folder that is not there;
               for a program that is not there failed.result is {exit_status: 127}, as a shell ends
 no_file       the file of from= is not there; nothing was started
-not_text      what proc.read took, or output="keep", is not UTF-8: invalid="replace" gives U+FFFD, as kept errors have it;
+http_status   the status of an answer is not 200 to 299 and not in ok=: failed.result has it
+unreachable   no whole answer came: no such host, no connection, a certificate that is not accepted
+not_text      what proc.read or http.get took, or output="keep", is not UTF-8: invalid="replace" gives U+FFFD, as kept errors have it;
               also a line that the program of a pack wrote
 io            the system refused something else, as a file of to= that cannot be made, or a
               proc.write to a program that has ended
@@ -365,6 +371,28 @@ Without a terminal, as in CI or in most tools in which an agent runs commands, b
 `not_there`. Where such a tool gives a terminal, the question waits there. Give the script a
 parameter that leaves the question out, as `action main(yes: bool = false)` with
 `if not yes { ask.confirm "Delete it?" }`.
+
+### Requests over the network
+
+- `http.get url as got` gives `{status, url, headers, body}`, and `got.body` is a text:
+  `json.parse(got.body)` reads JSON. `http.bytes` gives the body as bytes. Begin the address
+  with `https://` or `http://`, and put a part of it in by `url.encode(x)`.
+- `http.send url json=x` sends the JSON of a value, and `body=` a text or bytes. Without
+  `method=` it is a `POST`; `"PUT"`, `"PATCH"` and `"DELETE"` are the others.
+- `http.save url to=path` writes the body to a file, which has its name only once all has come.
+  With `sha256=` the content is held to that first.
+- `headers={authorization: f"Bearer {token}"}` adds headers, and one that is `none` is left
+  out. The names of `got.headers` have small letters: `got.headers["content-type"]`.
+- A status outside 200 to 299 fails the step with `http_status`, unless `ok=[404]` names it.
+  `failed.result` then has `status`, `headers` and the begin of the `body`, 64 KiB at most. Where no whole
+  answer came, the step fails with `unreachable`. `retry 3 wait 2s` asks again after either.
+- A step has 60 s in all, and `http.save` has 10 minutes: `within=5s` says another time.
+- A `GET` follows up to ten redirects. On another host the headers of the file stay behind, but for
+  `accept`, `accept-encoding`, `accept-language` and `user-agent`, so a key does not go along.
+- `http_proxy`, `https_proxy` and `no_proxy` are heeded, and `SSL_CERT_FILE` names other roots
+  than those of the system. The certificate of a host is always held to account.
+- A place may say with `hosts` which hosts a script reaches. That bounds these actions, and no
+  program that the script starts.
 
 ### Files, and what is printed
 
@@ -456,11 +484,10 @@ ends:
 action main(port: int = 8080) {
   file.temp prefix="e2e-" as log
   proc.start ["./server", "--port", text(port)] to=log errors="output"
-  proc.run ["curl", "-fsS", "-o", "/dev/null", f"http://localhost:{port}/health"] errors="drop"
-    retry 20 wait 250ms else {
-      out.error file.read(log)
-      fail "the server did not come up"
-    }
+  http.get f"http://localhost:{port}/health" retry 20 wait 250ms else {
+    out.error file.read(log)
+    fail "the server did not come up"
+  }
   proc.run ["npm", "test"] env={BASE_URL: f"http://localhost:{port}"}
 }
 ```

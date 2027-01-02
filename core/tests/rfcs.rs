@@ -82,7 +82,7 @@ fn every_block_of_cotl_in_rfc_0017_is_read() {
 
 #[test]
 fn every_block_of_cotl_in_rfc_0018_is_read() {
-    assert_eq!(read_blocks("RFC 0018", RFC_0018), 13);
+    assert_eq!(read_blocks("RFC 0018", RFC_0018), 14);
 }
 
 /// A page shows the language as `cotl fmt` lays it out (RFC 0021): each block that is
@@ -108,7 +108,7 @@ fn every_block_of_cotl_in_the_rfcs_is_in_the_layout() {
             held += 1;
         }
     }
-    assert_eq!(held, 21 + 13 + 4);
+    assert_eq!(held, 21 + 14 + 4);
 }
 
 /// The vectors of RFC 0021: each row of its table is a text of one line with its
@@ -200,7 +200,7 @@ fn every_block_of_cotl_finds_its_names_at_its_level() {
             counts[usize::from(script)] += 1;
         }
     }
-    assert_eq!(counts, [19, 15]);
+    assert_eq!(counts, [19, 16]);
 }
 
 /// A script of the RFCs that has a `while` is refused where a place of cotty would read it:
@@ -262,7 +262,7 @@ fn no_text_that_is_made_of_the_blocks_makes_the_reader_fail() {
             }
         }
     }
-    assert_eq!(read, 34 * 200 * 3);
+    assert_eq!(read, 35 * 200 * 3);
 }
 
 /// The values of the table of test vectors of RFC 0017: the first cell of each row.

@@ -18,6 +18,7 @@ fn main() {
             (&read("packs/out.json"), "OUT"),
             (&read("packs/script.json"), "SCRIPT"),
             (&read("packs/ask.json"), "ASK"),
+            (&read("packs/http.json"), "HTTP"),
         ],
         &read("place.json"),
     );

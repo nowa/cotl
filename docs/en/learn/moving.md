@@ -190,4 +190,4 @@ action serve(port: int = 8000) {
 | `struct.unpack_from(">I", b, 16)` | `bytes.int(bytes.part(b, 16, 4), order="big")` |
 | `@dataclass`, `TypedDict`, a model of pydantic, for the fields of what was read | `record item { name: text, size: int = 0 }`, whose name then reads a value |
 | `class` with methods, and a function that a name holds | Not here: a record, and a function of the file |
-| `requests`, `urllib` | Not in version 0: `proc.read ["curl", "-fsS", url]` |
+| `requests.get(url)`, `requests.post(url, json=x)`, `urllib` | `http.get url as got` and `http.send url json=x as got`, and then `got.body` |

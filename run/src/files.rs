@@ -707,7 +707,7 @@ impl Pattern {
 }
 
 /// A mode as a script writes it, in octal digits: `"644"`.
-fn mode_of(written: &str) -> Fallible<u32> {
+pub(crate) fn mode_of(written: &str) -> Fallible<u32> {
     octal(written).ok_or_else(|| {
         Failure::new(
             FailureCode::BadArguments,
@@ -744,22 +744,97 @@ fn beside(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.{:016x}.cotl", nonce()))
 }
 
-/// `file.write`: the file holds the text, or the bytes. Without `append`, it is written beside the
-/// file and put in its place, so that no reader sees half of it.
-pub(crate) fn write(path: &str, bytes: &[u8], append: bool, mode: Option<&str>) -> Fallible<()> {
-    let mode = mode.map(mode_of).transpose()?;
-    // Where the path is a link, the file that it leads to is the one written.
-    let target = match fs::symlink_metadata(path) {
-        Ok(about) if about.file_type().is_symlink() => {
-            fs::canonicalize(path).map_err(|error| failed(path, &error))?
+/// A file that is written beside its place and put there once it is whole, so that no reader
+/// sees half of it. Where it is let go before, nothing of it is left.
+#[derive(Debug)]
+pub(crate) struct Whole {
+    /// The path as the step has it.
+    path: String,
+    target: PathBuf,
+    /// The file beside it, with its path, until it is put in its place.
+    beside: Option<(File, PathBuf)>,
+}
+
+impl Whole {
+    pub(crate) fn begin(path: &str, mode: Option<&str>) -> Fallible<Self> {
+        let mode = mode.map(mode_of).transpose()?;
+        let target = leads_to(path)?;
+        if target.is_dir() {
+            return Err(io_failure(format!("{path} is a folder, and no file")));
         }
-        _ => PathBuf::from(path),
-    };
-    // A file that is given a mode has it before it holds the text, and a new one is
-    // made with no more than it: the text is never in a file that more may read than
-    // the mode says.
-    let exact = |file: &File, mode: u32| file.set_permissions(fs::Permissions::from_mode(mode));
+        // A file that was there keeps its mode, and a new one has the system's.
+        let kept = fs::metadata(&target)
+            .ok()
+            .map(|about| about.mode() & 0o7777);
+        let wanted = mode.or(kept);
+        let whole = beside(&target);
+        let mut options = File::options();
+        options.write(true).create_new(true);
+        if wanted.is_some() {
+            // For the person alone, until it has its mode.
+            options.mode(0o600);
+        }
+        let file = options.open(&whole).map_err(|error| unmade(path, &error))?;
+        let begun = Self {
+            path: path.to_owned(),
+            target,
+            beside: Some((file, whole)),
+        };
+        if let (Some(mode), Some((file, _))) = (wanted, &begun.beside) {
+            exact(file, mode).map_err(|error| unmade(path, &error))?;
+        }
+        Ok(begun)
+    }
+
+    pub(crate) fn write(&mut self, bytes: &[u8]) -> Fallible<()> {
+        let Some((file, _)) = &mut self.beside else {
+            return Ok(());
+        };
+        file.write_all(bytes)
+            .map_err(|error| unmade(&self.path, &error))
+    }
+
+    /// Puts it in its place.
+    pub(crate) fn place(mut self) -> Fallible<()> {
+        let Some((_, whole)) = &self.beside else {
+            return Ok(());
+        };
+        fs::rename(whole, &self.target).map_err(|error| unmade(&self.path, &error))?;
+        self.beside = None;
+        Ok(())
+    }
+}
+
+impl Drop for Whole {
+    fn drop(&mut self) {
+        if let Some((_, whole)) = &self.beside {
+            let _ = fs::remove_file(whole);
+        }
+    }
+}
+
+/// The file that is written at a path: where that is a link, the one that it leads to.
+fn leads_to(path: &str) -> Fallible<PathBuf> {
+    match fs::symlink_metadata(path) {
+        Ok(about) if about.file_type().is_symlink() => {
+            fs::canonicalize(path).map_err(|error| failed(path, &error))
+        }
+        _ => Ok(PathBuf::from(path)),
+    }
+}
+
+/// A file that is given a mode has it before it holds the text, and a new one is made with no
+/// more than it: the text is never in a file that more may read than the mode says.
+fn exact(file: &File, mode: u32) -> io::Result<()> {
+    file.set_permissions(fs::Permissions::from_mode(mode))
+}
+
+/// `file.write`: the file holds the text, or the bytes. Without `append`, it is written whole
+/// and put in its place.
+pub(crate) fn write(path: &str, bytes: &[u8], append: bool, mode: Option<&str>) -> Fallible<()> {
     if append {
+        let mode = mode.map(mode_of).transpose()?;
+        let target = leads_to(path)?;
         let mut options = File::options();
         options.create(true).append(true);
         if let Some(mode) = mode {
@@ -774,34 +849,9 @@ pub(crate) fn write(path: &str, bytes: &[u8], append: bool, mode: Option<&str>) 
         })();
         return written.map_err(|error| unmade(path, &error));
     }
-    if target.is_dir() {
-        return Err(io_failure(format!("{path} is a folder, and no file")));
-    }
-    // A file that was there keeps its mode, and a new one has the system's.
-    let kept = fs::metadata(&target)
-        .ok()
-        .map(|about| about.mode() & 0o7777);
-    let wanted = mode.or(kept);
-    let whole = beside(&target);
-    let written = (|| {
-        let mut options = File::options();
-        options.write(true).create_new(true);
-        if wanted.is_some() {
-            // For the person alone, until it has its mode.
-            options.mode(0o600);
-        }
-        let mut file = options.open(&whole)?;
-        if let Some(mode) = wanted {
-            exact(&file, mode)?;
-        }
-        file.write_all(bytes)?;
-        drop(file);
-        fs::rename(&whole, &target)
-    })();
-    written.map_err(|error| {
-        let _ = fs::remove_file(&whole);
-        unmade(path, &error)
-    })
+    let mut whole = Whole::begin(path, mode)?;
+    whole.write(bytes)?;
+    whole.place()
 }
 
 /// What stands in the way at `to`: a file takes the place of a file, and of nothing

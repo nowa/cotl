@@ -135,7 +135,7 @@ $ cotl serve journal.cotl -- journalctl -f -o json
 cargo build --release -p cotl
 ```
 
-构建产物是 `target/release/cotl`。测试在 Linux 与 macOS 上运行。外部 crate 只有 `libc` 一个，用于进程组及向进程组发送信号。编译出工具后，本仓库自身的工程任务与全站校验套件均直接由 cotl 驱动（`cotl run tasks.cotl` 与 `cotl run tasks.cotl verify`）。
+构建产物是 `target/release/cotl`。测试在 Linux 与 macOS 上运行。外部 crate 有三个：`libc` 用于进程组及向进程组发送信号，`rustls` 与 `ring` 用于 `https`。`ring` 含有 C 与汇编代码，所以编译需要 C 编译器；加上 `--no-default-features` 时不需要，编译出的工具不支持 `https`。编译出工具后，本仓库自身的工程任务与全站校验套件均直接由 cotl 驱动（`cotl run tasks.cotl` 与 `cotl run tasks.cotl verify`）。
 
 ## crate 一览
 

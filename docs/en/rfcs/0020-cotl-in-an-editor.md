@@ -516,7 +516,7 @@ C  {"jsonrpc": "2.0", "method": "exit"}
 
 ## Alternatives considered
 
-- **A server on packages that exist for the protocol.** They bring the types of the whole protocol and a runtime for tasks with them, and what cotl answers is a part of it that a crate of fourteen hundred lines holds. The tool has no package from outside but `libc`, and keeps to that.
+- **A server on packages that exist for the protocol.** They bring the types of the whole protocol and a runtime for tasks with them, and what cotl answers is a part of it that a crate of fourteen hundred lines holds. The tool had no package from outside but `libc` then, and has `rustls` for `https` beside it since; the crate of the server has none.
 - **A server as a program of its own.** It would be a second thing to install and to keep at the version of the tool. As a command of the tool it reads with the reader that runs the file.
 - **Types of token of cotl's own,** as `action` and `fact`. The protocol allows them, and no theme colours a type that it does not know. An action is shown as `method` and a fact as a `variable` that is `readonly` and of the `defaultLibrary`, which themes have.
 - **Positions in UTF-8,** which the protocol lets two sides agree on. The reader counts bytes, so nothing would be converted. A client need not offer it, so the conversion to UTF-16 is needed in any case, and one way is tested and not two.

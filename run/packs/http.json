@@ -1,0 +1,125 @@
+{
+  "pack": "http",
+  "version": 0,
+  "actions": [
+    {
+      "name": "http.get",
+      "description": "Asks for an address by GET, and gives the answer with its body as a text. A status that is not taken fails the step with http_status, and the failure's result has `status`, `url`, `headers` and `body`, the first 64 KiB of it as a text. Where no whole answer comes, the step fails with unreachable.",
+      "main": "url",
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {"type": "string", "format": "uri", "description": "The address, as \"https://example.com/a?b=1\". What is no ASCII in it is written by url.encode."},
+          "headers": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "The headers of the request, each a text. One that is none is not sent. Without `user-agent`, it is cotl with its version."},
+          "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure, beside 200 to 299. A redirect whose status is among them is not followed."},
+          "most": {"type": "integer", "minimum": 0, "description": "The most bytes that the body of the answer may have. One that has more fails with out_of_range. Without it, the limit of a text, past which the step fails with limit."},
+          "within": {"type": "number", "description": "The longest that the step takes, with every redirect: a duration, as 30s, or its seconds. Past it the step fails with late. Without it, 60s."},
+          "invalid": {"enum": ["replace"], "description": "With \"replace\", U+FFFD stands where the body is no UTF-8. Without it, the step fails with not_text."}
+        },
+        "required": ["url"]
+      },
+      "gives": {
+        "type": "object",
+        "properties": {
+          "status": {"type": "integer"},
+          "url": {"type": "string", "description": "The last address, behind every redirect."},
+          "headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The headers of the answer, with names in small letters."},
+          "body": {"type": "string"}
+        },
+        "required": ["status", "url", "headers", "body"]
+      },
+      "effect": ["fetches"]
+    },
+    {
+      "name": "http.bytes",
+      "description": "Asks for an address by GET, and gives the answer with its body as bytes. It fails as http.get does.",
+      "main": "url",
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {"type": "string", "format": "uri", "description": "The address, as \"https://example.com/a?b=1\". What is no ASCII in it is written by url.encode."},
+          "headers": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "The headers of the request, each a text. One that is none is not sent. Without `user-agent`, it is cotl with its version."},
+          "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure, beside 200 to 299. A redirect whose status is among them is not followed."},
+          "most": {"type": "integer", "minimum": 0, "description": "The most bytes that the body of the answer may have. One that has more fails with out_of_range. Without it, the limit of a text, past which the step fails with limit."},
+          "within": {"type": "number", "description": "The longest that the step takes, with every redirect: a duration, as 30s, or its seconds. Past it the step fails with late. Without it, 60s."}
+        },
+        "required": ["url"]
+      },
+      "gives": {
+        "type": "object",
+        "properties": {
+          "status": {"type": "integer"},
+          "url": {"type": "string", "description": "The last address, behind every redirect."},
+          "headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The headers of the answer, with names in small letters."},
+          "body": {"type": "string", "contentEncoding": "base64"}
+        },
+        "required": ["status", "url", "headers", "body"]
+      },
+      "effect": ["fetches"]
+    },
+    {
+      "name": "http.send",
+      "description": "Sends a request that is no GET, and gives the answer with its body as a text. It follows no redirect, and fails as http.get does.",
+      "main": "url",
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {"type": "string", "format": "uri", "description": "The address, as \"https://example.com/a?b=1\". What is no ASCII in it is written by url.encode."},
+          "method": {"enum": ["POST", "PUT", "PATCH", "DELETE"], "description": "The method of the request. Without it, \"POST\"."},
+          "body": {"anyOf": [{"type": "string"}, {"type": "string", "contentEncoding": "base64"}], "description": "What is sent: a text, or bytes, as they are."},
+          "json": {"description": "What is sent, as the text that json.text gives of it. It is not given beside `body`."},
+          "headers": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "The headers of the request, each a text. One that is none is not sent. Without `user-agent`, it is cotl with its version."},
+          "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure, beside 200 to 299. A redirect whose status is among them is not followed."},
+          "most": {"type": "integer", "minimum": 0, "description": "The most bytes that the body of the answer may have. One that has more fails with out_of_range. Without it, the limit of a text, past which the step fails with limit."},
+          "within": {"type": "number", "description": "The longest that the step takes, with every redirect: a duration, as 30s, or its seconds. Past it the step fails with late. Without it, 60s."},
+          "invalid": {"enum": ["replace"], "description": "With \"replace\", U+FFFD stands where the body is no UTF-8. Without it, the step fails with not_text."}
+        },
+        "required": ["url"]
+      },
+      "gives": {
+        "type": "object",
+        "properties": {
+          "status": {"type": "integer"},
+          "url": {"type": "string", "description": "The last address, behind every redirect."},
+          "headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The headers of the answer, with names in small letters."},
+          "body": {"type": "string"}
+        },
+        "required": ["status", "url", "headers", "body"]
+      },
+      "effect": ["sends"]
+    },
+    {
+      "name": "http.save",
+      "description": "Asks for an address and writes the body of the answer to a file. The file is put in its place once all of it has come, and is as it was where the step fails. It fails as http.get does, and with bad_input where the content does not fit `sha256`.",
+      "main": "url",
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {"type": "string", "format": "uri", "description": "The address, as \"https://example.com/a?b=1\". What is no ASCII in it is written by url.encode."},
+          "to": {"type": "string", "effect": ["writes"], "description": "The file."},
+          "sha256": {"type": "string", "description": "The SHA-256 that the content must have, as 64 hexadecimal digits."},
+          "mode": {"type": "string", "description": "The mode of the file afterwards, in octal digits, as \"755\". Without it, a file that was there keeps its mode, and a new one has the system's."},
+          "method": {"enum": ["POST", "PUT", "PATCH", "DELETE"], "effect": ["sends"], "description": "The method of the request. Without it, \"GET\", and \"POST\" with a `body` or a `json`."},
+          "body": {"anyOf": [{"type": "string"}, {"type": "string", "contentEncoding": "base64"}], "effect": ["sends"], "description": "What is sent: a text, or bytes, as they are."},
+          "json": {"effect": ["sends"], "description": "What is sent, as the text that json.text gives of it. It is not given beside `body`."},
+          "headers": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "The headers of the request, each a text. One that is none is not sent. Without `user-agent`, it is cotl with its version."},
+          "ok": {"type": "array", "items": {"type": "integer"}, "description": "The statuses that are not a failure, beside 200 to 299. A redirect whose status is among them is not followed."},
+          "most": {"type": "integer", "minimum": 0, "description": "The most bytes that the body of the answer may have. One that has more fails with out_of_range. Without it, there is no limit."},
+          "within": {"type": "number", "description": "The longest that the step takes, with every redirect: a duration, as 30s, or its seconds. Past it the step fails with late. Without it, 10m."}
+        },
+        "required": ["url", "to"]
+      },
+      "gives": {
+        "type": "object",
+        "properties": {
+          "status": {"type": "integer"},
+          "url": {"type": "string", "description": "The last address, behind every redirect."},
+          "headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The headers of the answer, with names in small letters."},
+          "size": {"type": "integer", "description": "The bytes that the file has."}
+        },
+        "required": ["status", "url", "headers", "size"]
+      },
+      "effect": ["fetches"]
+    }
+  ]
+}

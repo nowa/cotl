@@ -47,8 +47,8 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 ## The place
 
 ```json
-{"place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
- "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.here", "script.cwd", "script.tool", "script.os", "script.arch"],
+{"place": "serve", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "http"],
+ "only": ["clock.*", "env", "env.names", "file.*", "proc.*", "out.*", "script.path", "script.dir", "script.here", "script.cwd", "script.tool", "script.os", "script.arch", "http.*"],
  "keeps": false, "units": 10000000, "calls": 10000, "parallel": 64,
  "limits": {"text": 67108864, "list": 1000000}}
 ```

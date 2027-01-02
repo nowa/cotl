@@ -16,6 +16,7 @@ mod asked_streams;
 mod asks;
 mod changes;
 mod files;
+mod http;
 mod kin;
 mod lines;
 mod messages;
@@ -69,7 +70,10 @@ pub const SCRIPT: &str = include_str!("../packs/script.json");
 /// The pack `ask`, as JSON: questions to the person at the terminal.
 pub const ASK: &str = include_str!("../packs/ask.json");
 
-/// The packs of this host: the standard ones, and its own five. No start reads their JSON:
+/// The pack `http`, as JSON: requests to other machines.
+pub const HTTP: &str = include_str!("../packs/http.json");
+
+/// The packs of this host: the standard ones, and its own six. No start reads their JSON:
 /// the build script of this crate did, and wrote down the Rust that makes what it found
 /// (`build.rs`).
 pub fn packs() -> Vec<Pack> {
@@ -77,7 +81,7 @@ pub fn packs() -> Vec<Pack> {
 }
 
 /// The packs of this host that came after 0.1.0.
-const LATER: [&str; 1] = ["ask"];
+const LATER: [&str; 2] = ["ask", "http"];
 /// The names that packs of 0.1.0 gained after it.
 const LATER_NAMES: [&str; 9] = [
     "env.names",
@@ -277,7 +281,9 @@ mod tests {
     fn what_is_held_ready_is_what_its_json_is_read_as() {
         let read = |text| Pack::from_json(text).expect("a pack of this host is read");
         let packs = [cotl_std::CLOCK, cotl_std::ENV, cotl_std::FILE];
-        let packs = packs.into_iter().chain([FILES, PROC, OUT, SCRIPT, ASK]);
+        let packs = packs
+            .into_iter()
+            .chain([FILES, PROC, OUT, SCRIPT, ASK, HTTP]);
         let packs: Vec<Pack> = packs.map(read).collect();
         assert!(packs_ready() == packs);
         let place = Place::from_json(PLACE).expect("the place of this crate is read");
@@ -299,7 +305,7 @@ mod tests {
         let lines = host.described_json();
         assert_eq!(
             lines[0],
-            r#"{"kind": "place", "place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"], "versions": {"clock": 0, "env": 0, "file": 0, "files": 0, "proc": 0, "out": 0, "script": 0, "ask": 0}, "only": ["clock.now", "env", "env.names", "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines", "file.bytes", "file.sha256", "file.hmac_sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp", "proc.*", "out.*", "script.*", "ask.*"], "keeps": false, "parallel": 64, "limits": {"text": 67108864, "file": 1048576, "list": 1000000, "depth": 64}}"#
+            r#"{"kind": "place", "place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask", "http"], "versions": {"clock": 0, "env": 0, "file": 0, "files": 0, "proc": 0, "out": 0, "script": 0, "ask": 0, "http": 0}, "only": ["clock.now", "env", "env.names", "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines", "file.bytes", "file.sha256", "file.hmac_sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp", "proc.*", "out.*", "script.*", "ask.*", "http.*"], "keeps": false, "parallel": 64, "limits": {"text": 67108864, "file": 1048576, "list": 1000000, "depth": 64}}"#
         );
         let names = |kind: &str| -> Vec<String> {
             lines
@@ -365,6 +371,10 @@ mod tests {
                 "script.fail",
                 "ask.confirm",
                 "ask.text",
+                "http.get",
+                "http.bytes",
+                "http.send",
+                "http.save",
             ]
         );
         assert!(names("event").is_empty());
@@ -374,9 +384,10 @@ mod tests {
     /// it is there, the pack is taken and keeps it.
     #[test]
     fn a_name_that_came_later_is_in_the_way_of_no_given_pack() {
-        let later = LATER_NAMES
-            .into_iter()
-            .chain(["ask.confirm", "ask.text", "mine.do"]);
+        let later =
+            LATER_NAMES
+                .into_iter()
+                .chain(["ask.confirm", "ask.text", "http.get", "mine.do"]);
         // A place that was written for 0.1.0 lists packs that gained a name since.
         let written = r#"{"place": "mine", "level": 2, "packs": ["env", "file", "files", "out"], "units": 1000, "calls": 10}"#;
         for name in later {
@@ -448,6 +459,7 @@ mod tests {
                 "out" => OUT,
                 "script" => SCRIPT,
                 "ask" => ASK,
+                "http" => HTTP,
                 other => panic!("an unknown pack {other}"),
             };
             let entries = text.matches("\"name\": \"").count();

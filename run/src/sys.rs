@@ -25,17 +25,20 @@
     reason = "the calls of the system are made in this module and in no other of the crate"
 )]
 
+#[cfg(all(target_os = "macos", feature = "tls"))]
+pub(crate) mod keychain;
 pub(crate) mod notices;
 
 use std::cell::Cell;
 use std::ffi::CString;
 use std::fmt;
 use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+#[cfg(any(target_os = "linux", target_os = "android"))]
+use std::os::fd::OwnedFd;
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
 use std::os::fd::RawFd;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -762,6 +765,87 @@ pub(crate) fn no_wait(file: BorrowedFd<'_>) -> io::Result<()> {
     match set {
         -1 => Err(io::Error::last_os_error()),
         _ => Ok(()),
+    }
+}
+
+/// A socket that begins to connect to an address, and whose reads and writes do not wait. It
+/// can be written once it is connected, or is not to be: [`TcpStream::take_error`] says which.
+///
+/// The standard library connects only in a call that waits.
+pub(crate) fn connects(to: &SocketAddr) -> io::Result<TcpStream> {
+    let family = match to {
+        SocketAddr::V4(_) => libc::AF_INET,
+        SocketAddr::V6(_) => libc::AF_INET6,
+    };
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    let kind = libc::SOCK_STREAM | libc::SOCK_CLOEXEC;
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "freebsd")))]
+    let kind = libc::SOCK_STREAM;
+    // SAFETY: `socket` takes no pointer.
+    let file = unsafe { libc::socket(family, kind, 0) };
+    if file == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the system has just opened this file, and nothing else has it.
+    let socket = unsafe { TcpStream::from_raw_fd(file) };
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "freebsd")))]
+    // SAFETY: `fcntl` on a file that is open, which takes no pointer with this command.
+    if unsafe { libc::fcntl(file, libc::F_SETFD, libc::FD_CLOEXEC) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    // The standard library asks for the same of a socket that it makes: a write to one that
+    // the other side has closed fails, and sends no signal. Linux is told so at each write.
+    #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+    {
+        let on: libc::c_int = 1;
+        // SAFETY: the pointer is to an `int` that outlives the call, and its size is given.
+        let set = unsafe {
+            libc::setsockopt(
+                file,
+                libc::SOL_SOCKET,
+                libc::SO_NOSIGPIPE,
+                (&raw const on).cast(),
+                size_of_val(&on) as libc::socklen_t,
+            )
+        };
+        if set == -1 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    socket.set_nonblocking(true)?;
+    // SAFETY: zeroes are an address of no family.
+    let mut room: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+    let length = match to {
+        SocketAddr::V4(to) => {
+            // SAFETY: the room is large enough for an address of each family, and lies as
+            // each of them has to.
+            let four = unsafe { &mut *(&raw mut room).cast::<libc::sockaddr_in>() };
+            four.sin_family = libc::AF_INET as libc::sa_family_t;
+            four.sin_port = to.port().to_be();
+            four.sin_addr.s_addr = u32::from_ne_bytes(to.ip().octets());
+            size_of::<libc::sockaddr_in>()
+        }
+        SocketAddr::V6(to) => {
+            // SAFETY: as above.
+            let six = unsafe { &mut *(&raw mut room).cast::<libc::sockaddr_in6>() };
+            six.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+            six.sin6_port = to.port().to_be();
+            six.sin6_flowinfo = to.flowinfo();
+            six.sin6_addr.s6_addr = to.ip().octets();
+            six.sin6_scope_id = to.scope_id();
+            size_of::<libc::sockaddr_in6>()
+        }
+    };
+    // SAFETY: the pointer is to an address of this length, which outlives the call.
+    let begun = unsafe { libc::connect(file, (&raw const room).cast(), length as libc::socklen_t) };
+    if begun == 0 {
+        return Ok(socket);
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        // It goes on, also where a signal came in between.
+        Some(libc::EINPROGRESS | libc::EINTR) => Ok(socket),
+        _ => Err(error),
     }
 }
 

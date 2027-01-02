@@ -123,11 +123,11 @@ deploy.cotl:6: not_recorded: the script calls proc.run ["make", "release"], and 
 ## 宿主环境（place）
 
 ```json
-{"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"],
+{"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask", "http"],
  "only": ["clock.now", "env", "env.names",
           "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines",
           "file.bytes", "file.sha256", "file.hmac_sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
-          "proc.*", "out.*", "script.*", "ask.*"],
+          "proc.*", "out.*", "script.*", "ask.*", "http.*"],
  "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
 ```
 

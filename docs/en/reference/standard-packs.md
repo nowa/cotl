@@ -175,6 +175,73 @@ action clean(folder, yes: bool = false) {
 - **A dry run** asks nothing and prints the call as any other; `--assume` says what `ask.text` gives, with `\n` where an answer has several lines. **A recording** has the answers, with the text that was typed, and a replay asks nothing.
 - The effect of both is `asks`. `cotl serve` does not have this pack: nobody is there who could answer.
 
+## The pack http
+
+| Name | Is | Gives |
+|---|---|---|
+| `http.get` | An action, its main parameter `url` | `{status, url, headers, body}`, with a text as the `body` |
+| `http.bytes` | An action, its main parameter `url` | As `http.get`, with bytes as the `body` |
+| `http.send` | An action, its main parameter `url` | As `http.get` |
+| `http.save` | An action, its main parameter `url` | `{status, url, headers, size}`; the content is written to the file `to` |
+
+| Parameter | Of | Type | Meaning |
+|---|---|---|---|
+| `url` | each | a text, `"format": "uri"` | The address, in the form that [Places](packs.md#places) gives under `hosts`, at a place without `hosts` as well. |
+| `headers` | each | a record | The headers of the request, each a text. One that is `none` is as one that is not written. |
+| `method` | `send`, `save` | `"POST"`, `"PUT"`, `"PATCH"` or `"DELETE"` | Without it `POST`, and `GET` for `http.save` without a body. |
+| `body` | `send`, `save` | a text or bytes | What is sent, as it is. |
+| `json` | `send`, `save` | any value | What is sent, as the text that `json.text` gives. Not beside `body`. |
+| `ok` | each | a list of ints | The statuses that are no failure, beside 200 to 299. |
+| `most` | each | an int | The most bytes that the body of the answer may have, 0 or more. One that has more fails with `out_of_range`. Without it `http.save` has no limit, and the others have that of a value, past which they fail with `limit`. |
+| `within` | each | a duration | The longest that the step may take, from the look-up of the host to the end of the answer, with every redirect. Without it 60 seconds, and 10 minutes for `http.save`. |
+| `invalid` | `get`, `send` | `"replace"` | What is no UTF-8 in the body becomes U+FFFD. Without it the step fails with `not_text`. |
+| `to` | `save` | a text | The file. |
+| `sha256` | `save` | a text | The SHA-256 that the content must have, as 64 hexadecimal digits, small or capital. |
+| `mode` | `save` | a text | The bits of the mode of the file, as `mode` of `file.write`. |
+
+- **Effects.** `http.get` and `http.bytes` have `fetches`, `http.send` has `sends`, and `http.save` has `fetches` and `writes`, and `sends` as well where `body`, `json` or `method` is written. An address may carry something out too, so what the list says of where the address comes from counts beside the label.
+- **A text and bytes are two actions.** The type of a result does not turn on an argument. So a text given to `gzip.decode`, or bytes given to `json.parse`, is an error when the file is read. Bytes that come as the answer to what was sent go to a file by `http.save`.
+- **The headers of a request.** Capital and small letters are the same in a name, and a name that is written twice fails with `bad_arguments`. So do `host`, `connection`, `content-length`, `expect`, `keep-alive`, `proxy-authorization`, `proxy-connection`, `te`, `trailer`, `transfer-encoding` and `upgrade`, which are the host's, a name that is no name of a header, and a value with a carriage return, a line feed or another control character than the tab. Without `user-agent` it is `cotl/VERSION`. Without `content-type` it is `application/json` for `json`, `text/plain; charset=utf-8` for a text and `application/octet-stream` for bytes.
+- **The headers of an answer** have small letters in their names. Headers of one name are joined by `, ` in their order. Those of `set-cookie` are joined by a line feed, since a value of it may hold a comma: `lines(got.headers["set-cookie"] ?? "")` gives each. What is no UTF-8 in a value becomes U+FFFD.
+- **Compression.** A request asks for none, and an answer is not decompressed. A file that writes `accept-encoding` itself takes the content with `http.bytes` and gives it to `gzip.decode` or `zstd.decode`.
+- **An answer that is a failure.** Where the status is none that is taken, the step fails with `http_status`. `failed.result` has `status`, `url`, `headers` and `body`. The `body` is a text for each of the four: the first 64 KiB, in which what is no UTF-8 becomes U+FFFD.
+- **Redirects.** A request that is a `GET` without a body follows the `location` of a 301, 302, 303, 307 and 308, up to ten times, and then fails with `http_status`. It does not where the status is in `ok`: the file then reads `got.headers.location` itself. Nor does it where the answer has no `location`, and the status then decides. `url` of the result is the last address. Any other request follows none, and a status from 300 on is for `ok` to take.
+  - A `location` that is relative is completed by the address before. The whole address is held to the form of `url`, and to the `hosts` of the place where it has them. Where it does not fit, the step fails with `refused`, with the host alone in its message, and nothing is asked there.
+  - Where the scheme, the host or the port is another than that of the address before, of `headers` only `accept`, `accept-encoding`, `accept-language` and `user-agent` are sent from then on, also where a later redirect leads back. So the new host gets neither `authorization` and `cookie` nor a key in another header, as `x-api-key`. From `https` to `http` on the same host is another. An address without a port has the default port of its scheme here, so `https://example.com` and `https://example.com:443` are the same.
+  - All the requests have one `within` together.
+- **What is held before anything is asked.** An address, a header, a `method`, a `sha256` or a `most` that does not fit fails with `bad_arguments`, and no request goes out.
+- **A connection is kept and used again** for later requests of the host, where the scheme, the host, the port and the proxy are the same. That changes how long a request takes and nothing else. The uses of a call with `parallel` have connections of their own. The other side may have closed a connection that was kept, and so:
+  - A `GET` without a body that went out on a kept connection, which broke before any byte of an answer came, is sent once more, on a new one.
+  - Nothing else is sent again, and the step fails with `unreachable`: where a new connection broke, where a part of an answer had come, where the request has a body, and where its `method` is not `GET`. Whether the other side has done what was asked is then not known, and whether to ask again is for the file to say, as with `retry`.
+- **`http.save`** writes to a file for the time being in the folder of `to`, and gives it the name of `to` once all of it has come and `sha256` fits. Where the step fails, is late, or its run is ended, that file is removed, and the one under `to` is as it was. A content that does not fit `sha256` fails with `bad_input`.
+- **Not in it:** HTTP/2, a request with `HEAD`, the keeping of cookies, forms and bodies of several parts, WebSocket, an answer that comes piece by piece, a certificate of the client, and a proxy by SOCKS.
+
+A script that saves the source of the newest release of a repository. It asks with `GITHUB_TOKEN` where that is set. The host of both addresses is written, so the token goes to `api.github.com` alone:
+
+```cotl
+# Downloads the source of the newest release of a repository.
+action main(repo: text, to: text = "release.tar.gz") {
+  let api = f"https://api.github.com/repos/{repo}"
+  let token = env("GITHUB_TOKEN")
+  let auth = {authorization: if token == none then none else f"Bearer {token}"}
+  http.get f"{api}/releases/latest" headers=auth within=20s retry 2 wait 5s as got else {
+    fail f"no release of {repo}: {failed.message}"
+  }
+  let tag = json.parse(got.body).tag_name
+  http.save f"{api}/tarball/{url.encode(tag)}" to=to headers=auth as saved
+  out.print f"{tag}: {saved.size} bytes"
+}
+
+example {repo: "o/r", "http.get": {body: '{"tag_name": "v1"}'}, "http.save": {size: 9}} gives ["http.get", {"http.save": {url: "https://api.github.com/repos/o/r/tarball/v1"}}, {"out.print": {text: "v1: 9 bytes"}}]
+example {repo: "o/r", "http.get": fails "api.github.com answered 404"} fails "no release of o/r: api.github.com answered 404"
+```
+
+- **Protocol and certificates.** The host sends the requests itself and starts no program for them: by HTTP/1.1, and for `https` by TLS 1.2 or 1.3. A certificate is always held to account, and nothing turns that off. The roots are those of the system: on Linux its file of certificates, and on macOS those of its keychains—the roots of the system, and those that the person or an administrator has added and trusts for SSL, without those that one of them has marked as not trusted. A certificate that is trusted for one host, one program or one use of its key alone is none of them. With the variable `SSL_CERT_FILE` they are those of that PEM file alone. Where no root is found, a request by `https` fails with `unreachable`, and the message names `SSL_CERT_FILE`.
+- **A proxy** is named by a variable of the environment, as `http://HOST:PORT`, with `USER:PASSWORD@` before the host where it needs one. Without a port it is 80.
+  - A request by `http` goes by `http_proxy` in small letters alone: the `HTTP_PROXY` of a CGI program is what the other side wrote in the header `Proxy`. One by `https` goes by `https_proxy`, or else by `HTTPS_PROXY`, and reaches its host by `CONNECT`, so that the proxy does not see what is said.
+  - `no_proxy`, or else `NO_PROXY`, lists the hosts that are reached without it, with commas between them: a name, which stands for the names below it as well, an IP address, a range as `10.0.0.0/8`, or `*` for all. `localhost`, `127.0.0.0/8` and `[::1]` never go by a proxy.
+  - `hosts` is held to the host that is asked, and not to the proxy: that is named by the one who runs the script.
+
 ## Failures of this host
 
 | Code | When | Final |
@@ -188,7 +255,10 @@ action clean(folder, yes: bool = false) {
 | `io` | The system refused something else. The message is the system's. | No |
 | `cancelled` | The person said no to `ask.confirm`, or took a question back with Ctrl+D. | Yes |
 | `lost` | With `--parallel processes`, the process that did a use ended by a fault, or wrote what the host could not read. | Yes |
+| `http_status` | The status of an answer is none that is taken. | No |
+| `unreachable` | No whole answer came: the host was not found or not reached, the proxy did not pass it on, its certificate was not accepted, the answer was not HTTP/1.1, or the connection broke. | No |
 
 - The message of `exit`, `signal` and `late` names the program, and none of its arguments.
+- The messages of `http_status` and `unreachable`, and that of `refused` for a host that is not in `hosts`, name the host and nothing else of the address, and no header: a key may stand there.
 - `bad_arguments`, `refused` and `limit` are those of [Steps and actions](steps.md).
 - **A text for a shell with a value inside it.** A written command, in `command` or in `pipe`, whose program is `sh`, `bash`, `zsh`, `dash` or `fish`, with `-c` and then a text with values, is an error when the file is read, `shell_placeholder`. Its `hint` shows the value handed over as an argument of its own: `["sh", "-c", "grep \"$1\" notes", "sh", word]`.

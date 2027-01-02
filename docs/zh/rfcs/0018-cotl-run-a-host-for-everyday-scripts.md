@@ -10,7 +10,7 @@ affects:
 
 ## 摘要
 
-`cotl run` 将 cotl 源文件作为日常脚本直接运行：用户在 shell 中启动脚本，脚本拉起外部程序、读写文件，最终返回退出状态码。它是 [RFC 0017](0017-a-language-for-rules-and-steps.md) 所定义的 cotl 语言的第二个宿主，且未向语言本身增加任何语法特性。其宿主环境（place）开放了该语言的第 3 级（Level 3）能力，因此脚本可以循环执行直至任务完成、按行流式读取文件或子进程输出、批量并发处理多个元素，以及复用项目内的其他 cotl 文件。每份脚本本质上就是一个动作（`action`），命令行传入的词即为其参数。脚本启动的子进程在运行期间直接向终端实时输出；若脚本需要捕获子进程的标准输出文本，则改调另一个专用动作获取字符串。子进程一旦以非 0 状态码退出，所在步骤即告失败；未被任何分支捕获的失败会直接转化为整个脚本的退出状态码。运行期间启动的后台子进程和创建的临时文件，都会随本次运行结束而自动清理。由于源文件遵循 cotl 规范，宿主会在执行第一步之前读完并校验整个文件，配套工具可静态列出脚本可能启动的程序与可能写入的文件，还能在不启动任何外部程序的前提下完成空跑试算（dry run）。各能力包（pack）收录的接口范围，均依据将 40 份日常脚本用 cotl 重写后的实测统计而定。版本 0 暂不支持事件规则与网络能力包，运行平台覆盖 Linux 与 macOS。
+`cotl run` 将 cotl 源文件作为日常脚本直接运行：用户在 shell 中启动脚本，脚本拉起外部程序、读写文件，最终返回退出状态码。它是 [RFC 0017](0017-a-language-for-rules-and-steps.md) 所定义的 cotl 语言的第二个宿主，且未向语言本身增加任何语法特性。其宿主环境（place）开放了该语言的第 3 级（Level 3）能力，因此脚本可以循环执行直至任务完成、按行流式读取文件或子进程输出、批量并发处理多个元素，以及复用项目内的其他 cotl 文件。每份脚本本质上就是一个动作（`action`），命令行传入的词即为其参数。脚本启动的子进程在运行期间直接向终端实时输出；若脚本需要捕获子进程的标准输出文本，则改调另一个专用动作获取字符串。子进程一旦以非 0 状态码退出，所在步骤即告失败；未被任何分支捕获的失败会直接转化为整个脚本的退出状态码。运行期间启动的后台子进程和创建的临时文件，都会随本次运行结束而自动清理。由于源文件遵循 cotl 规范，宿主会在执行第一步之前读完并校验整个文件，配套工具可静态列出脚本可能启动的程序与可能写入的文件，还能在不启动任何外部程序的前提下完成空跑试算（dry run）。各能力包（pack）收录的接口范围，均依据将 40 份日常脚本用 cotl 重写后的实测统计而定。版本 0 暂不支持事件规则，运行平台覆盖 Linux 与 macOS。
 
 ## 动机
 
@@ -172,7 +172,7 @@ action _words(p: text) {
 
 ### 脚本宿主有意省略的能力
 
-各能力包仅收录前文 40 份实测程序中至少有 3 份用到的功能及其配套基础能力。其余需求只需拉起一个外部程序即可解决：要打包归档就调 `tar`，要抓取网页就调 `curl`。唯一破例收录的是关于脚本自身与宿主机环境的静态事实（fact）——先前的频次统计无法将它们与自定义变量名区分开，而且脚本若不额外拉起外部程序就无从获知这些信息。文件哈希计算与按行流式读取则是依据另一组统计（119 份 Python 脚本）纳入的：在最初的 40 份样本中仅有 2 份计算了哈希，而在那 119 份 Python 脚本中有 38 份导入了 `hashlib`。
+各能力包仅收录前文 40 份实测程序中至少有 3 份用到的功能及其配套基础能力。其余需求只需拉起一个外部程序即可解决：例如要打包归档就调 `tar`。唯一破例收录的是关于脚本自身与宿主机环境的静态事实（fact）——先前的频次统计无法将它们与自定义变量名区分开，而且脚本若不额外拉起外部程序就无从获知这些信息。文件哈希计算与按行流式读取则是依据另一组统计（119 份 Python 脚本）纳入的：在最初的 40 份样本中仅有 2 份计算了哈希，而在那 119 份 Python 脚本中有 38 份导入了 `hashlib`。
 
 ## 规范
 
@@ -325,11 +325,11 @@ $ ./deploy.cotl web1
 #### 宿主环境（place）
 
 ```json
-{"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask"],
+{"place": "run", "level": 3, "packs": ["clock", "env", "file", "files", "proc", "out", "script", "ask", "http"],
  "only": ["clock.now", "env", "env.names",
           "file.exists", "file.read", "file.list", "file.is_dir", "file.stat", "file.glob", "file.lines",
           "file.bytes", "file.sha256", "file.hmac_sha256", "file.write", "file.copy", "file.move", "file.remove", "file.mkdir", "file.temp",
-          "proc.*", "out.*", "script.*", "ask.*"],
+          "proc.*", "out.*", "script.*", "ask.*", "http.*"],
  "keeps": false, "parallel": 64, "limits": {"text": 67108864, "list": 1000000}}
 ```
 
@@ -490,6 +490,73 @@ action clean(folder, yes: bool = false) {
 - **试运行**不提问，照常打印这次调用；`ask.text` 的返回值可用 `--assume` 指定，多行回答中的换行写作 `\n`。**录制**会记下回答，包括用户输入的文本；重放时不再提问。
 - 两者的 `effect` 都是 `asks`。`cotl serve` 没有这个能力包，因为它运行时没有可以回答的人。
 
+#### http 能力包
+
+| 名称 | 类别 | 返回值 |
+|---|---|---|
+| `http.get` | 动作；主参数为 `url` | `{status, url, headers, body}`，`body` 是文本 |
+| `http.bytes` | 动作；主参数为 `url` | 与 `http.get` 相同，`body` 是字节 |
+| `http.send` | 动作；主参数为 `url` | 与 `http.get` 相同 |
+| `http.save` | 动作；主参数为 `url` | `{status, url, headers, size}`，内容写入文件 `to` |
+
+| 参数 | 适用动作 | 类型 | 说明 |
+|---|---|---|---|
+| `url` | 全部 | 字符串，`"format": "uri"` | 网址，按 RFC 0017 中 `hosts` 一条的写法；挂载点没有写 `hosts` 时也是如此。 |
+| `headers` | 全部 | 记录 | 请求头，值是文本；值为 `none` 时视为没有写这一项。 |
+| `method` | `send`、`save` | `"POST"`、`"PUT"`、`"PATCH"` 或 `"DELETE"` | 省略时为 `POST`；`http.save` 没有正文时为 `GET`。 |
+| `body` | `send`、`save` | 文本或字节 | 正文，原样发送。 |
+| `json` | `send`、`save` | 任意值 | 正文，写成 `json.text` 给出的文本。不能与 `body` 同用。 |
+| `ok` | 全部 | 整数列表 | 除 200 至 299 之外，还有哪些状态码不算失败。 |
+| `most` | 全部 | 整数 | 应答正文最多多少字节，不能为负数，超过时以 `out_of_range` 失败。省略时，`http.save` 没有上限，其余受单个值的上限约束，超过时以 `limit` 失败。 |
+| `within` | 全部 | 时长 | 整个步骤最多用时，从查找主机到收完应答，包括所有重定向。省略时为 60 秒，`http.save` 为 10 分钟。 |
+| `invalid` | `get`、`send` | `"replace"` | 正文中不是 UTF-8 的部分替换为 U+FFFD。省略时以 `not_text` 失败。 |
+| `to` | `save` | 字符串 | 目标文件。 |
+| `sha256` | `save` | 字符串 | 内容应有的 SHA-256，64 个十六进制数字，大小写均可。 |
+| `mode` | `save` | 字符串 | 文件的权限位，与 `file.write` 的 `mode` 相同。 |
+
+- **效果。** `http.get` 与 `http.bytes` 为 `fetches`，`http.send` 为 `sends`，`http.save` 为 `fetches` 与 `writes`，写了 `body`、`json` 或 `method` 时另有 `sends`。网址的参数也可能把内容带出去，所以应当看清单中网址的来源，而不只看标签。
+- **文本与字节是两个动作。** 结果的类型不随参数变化，因此把文本交给 `gzip.decode`，或把字节交给 `json.parse`，在加载时就会报错。发送之后得到的字节用 `http.save` 存成文件。
+- **请求头。** 名称不区分大小写，同一个名称写两次以 `bad_arguments` 失败。`host`、`connection`、`content-length`、`expect`、`keep-alive`、`proxy-authorization`、`proxy-connection`、`te`、`trailer`、`transfer-encoding` 与 `upgrade` 由宿主决定，写了同样失败。名称不是合法的头名称，或者值中有回车、换行或制表符以外的其他控制字符时也是如此。没有写 `user-agent` 时为 `cotl/VERSION`。没有写 `content-type` 时，`json` 为 `application/json`，文本为 `text/plain; charset=utf-8`，字节为 `application/octet-stream`。
+- **应答头。** 名称一律为小写。同名的头按出现的顺序用 `, ` 连接；只有 `set-cookie` 用换行连接，因为它的值可能含有逗号：`lines(got.headers["set-cookie"] ?? "")` 得到每一个。值中不是 UTF-8 的部分替换为 U+FFFD。
+- **压缩。** 请求不要求压缩，应答也不解压。自己写了 `accept-encoding` 时，用 `http.bytes` 取得内容，再交给 `gzip.decode` 或 `zstd.decode`。
+- **失败的应答。** 状态码不算成功时，步骤以 `http_status` 失败。`failed.result` 有 `status`、`url`、`headers` 与 `body`；四个动作的 `body` 都是文本，取正文的前 64 KiB，不是 UTF-8 的部分替换为 U+FFFD。
+- **重定向。** 没有正文且 `method` 为 `GET` 的请求，遇到 301、302、303、307 与 308 时跟随 `location`，最多 10 次；再多时以 `http_status` 失败。状态码写在 `ok` 中时不跟随，由文件自己读取 `got.headers.location`；应答没有 `location` 时也不跟随，按状态码判断。结果的 `url` 是最后一个网址。其他请求不跟随，3xx 按 `ok` 判断。
+  - 相对的 `location` 先按前一个网址补全。补全后的网址按 `url` 的写法核对，挂载点写有 `hosts` 时再按它核对；不符合时步骤以 `refused` 失败，不发出请求，消息只写出主机名。
+  - 协议、主机、端口中任何一项与前一个网址不同时，此后 `headers` 中只继续发送 `accept`、`accept-encoding`、`accept-language` 与 `user-agent`，即使之后又回到原来的主机。`authorization` 与 `cookie` 因此不会发给新的主机，写在 `x-api-key` 等其他头里的密钥也不会。从 `https` 转到同一主机的 `http` 也算不同。没有写端口时，按协议的默认端口比较，因此 `https://example.com` 与 `https://example.com:443` 相同。
+  - 全部请求共用一个 `within`，不重新计时。
+- **核对在发出请求之前。** 网址、请求头、`method`、`sha256` 或 `most` 不合规定时，步骤以 `bad_arguments` 失败，不发出任何请求。
+- **连接会保留并复用。** 一次请求完成后，连接留给宿主之后的请求使用，只用于协议、主机、端口与代理都相同的请求。复用只影响速度，`parallel` 的各次调用各自建立连接。保留的连接可能已被对方关闭，因此：
+  - 没有正文且 `method` 为 `GET` 的请求，如果用的是保留的连接，并且在收到应答的任何一个字节之前连接就断开，宿主换一个新连接重发一次。
+  - 其他情况一律不重发，步骤以 `unreachable` 失败：新建的连接断开、应答已经到了一部分、请求带有正文，或者 `method` 不是 `GET`。这时对方是否已经处理了请求，宿主无从知道；是否再做一次由文件决定，例如写 `retry`。
+- **`http.save`。** 内容先写入与目标同目录的临时文件，全部写完、并与 `sha256` 核对之后，再改名为目标文件。失败、到时或运行被停止时删除临时文件，目标文件保持原样。与 `sha256` 不符时以 `bad_input` 失败。
+- **不包含：** HTTP/2、`HEAD` 请求、cookie 的存取、表单与多部分正文、WebSocket、逐段到达的应答、客户端证书，以及 SOCKS 代理。
+
+下载一个仓库最新发布的源代码。设置了 `GITHUB_TOKEN` 时用它请求；两个网址的主机都是写明的，因此令牌只发往 `api.github.com`：
+
+```text
+# Downloads the source of the newest release of a repository.
+action main(repo: text, to: text = "release.tar.gz") {
+  let api = f"https://api.github.com/repos/{repo}"
+  let token = env("GITHUB_TOKEN")
+  let auth = {authorization: if token == none then none else f"Bearer {token}"}
+  http.get f"{api}/releases/latest" headers=auth within=20s retry 2 wait 5s as got else {
+    fail f"no release of {repo}: {failed.message}"
+  }
+  let tag = json.parse(got.body).tag_name
+  http.save f"{api}/tarball/{url.encode(tag)}" to=to headers=auth as saved
+  out.print f"{tag}: {saved.size} bytes"
+}
+
+example {repo: "o/r", "http.get": {body: '{"tag_name": "v1"}'}, "http.save": {size: 9}} gives ["http.get", {"http.save": {url: "https://api.github.com/repos/o/r/tarball/v1"}}, {"out.print": {text: "v1: 9 bytes"}}]
+example {repo: "o/r", "http.get": fails "api.github.com answered 404"} fails "no release of o/r: api.github.com answered 404"
+```
+
+- **协议与证书。** 宿主自己发送请求，不启动其他程序：HTTP/1.1，`https` 使用 TLS 1.2 或 1.3。证书总是要核对，不能关闭。受信任的根证书取自系统：在 Linux 上是系统的证书文件；在 macOS 上取自钥匙串，包括系统自带的根证书，以及用户或管理员添加并设为对 SSL 信任的证书，其中被用户或管理员设为不信任的除外。只对某个主机、某个程序或某种密钥用途信任的证书不算。设置了环境变量 `SSL_CERT_FILE` 时，只用它所指的 PEM 文件。一张根证书也没有找到时，`https` 的请求以 `unreachable` 失败，消息说明可以设置 `SSL_CERT_FILE`。
+- **代理** 由环境变量指定，写作 `http://HOST:PORT`，可以带 `USER:PASSWORD@`；没有写端口时为 80。
+  - `http` 的请求只读取小写的 `http_proxy`：CGI 程序的 `HTTP_PROXY` 来自请求的 `Proxy` 头，可以由对方填写。`https` 的请求读取 `https_proxy`，没有时读取 `HTTPS_PROXY`，经 `CONNECT` 到达目标，代理因此看不到内容。
+  - `no_proxy`，没有时 `NO_PROXY`，列出不经代理的主机，以逗号分隔：主机名包括它的各级子域，也可以写 IP 地址、`10.0.0.0/8` 这样的地址段，或表示全部的 `*`。`localhost`、`127.0.0.0/8` 与 `[::1]` 总是不经代理。
+  - `hosts` 核对的是要访问的主机，不是代理：代理由运行脚本的人指定。
+
 #### 由外部程序提供的能力包
 
 能力包可以由外部程序提供：包文件用 `program` 字段写明启动哪个程序，脚本使用其中的动作，与使用本宿主自带的动作没有区别。
@@ -537,8 +604,11 @@ action main(customer) {
 | `io` | 操作系统拒绝了其他文件系统或 I/O 操作，错误消息取自系统底层提示。 | 否 |
 | `cancelled` | 用户对 `ask.confirm` 回答“否”，或按 Ctrl+D 取消了提问。 | 是 |
 | `lost` | 在 `--parallel processes` 模式下，执行调用项的 worker 子进程崩溃异常退出，或写出了宿主无法解析的响应数据。 | 是 |
+| `http_status` | 应答的状态码不算成功。 | 否 |
+| `unreachable` | 没有得到完整的应答：找不到主机、连接不上、代理不转接、证书不被接受、应答不符合 HTTP/1.1，或连接中途断开。 | 否 |
 
 - `exit`、`signal` 与 `late` 生成的错误消息中仅包含目标程序名，绝不拼接其命令行参数（以防泄露敏感参数）。
+- `http_status`、`unreachable`，以及因主机不在 `hosts` 中而得到的 `refused`，消息只写出主机，不写网址的其余部分和任何头：那里可能有密钥。
 - `bad_arguments`、`refused` 与 `limit` 沿用 RFC 0017 的定义。
 - **禁止向 shell `-c` 传入带变量插值的命令文本。** 在源码字面量编写的 `command` 或 `pipe` 命令中，若目标程序为 `sh`、`bash`、`zsh`、`dash` 或 `fish`，且带有 `-c` 参数及包含插值表达式的字符串，静态检查阶段会像 cotty 一样直接报 `shell_placeholder` 错误拒绝加载，并在修复提示（`hint`）中给出通过位置参数安全传值的写法：`["sh", "-c", "grep \"$1\" notes", "sh", word]`。
 
@@ -698,7 +768,7 @@ $ sed -n 2,5p last.rec
 | `gzip.decompress(b)`、`zlib.decompress(b)` | `gzip.decode(b)`、`zlib.decode(b)` |
 | `struct.unpack_from(">I", b, 16)` | `bytes.int(bytes.part(b, 16, 4), order="big")` |
 | `class` 类定义，以及把函数赋给变量传递 | 不支持：用 `record` 表示结构化数据，直接调用文件顶层定义的函数 |
-| `requests`、`urllib` | 版本 0 暂未内置网络包：改用 `proc.read ["curl", "-fsS", url]` |
+| `requests.get(url)`、`requests.post(url, json=x)`、`urllib` | `http.get url as got` 与 `http.send url json=x as got`，再读 `got.body` |
 | `sys.exit(2)`、`parser.error(…)` | `script.fail "why" status=2` |
 
 ### 环境探测与回退策略
@@ -722,11 +792,10 @@ $ sed -n 2,5p last.rec
 action main(port: int = 8080) {
   file.temp prefix="e2e-" as log
   proc.start ["./server", "--port", text(port)] to=log errors="output"
-  proc.run ["curl", "-fsS", "-o", "/dev/null", f"http://localhost:{port}/health"] errors="drop"
-    retry 20 wait 250ms else {
-      out.error file.read(log)
-      fail "the server did not come up"
-    }
+  http.get f"http://localhost:{port}/health" retry 20 wait 250ms else {
+    out.error file.read(log)
+    fail "the server did not come up"
+  }
   proc.run ["npm", "test"] env={BASE_URL: f"http://localhost:{port}"}
 }
 ```
@@ -997,6 +1066,12 @@ action main() {
 
 - **脚本拥有与当前用户完全相同的系统权限。** 脚本可以拉起任意外部程序，而外部子进程一旦启动便不受宿主能力范围限制。因此本宿主不充当权限隔离沙箱，并在文档中明确告知这一点。
 - **由外部程序提供的能力包** 不会让脚本做到 `proc.start` 做不到的事。用户用 `--place` 去掉 `proc` 之后，脚本也不能自带能力包，只有 `--pack` 指定的才会挂载。
+- **`http` 能力包。**
+  - 网址只解析一次：与 `hosts` 核对的主机，就是随后连接、写进请求和核对证书的主机。核对的是名称，不是它解析到的地址：`hosts` 中的域名指向哪里，由管理该域名的人决定。
+  - 含有回车、换行或 NUL 的网址与请求头在发出之前就被拒绝，不能借此插入另一个头或另一个请求。
+  - 应答的头合计不超过 256 KiB，正文受 `most` 或单个值的上限约束。长度的写法有歧义的应答不被接受。
+  - 保留的连接只在协议、主机、端口与代理都相同时复用。一次运行可能用到同一宿主中另一次运行留下的连接；连接本身不带身份，密钥只在各个请求的头中。
+  - 录制文件含有请求头，与环境变量一样，只有用户自己可以读取。
 - **核心安全价值在于“运行前完全透明可预知”。** 执行任何步骤前都会先完整校验整份源码；`cotl effects` 可静态列出脚本可能启动的程序、写入或删除的文件，并写明每个参数由哪些来源算出、每项操作是否发生由哪些来源决定，但不说明文件对这些来源做了什么处理，也不说明被启动的程序会做什么；`cotl run --dry-run` 则能针对具体命令行展示将要执行的调用序列。无论是审查 agent 新生成的脚本，还是运行从外部获取的脚本，用户都可以先用这些工具审阅行为边界。
 - **变量值永远作为单个独立参数传递。** 宿主绝不通过 shell 拼接执行命令；即便脚本作者自己显式调用 `sh -c` 等 shell 并在命令字符串中写入变量插值，静态检查器也会在加载阶段直接报错拦截。
 - **以 `-` 开头的动态字符串值仍可能被目标程序解析为命令行选项。** cotty 会拦截由外部程序产出且以 `-` 开头的参数值；但在日常脚本场景下，命令行参数本来就出自当前用户之手，编写包装脚本的核心用途之一正是透传选项。依据开放问题 7 的决议，版本 0 对来自文件或子进程输出的字符串也不做强制拦截，由脚本编写者按需在前面显式加上 `"--"`。
@@ -1018,7 +1093,7 @@ action main() {
 - **并发子进程的实时输出行可能相互交错：** 同时并行运行 4 个程序又希望清爽读取各自输出的用户，需要改用 `proc.read` 或通过 `to` 将各进程输出分别写入独立文件。
 - **停止消费 `proc.lines` 可能导致后台子进程阻塞挂起：** 当遍历 `proc.lines` 的 `for` 循环提前跳出后，一旦子进程后续输出填满内核管道缓冲区，该子进程就会静默卡死在写操作上而没有任何报错提示。内置指南中会专门说明此类持续输出场景应改用文件重定向。
 - **脚本与程序可能互相等待：** 子进程因输出行无人读取而停在写操作上，脚本又停在 `proc.write` 上等它读取，双方都无法继续。`within` 可以打破这种局面；在两次写入之间读取输出行，或用 `to` 把输出写入文件，可以避免它。
-- **首版功能留白：** 版本 0 不支持向用户交互提问、无内置网络包、同一参数不支持长短选项别名并存、不支持事件驱动规则。这些能力目前要么通过调用外部程序解决，要么列入开放问题留待后续版本演进，但可以预见用户一定会陆续提出这些需求。
+- **首版功能留白：** 版本 0 不支持向用户交互提问、同一参数不支持长短选项别名并存、不支持事件驱动规则。这些能力目前要么通过调用外部程序解决，要么列入开放问题留待后续版本演进，但可以预见用户一定会陆续提出这些需求。
 - **流只处理文本：**`proc.start`、`proc.lines`、`file.lines` 与 `script.lines` 只处理文本。字节由 `proc.bytes`、`file.bytes` 与 `script.bytes` 整体取得，或通过 `pipe` 管道与磁盘文件在外部程序之间直接流转。
 - **冷启动耗时略慢于极简 shell：** 启动前需加载宿主能力包元数据、完整解析全文件并求值内联示例，因此冷启动比直接跑轻量 shell 脚本略慢。实测开销数据已记录在下文验证章节中。
 - **录制文件的大小，等于脚本得到的和交出的内容之和。** 脚本若逐行读取 1 GB 的日志，录制文件会比日志本身更大。
@@ -1045,7 +1120,7 @@ action main() {
 2. **在脚本中支持事件规则（`on file.changed`、`every`、`keep`）。** 这需要常驻不退出的宿主进程以及存放持久化状态的目录。2026-11-30 已决定：推迟到后续版本以 `cotl run --stay` 形式支持，排在完成 40 个单元复测之后。2026-12-29 改为：这样的脚本写成规则文件，由 `cotl serve FILE` 运行，`file.changed` 是它自己的事件（见 [RFC 0019](0019-cotl-serve-a-host-for-rules.md#文件变化)）。
 3. **跨文件代码复用。** 2026-11-29 已在 RFC 0017 中决定引入 `use` 语法：最初 10 个 Python 评测单元中有 4 个导入了项目内其他文件的函数，119 份公开 Python 脚本中也有 30 份为此修改了 `sys.path`。
 4. **并发执行步骤与流式读取子进程输出。** 2026-11-29 决定将这两项能力正式纳入规范：RFC 0017 定义了逐元素批量调用与流（stream）抽象；同日按提案确定了本宿主的配套语义——并发子进程的输出行允许交错且默认无标准输入，需流式读取输出的子进程通过 `output="read"` 启动并用 `proc.lines` 消费，提供 `file.sha256` 而不提供字符串哈希，且本宿主环境不对真实运行设步数上限。
-5. **内置网络能力包。** 2026-11-29 已决定：版本 0 不内置，脚本需要网络请求时直接调用 `curl`。后续版本若要引入网络包则必须支持 TLS，届时需按[工程规范](https://nowa.im/cotty/zh/handbook/engineering/)的依赖引入标准专门评审。
+5. **内置网络能力包。** 2026-11-29 决定第 0 版不内置。2027-01-02 决定增加 [`http` 能力包](#http-能力包)，由宿主自己完成，TLS 采用 `rustls` 与 `ring`。
 6. **参数级细粒度权限收窄（例如仅允许启动指定程序、仅允许读写指定目录）。** 目前宿主环境（place）已支持裁剪可挂载的接口范围；至于宿主是否还要在运行时检查具体参数值，取决于它究竟想防谁——毕竟一旦允许拉起某个外部子进程，该子进程自身的行为便脱离了宿主管控。2026-11-30 已决定：版本 0 不支持。
 7. **以 `-` 开头的动态命令参数。** 在 cotty 中，若外部程序产出的文本以 `-` 开头且前面没有 `--` 分隔，禁止将其作为命令元素传入。在本宿主场景下，来自文件内容、子进程输出或 `file.glob` 的字符串同样比用户手敲的命令行词更不可信；但反过来，确实存在专门从配置文件读取选项并转发给下游命令的脚本。该问题于 2026-11-30 暂缓，等待 `cotl effects` 实现命令列表分析后统计真实数据，在此之前宿主不做拦截。2026-12-04 对两家厂商 agent 重写 40 个单元所得的 80 份程序进行了全量统计（详见[仅凭内置指南让 agent 重写四十份脚本](https://nowa.im/cotty/zh/evidence/2026-12-the-forty-units-with-the-guide/)）：共有 24 份程序在 78 处命令参数位置传入了此类动态文本，经人工按源码分类逐一核查，这 78 处没有一处的本意是传递命令行选项——它们全都是拼接在目录名后的子路径、目录列表输出的文件名、通配匹配出的路径，或是子进程输出的版本号与数字；凡是真正转发选项的程序，选项全都取自命令行参数或参数默认值。2026-12-04 已与 [RFC 0019](0019-cotl-serve-a-host-for-rules.md) 中的同一问题一并拍板：版本 0 不对以 `-` 开头的参数值做运行时拦截。原因在于 cotl 的运行时值并不携带来源污点标记（provenance），宿主无法区分一个字符串究竟来自外部文件还是来自用户命令行参数（而包装脚本必须被允许自由转发用户传入的选项）；若给语言的值系统加上来源标记，则会波及所有宿主。当前做法是由脚本作者按照内置指南规范在动态路径等参数前显式加上 `"--"`，并由 `cotl effects` 静态标出所有动态计算的命令参数。上述统计数据则提前量化了未来倘若引入值来源追踪后的误伤代价：对于这批真实脚本，拦截外部来源的前导 `-` 不会误杀任何合法意图。
 8. **向用户交互提问。** 40 份评测程序中有 2 份需要请求用户确认“是/否”。2026-11-30 已决定：在版本 0 之后的下一个版本中引入 `ask.confirm` 与 `ask.text`，接口名与参数与 cotty 保持一致。已于 2026-12-30 完成（见[ask 能力包](#ask-能力包)）。
@@ -1057,7 +1132,7 @@ action main() {
 
 ## 实现计划
 
-新增独立 crate `cotl-run`，与 cotl 其余 crate 一样采用 `MIT OR Apache-2.0` 双许可开源，内含 `cotl run` 宿主核心及 4 个配套能力包。除用于管理进程组与发送信号的底层绑定库 `libc` 外，不引入任何其他外部第三方依赖；所有操作系统原生调用均收敛在单一模块内，这也是整个 cotl 工作区所有 crate 中唯一包含 `unsafe` 代码的模块。CLI 工具 `cotl` 同步接入 `run`、`guide` 与 `describe place` 子命令。关于本宿主如何构建在底层执行引擎之上，详见架构文档 [cotl](https://nowa.im/cotty/zh/architecture/cotl/)。本宿主是 cotl 语言首个动工实现的运行宿主，在 RFC 0017 总体路线图中位列第 3 步（紧随解析器与值系统之后，早于 cotty 侧的一切集成工作）。内部按以下顺序分步推进：
+新增独立 crate `cotl-run`，与 cotl 其余 crate 一样采用 `MIT OR Apache-2.0` 双许可开源，内含 `cotl run` 宿主核心及 4 个配套能力包。外部依赖是用于管理进程组与发送信号的 `libc`，以及自 2027-01-02 起只用于 `https` 的 `rustls` 及其加密库 `ring`；所有操作系统原生调用均收敛在 `sys` 模块内，`cotl-run` 中只有这个模块包含 `unsafe` 代码。CLI 工具 `cotl` 同步接入 `run`、`guide` 与 `describe place` 子命令。关于本宿主如何构建在底层执行引擎之上，详见架构文档 [cotl](https://nowa.im/cotty/zh/architecture/cotl/)。本宿主是 cotl 语言首个动工实现的运行宿主，在 RFC 0017 总体路线图中位列第 3 步（紧随解析器与值系统之后，早于 cotty 侧的一切集成工作）。内部按以下顺序分步推进：
 
 1. 以纯数据形式定义 `run` 宿主环境与各能力包元数据，实现 `cotl describe place`。
 2. 实现命令行到入口参数的解析映射、自动用法生成，并接入模糊测试目标。
@@ -1131,3 +1206,4 @@ action main() {
 - 2027-01-02：新增 `proc.wait_pid`，按进程号等待程序结束（见[`proc` 能力包](#proc-能力包)）。`proc.wait` 只接受 `proc.start` 给出的程序，`proc.stop_pid` 又一定会发送信号，所以等待别人启动的进程只能借助其他程序，而且各个系统不同：Linux 用 `tail --pid`，macOS 用 `caffeinate -w`。它是一个单独的动作，因为只有父进程能得到结束状态，这里的返回值与 `proc.wait` 不同。维护者已于 2027-01-02 确认本次修订。
 - 2027-01-02：宿主与能力包的程序都声明之后，两者之间的字节可以不经 base64 传送（见[由外部程序提供的能力包](#由外部程序提供的能力包)）。做法与事件源相同，原因见 [RFC 0019](0019-cotl-serve-a-host-for-rules.md#修订记录)。维护者已于 2027-01-02 确认本次修订。
 - 2027-01-02：由外部程序提供的能力包，除动作之外也挂载流式事实（见[由外部程序提供的能力包](#由外部程序提供的能力包)）。此前脚本每次只能向这样的程序要一个值，数量大的结果只能一次取得全部。维护者已于 2027-01-02 确认本次修订。
+- 2027-01-02：新增 [`http` 能力包](#http-能力包)。此前脚本启动 `curl` 访问网络：密钥写在参数中时，同一台机器上的其他进程可以看到；挂载点允许启动 `curl`，就等于允许访问任何地址、读写任何文件；出错时的应答正文与状态码也不能一并得到。维护者已于 2027-01-02 确认本次修订。
