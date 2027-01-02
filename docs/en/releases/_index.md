@@ -7,6 +7,35 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.5
+
+2 January 2027.
+
+A list that comes from outside can be read as a whole, the check names an assignment that changes nothing outside, and a host in Rust writes a run that waits down as a text. Scripts written for 0.2.4 need no change, and neither do hosts in Rust or in C.
+
+### New in the language
+
+- **A list that is read as a whole** ([Records that a file declares](../reference/records.md#a-list-that-is-read-as-a-whole)): `record reviews = [review]`. `reviews(json.parse(out)) ?? []` takes an answer that is no list as well as one whose elements do not fit, and the name is a type: `all: reviews`.
+
+### New in the tool
+
+- **A warning where a `let` or an `as` leaves the name outside as it was** ([Names and new values](../reference/steps.md#names-and-new-values)). `let total = total + n` in a `for` gives a new name that ends with the turn. `cotl check` and the editors say `shadowed`, with `set` as the `fix` where that may stand. Files that had no finding before may have this one.
+
+### New in the hosts
+
+- **A place may say that its runs do not wait** ([Places](../reference/packs.md#places)): `"waits": false`. `wait`, `wait until`, `held`, `every` and the `wait` of a `retry` are then `not_here` as a file is read.
+- **In Rust, a run that waits is put away as a text** ([Inside a Rust program](../design/embedding.md#inside-a-rust-program)): `Run::save` gives it, and `Loaded::resume_saved` makes the run again. The text says by itself whether the files are still the same, and a later version reads it.
+- **More names in Rust:** `Waiting::Time` has the whole `time` of the wait, `ResumeError::code` says why a run is not taken up again, `ParamType::NamedList` is the type of a parameter that takes a list with a name, and `PublicName::list_of` is the type of its elements.
+
+### Changed
+
+- **A file is loaded and a script begins with less work.**
+- **An example that does not hold says whose it is,** as ``the example of `tag` uses …``.
+- **The page on cotl inside a Rust program has what each `Needs` asks for and what answers it,** how a run is kept over a restart, when the units begin anew, and how a program tells a limit from a failure of the file ([Embedding](../design/embedding.md#inside-a-rust-program)).
+- **In C,** `cotl_run_save` writes the same text as `Run::save`. `cotl_run_resume` still reads those of 0.2.4.
+
+The entries of the versions below have each change in full.
+
 ## 0.2.5-alpha.7
 
 2 January 2027.
