@@ -15,7 +15,6 @@ Repairs only, which are released from the branch `0.1`. What is new goes into 0.
 
 Each of these adds something. None changes what a file means that there is, and a program with cotl inside needs no change.
 
-- **Requests by HTTP and HTTPS,** which a script and a rule send without another program.
 - **Rules that answer requests by HTTP,** with a source of their own for it.
 - **The extensions for editors** can be installed from the stores of the editors.
 

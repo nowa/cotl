@@ -14,7 +14,7 @@ categories = ["compilers"]
 exclude = ["/tests"]
 
 [dependencies]
-cotl-core = { path = "../core", version = "0.2.7-alpha.4" }
+cotl-core = { path = "../core", version = "0.2.7" }
 
 [dev-dependencies]
 # The tests run with a language that checks itself.
@@ -22,7 +22,7 @@ cotl-core = { workspace = true, features = ["checks"] }
 
 [build-dependencies]
 # The build script reads the packs of this crate and writes the Rust that makes them.
-cotl-core = { path = "../core", version = "0.2.7-alpha.4" }
+cotl-core = { path = "../core", version = "0.2.7" }
 
 [lints]
 workspace = true
