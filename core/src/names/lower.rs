@@ -29,7 +29,7 @@ use crate::pack::{Answer, Fact, Kinds, Schema};
 use crate::pattern::Pattern;
 use crate::reads::Declaration;
 use crate::rules::MODE_OF_A_QUESTION;
-use crate::span::Span;
+use crate::span::{Lines, Span};
 use crate::tree::{
     self, Argument, Compare, File, FunctionBody, ItemKind, Key, ModifierKind, Name, Place,
     StepKind, TextPart, Then, ValueKind, Word,
@@ -40,13 +40,13 @@ use crate::value::{Names, Text, Value};
 /// number among the files that are loaded together: those that it uses have theirs.
 pub(crate) fn lower<'a>(
     file: &'a File,
-    source: &'a str,
+    lines: &'a Lines<'a>,
     host: &'a Host,
     used: &'a [Used<'a>],
     records: &'a Records,
     own: u32,
 ) -> Form {
-    let mut finder = Finder::new(source, host, used, records, Vec::new());
+    let mut finder = Finder::new(lines, host, used, records, Vec::new());
     finder.collect(file);
     let mut lower = Lower {
         finder,
@@ -155,7 +155,6 @@ pub(crate) fn lower<'a>(
     }
     // The values of the examples are rows after the `let`s, under names with a space,
     // which no text writes: they are computed as a `let` is.
-    let lines = crate::span::Lines::new(source);
     let after = super::stood_after(file);
     // The rules of the form stand in the order of the text: the number of a rule is
     // that of the rules before it.

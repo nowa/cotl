@@ -34,7 +34,7 @@ use crate::names::{NEAR_WORK, kinds_taken, taken};
 use crate::ops;
 use crate::pack::{Action, Fact, Kinds, Schema};
 use crate::reads::Declaration;
-use crate::span::Span;
+use crate::span::{Lines, Span};
 use crate::tables::{HashMap, HashSet};
 use crate::tree::{Operator, Quantity};
 use crate::untyped::Untyped;
@@ -1039,7 +1039,7 @@ impl<'h> Look<'_, 'h, '_> {
             self.typed(asked.at, asked.kinds, &what, None);
             self.elements_of(asked.at, asked.items, &what);
         }
-        for told in std::mem::take(&mut self.untyped).told(self.source) {
+        for told in std::mem::take(&mut self.untyped).told(&Lines::new(self.source)) {
             self.found.keep(told);
         }
         self.left_out();

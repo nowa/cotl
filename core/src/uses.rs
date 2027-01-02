@@ -237,9 +237,10 @@ impl<'h, 'f> Reader<'h, 'f> {
         let limits = self.host.place().limits();
         let (records, found) =
             names::records::declared(&parsed.file, source, limits, &used, found, near);
+        let lines = Lines::new(source);
         let (mut found, held, of_run, reach) = names::find(
             &parsed.file,
-            source,
+            &lines,
             self.host,
             &used,
             &records,
@@ -253,11 +254,11 @@ impl<'h, 'f> Reader<'h, 'f> {
         let mut form = None;
         if fine(&found) {
             let mut made =
-                names::lower::lower(&parsed.file, source, self.host, &used, &records, own);
+                names::lower::lower(&parsed.file, &lines, self.host, &used, &records, own);
             made.name = name.into();
             made.hash = crate::same::Hash::of(name, source);
             made.uses = uses;
-            made.line_starts = crate::span::Lines::new(source).starts();
+            made.line_starts = lines.starts().into();
             for pattern in &mut made.patterns {
                 pattern.hold_within(&self.patterns);
             }

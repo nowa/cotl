@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.5-alpha.6
+
+2 January 2027.
+
+### Changed
+
+- **A file is loaded and a script begins with less work.** Where each line of a file begins was worked out five times as it was loaded, mostly for findings that there were none of. It is done once now.
+
 ## 0.2.5-alpha.5
 
 2 January 2027.
