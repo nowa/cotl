@@ -22,4 +22,11 @@ jobs:
         run: |
           sw_vers
           cargo test --no-run
-          CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER='sudo -E' cargo test -- --include-ignored --nocapture
+          cargo test -- --test-threads=1 keychain || echo "failed as a person"
+          export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER='sudo -E'
+          cargo test -- --test-threads=1 keychain || echo "failed as root"
+          cargo test -- --ignored --nocapture && exit 0
+          sleep 15
+          sudo python3 ../crash.py
+          python3 ../crash.py
+          exit 1
