@@ -21,12 +21,7 @@ jobs:
         working-directory: try/shim
         run: |
           sw_vers
-          cargo test --no-run
-          cargo test -- --test-threads=1 keychain || echo "failed as a person"
-          export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER='sudo -E'
-          cargo test -- --test-threads=1 keychain || echo "failed as root"
-          cargo test -- --ignored --nocapture && exit 0
-          sleep 15
-          sudo python3 ../crash.py
-          python3 ../crash.py
-          exit 1
+          export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER='sudo -E' RUSTFLAGS=-Awarnings
+          cargo test -- --test-threads=1 keychain
+          echo "running the defects"
+          python3 ../plant.py

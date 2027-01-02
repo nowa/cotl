@@ -370,13 +370,12 @@ subjectAltName = DNS:trust.example
         }
     }
 
+    /// The policies of TLS and of the signature of a program, as they lie in a list.
+    const TLS: &str = "<key>kSecTrustSettingsPolicy</key><data>KoZIhvdjZAED</data>";
+    const CODE: &str = "<key>kSecTrustSettingsPolicy</key><data>KoZIhvdjZAEQ</data>";
+
     /// An entry as it lies in a list.
-    fn entry(policy: bool, name: &str, result: i32) -> String {
-        let policy = if policy {
-            "<key>kSecTrustSettingsPolicy</key><data>KoZIhvdjZAED</data>"
-        } else {
-            ""
-        };
+    fn entry(policy: &str, name: &str, result: i32) -> String {
         let name = match name {
             "" => String::new(),
             name => format!("<key>kSecTrustSettingsPolicyName</key><string>{name}</string>"),
@@ -453,13 +452,14 @@ subjectAltName = DNS:trust.example
             all.push((name, is_root, is_root));
         }
         // What no command writes.
-        let (root, never, nothing) = (entry(true, "", 1), entry(true, "", 3), entry(true, "", 4));
+        let (root, never, nothing) = (entry(TLS, "", 1), entry(TLS, "", 3), entry(TLS, "", 4));
         let by_hand = [
-            ("name-alone", entry(false, "sslServer", 1), true, true),
-            ("clients", entry(true, "sslClient", 1), false, false),
+            ("name-alone", entry("", "sslServer", 1), true, true),
+            ("code-alone", entry(CODE, "", 1), false, false),
+            ("clients", entry(TLS, "sslClient", 1), false, false),
             ("nothing-first", format!("{nothing}{root}"), false, false),
             ("then-never", format!("{root}{never}"), true, false),
-            ("invalid", entry(true, "", 0), false, false),
+            ("invalid", entry(TLS, "", 0), false, false),
         ];
         for (name, _, system, here) in &by_hand {
             folder.certificate(name, "ca", name);
