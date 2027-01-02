@@ -244,6 +244,21 @@
       },
       "gives": {"type": "object", "additionalProperties": false},
       "effect": ["signals"]
+    },
+    {
+      "name": "proc.wait_pid",
+      "description": "Waits for the end of a process by its number, for a program that this run did not start. It sends no signal and gives an empty record. It is done at once where no such process runs. Past `within` it fails with late, and the process runs on. Where the system does not let the host look at the process, it fails with io.",
+      "main": "pid",
+      "params": {
+        "type": "object",
+        "properties": {
+          "pid": {"type": "integer", "minimum": 2, "maximum": 2147483647, "description": "The number of the process, and not that of the host itself. A text of a file is read with int(t)."},
+          "within": {"type": "number", "description": "The longest that the step waits: a duration, as 30s, or its seconds."}
+        },
+        "required": ["pid"]
+      },
+      "gives": {"type": "object", "additionalProperties": false},
+      "effect": []
     }
   ]
 }

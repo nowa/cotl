@@ -28,6 +28,7 @@ description: "将 POSIX Shell 脚本、内嵌 Lua 配置与插件、justfile 以
 | `trap 'rm -rf "$tmp"' EXIT`、`mktemp -d` | `file.temp dir=true as tmp`（运行结束自动删除）；其余清理由 `defer { … }` 承接 |
 | `cmd &`、`wait`、`kill` | `proc.start cmd as p`、`proc.wait p`、`proc.stop p` |
 | `kill "$(cat app.pid)"`，并等待它结束 | `proc.stop_pid int(file.read("app.pid"))` |
+| `tail --pid="$(cat app.pid)" -f /dev/null` | `proc.wait_pid int(file.read("app.pid"))` |
 | 手写 `sleep` 重试循环 | 在调用后直接附加 `retry 5 wait 2s` |
 | `timeout 30 cmd` | 在调用后直接附加 `within=30s` |
 | `$1`、`getopts`、`shift` | `action main(…)` 的类型化参数列表 |

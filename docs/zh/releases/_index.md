@@ -7,6 +7,15 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.6-alpha.4
+
+2027 年 1 月 2 日。
+
+### 工具新增
+
+- **`proc.wait_pid`** 按进程号等待程序结束，用于不是由本次运行启动的程序（见[`proc` 能力包](../reference/standard-packs.md#proc-能力包)）。它不发送信号；超过 `within` 时以 `late` 失败，进程继续运行，所以 `within=0s` 用来询问它是否仍在运行。
+- **程序与进程号混用时的提示。** 给 `proc.wait` 传入进程号，或给 `proc.wait_pid` 传入 `proc.start` 的结果时，`cotl check` 会指出应使用另一个动作。
+
 ## 0.2.6-alpha.3
 
 2027 年 1 月 2 日。
