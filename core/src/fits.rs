@@ -3,10 +3,13 @@
 //! The arguments of an action are checked when the file is read where they are
 //! written, and here where they are computed. What does not fit is `bad_arguments`.
 
+use std::rc::Rc;
+
 use crate::about::{About, Spot, Why};
 use crate::failure::{Failure, FailureCode, Fallible, Work, in_short};
 use crate::form::Param;
 use crate::functions::KindSet;
+use crate::hosts::{self, Address, Hosts, Known};
 use crate::names::{kinds_taken, taken};
 use crate::ops;
 use crate::pack::{Kinds, Schema};
@@ -38,14 +41,73 @@ pub struct Misfit {
     pub message: String,
     /// What the sentence is made of, for a host that has a sentence of its own.
     pub about: About,
+    /// Whether the value is one that the parameter takes, and that the place does not.
+    pub(crate) by_place: bool,
 }
 
 impl Misfit {
     /// The failure of arguments that do not fit.
     #[cold]
     pub(crate) fn failure(self) -> Box<Failure> {
-        bad_arguments(self.message).about(self.about)
+        let code = match self.by_place {
+            true => FailureCode::Refused,
+            false => FailureCode::BadArguments,
+        };
+        Failure::by_language(code, self.message).about(self.about)
     }
+}
+
+/// A text as an address that a place takes, or why it is none: it is no address at all, or the
+/// place names `hosts` and the host of this one is not among them.
+pub(crate) fn as_address<'a>(
+    text: &'a str,
+    hosts: Option<&Hosts>,
+    at: &Spot<'_>,
+) -> Result<Address<'a>, Box<Misfit>> {
+    let (message, by_place) = match hosts::read(text, true) {
+        Known::Address(address) => match hosts {
+            Some(hosts) if !hosts.takes(&address) => (hosts.refusal(&address), true),
+            _ => return Ok(address),
+        },
+        Known::Wrong(wrong) => (no_address_said(at, wrong.said()), false),
+        Known::Open => unreachable!("the text is whole"),
+    };
+    Err(Box::new(Misfit {
+        message,
+        about: at.about(),
+        by_place,
+    }))
+}
+
+/// The sentence about a text that is no address.
+pub(crate) fn no_address_said(at: &Spot<'_>, why: &str) -> String {
+    format!("{at} is an address, and this one {why}")
+}
+
+/// The facts that take an address, each by its number with the schema of its arguments. A place
+/// that names no hosts has none, so what holds them has a pointer for them and no list.
+#[derive(Debug, Default)]
+pub(crate) struct Reaching(pub(crate) Vec<(u32, Rc<Schema>)>);
+
+/// Holds the addresses among the arguments of a fact to the hosts of the place, before the host
+/// of the file is asked. What else the fact takes is for that host to say, as at any place.
+pub(crate) fn reach(
+    reaching: Option<&Reaching>,
+    (fact, name): (u32, &str),
+    args: &[Value],
+    work: &mut Work,
+) -> Fallible<()> {
+    let mut reaching = reaching.iter().flat_map(|reaching| &reaching.0);
+    let Some((_, params)) = reaching.find(|(of, _)| *of == fact) else {
+        return Ok(());
+    };
+    let of = Spot::Named(name);
+    for ((param, schema), value) in params.properties.iter().zip(args) {
+        if schema.names_hosts() && !matches!(value, Value::None) {
+            held(schema, value, &Spot::Of(param, &of), work)?;
+        }
+    }
+    Ok(())
 }
 
 /// Why a value does not fit a schema, as far as the checker reads schemas, or nothing
@@ -59,6 +121,7 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<M
                 taken(schema.kinds),
                 value.kind().with_article()
             ),
+            by_place: false,
         });
     }
     if let Some(values) = &schema.one_of
@@ -69,6 +132,7 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<M
             message: format!(
                 "{at} is one of the values that its schema names, and this is none of them"
             ),
+            by_place: false,
         });
     }
     // The message says the value, and no part of the error has it: that is of the data.
@@ -80,6 +144,7 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<M
         return Some(Misfit {
             about: at.range(range, value.kind()),
             message: format!("{at} {}", range.said_of(value, &shown)),
+            by_place: false,
         });
     }
     match value {
@@ -90,6 +155,7 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<M
                 return Some(Misfit {
                     about: at.count(range),
                     message: format!("{at} {}", range.said_of_count(elements.len())),
+                    by_place: false,
                 });
             }
             let items = schema.items.as_ref()?;
@@ -99,6 +165,12 @@ pub(crate) fn refuses(schema: &Schema, value: &Value, at: &Spot<'_>) -> Option<M
                 .find_map(|element| refuses(items, element, &at))
         }
         Value::Record(fields) => refuses_fields(schema, fields, at),
+        Value::Text(text) => {
+            let hosts = schema.hosts()?;
+            as_address(text.as_str(), Some(hosts), at)
+                .err()
+                .map(|misfit| *misfit)
+        }
         _ => None,
     }
 }
@@ -171,6 +243,7 @@ pub(crate) fn refuses_named(
                 return Some(Misfit {
                     about: at.lacks_what_is_given(),
                     message: format!("{at} has no field `{}`", in_short(name)),
+                    by_place: false,
                 });
             }
             None => {}
@@ -183,6 +256,7 @@ pub(crate) fn refuses_named(
     missing.map(|name| Misfit {
         about: Spot::Of(name, at).is(Why::Missing),
         message: format!("{at} needs the field `{name}`"),
+        by_place: false,
     })
 }
 

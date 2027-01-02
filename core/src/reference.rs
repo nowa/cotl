@@ -790,8 +790,9 @@ impl Reference<'_> {
                 args,
             } => {
                 let args = self.values(args, slots)?;
-                value::hand_out(args.iter(), self.work)?;
                 let name = &form.facts[*fact as usize];
+                fits::reach(form.reaching.as_deref(), (*fact, name), &args, self.work)?;
+                value::hand_out(args.iter(), self.work)?;
                 let given = if *of_file {
                     self.facts.fact_of_file(&form.name, name)?
                 } else {

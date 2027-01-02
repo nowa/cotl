@@ -180,6 +180,10 @@ impl Host {
             fields.push(("calls".to_owned(), count(calls)));
         }
         fields.push(("parallel".to_owned(), count(u64::from(place.parallel))));
+        if let Some(hosts) = place.hosts() {
+            let hosts = hosts.written().iter().map(|host| text(host));
+            fields.push(("hosts".to_owned(), Json::List(hosts.collect())));
+        }
         let limits = place.limits;
         let mut held = vec![
             ("text".to_owned(), count(limits.text)),
@@ -215,6 +219,11 @@ impl Host {
         say("units", limit(place.units));
         say("calls", limit(place.calls));
         say("parallel", place.parallel.to_string());
+        if let Some(hosts) = place.hosts() {
+            let none = || "none".to_owned();
+            let all = Some(hosts.written().join(", ")).filter(|all| !all.is_empty());
+            say("hosts", all.unwrap_or_else(none));
+        }
         say("keeps", if place.keeps { "yes" } else { "no" }.to_owned());
         if !place.waits {
             say("waits", "no".to_owned());

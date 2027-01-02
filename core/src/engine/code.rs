@@ -9,6 +9,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::fits::Reaching;
 use crate::form::{At, BlockAt};
 use crate::kinds::Known;
 use crate::value::{FieldAt, Names, Value};
@@ -570,6 +571,8 @@ pub(crate) struct Program {
     pub(crate) params: Vec<ParamAt>,
     /// The names of the facts that the files ask.
     pub(crate) facts: Vec<Box<str>>,
+    /// Those of them that take an address, at a place that names its hosts.
+    pub(crate) reaching: Option<Box<Reaching>>,
     /// The declared records that values are read by.
     pub(crate) records: Vec<Entry>,
     pub(crate) patterns: Vec<Entry>,

@@ -10,7 +10,9 @@ use std::borrow::Cow;
 use std::fmt;
 
 use crate::about::Spot;
+use crate::failure::Fallible;
 use crate::fits::{Misfit, Taker};
+use crate::hosts::{Address, Hosts};
 use crate::json::Json;
 use crate::listed::Listed;
 use crate::one_of::OneOf;
@@ -260,15 +262,24 @@ pub struct Place {
     /// Those of its packs that are sources: the events and the actions of each are
     /// mounted, and of its facts those that are streams. No place that is read names one.
     pub(crate) sources: Vec<String>,
+    /// What few places have, in a box of its own.
+    pub(crate) rare: Option<Box<Rare>>,
+}
+
+/// What few places have.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Rare {
+    /// The hosts that an address of a file may have, where the place names them.
+    pub(crate) hosts: Option<Hosts>,
     /// What a host adds where a fact of a source is missing: why it took the pack for
     /// that of a source, and what makes it another.
     pub(crate) taken_for_source: Option<String>,
-    /// The actions of the packs that a host left out, each with why.
-    pub(crate) gave_way: Vec<(String, String)>,
     /// Those of its packs whose actions a program does, which the host starts for a
     /// run: the actions of each are mounted, of its facts those that are streams, and none
     /// of its events. No place that is read names one.
     pub(crate) programs: Vec<String>,
+    /// The actions of the packs that a host left out, each with why.
+    pub(crate) gave_way: Vec<(String, String)>,
 }
 
 /// The limits of a place, in bytes and in counts (RFC 0017, "The language: limits").
@@ -450,12 +461,21 @@ pub(crate) struct Seldom {
     pub(crate) format: Option<Box<str>>,
     /// The `default`: of an argument, the value that stands for one that a use leaves out.
     pub(crate) default: Option<Json>,
+    /// The hosts that it may have where it is an address, by the place that its pack is
+    /// mounted at.
+    pub(crate) hosts: Option<Hosts>,
 }
 
 impl Seldom {
     /// What a schema says of these, in a box of its own where it says anything.
     pub(crate) fn of(format: Option<Box<str>>, default: Option<Json>) -> Option<Box<Self>> {
-        (format.is_some() || default.is_some()).then(|| Box::new(Self { format, default }))
+        (format.is_some() || default.is_some()).then(|| {
+            Box::new(Self {
+                format,
+                default,
+                hosts: None,
+            })
+        })
     }
 }
 
@@ -489,6 +509,41 @@ impl Schema {
     /// Its `format`, as `date-time` for a text that is a time.
     pub(crate) fn format(&self) -> Option<&str> {
         self.seldom.as_ref()?.format.as_deref()
+    }
+
+    /// Whether a text by it is an address.
+    pub(crate) fn is_address(&self) -> bool {
+        self.format() == Some("uri")
+    }
+
+    /// The hosts that such an address may have, where the place names them.
+    pub(crate) fn hosts(&self) -> Option<&Hosts> {
+        self.seldom.as_ref()?.hosts.as_ref()
+    }
+
+    /// Whether it has an address that is held to the hosts of the place.
+    pub(crate) fn names_hosts(&self) -> bool {
+        self.hosts().is_some()
+            || self
+                .properties
+                .iter()
+                .any(|(_, property)| property.names_hosts())
+            || self.items.as_ref().is_some_and(|items| items.names_hosts())
+    }
+
+    /// Gives each address in it the hosts that it may have.
+    pub(crate) fn reaches(&mut self, hosts: &Hosts) {
+        if self.is_address()
+            && let Some(seldom) = &mut self.seldom
+        {
+            seldom.hosts = Some(hosts.clone());
+        }
+        for (_, property) in &mut self.properties {
+            property.reaches(hosts);
+        }
+        if let Some(items) = &mut self.items {
+            items.reaches(hosts);
+        }
     }
 
     /// Its `default`: of an argument, the value that stands for one that a use leaves out.
@@ -1084,9 +1139,7 @@ impl Place {
             },
             limits,
             sources: Vec::new(),
-            taken_for_source: None,
-            gave_way: Vec::new(),
-            programs: Vec::new(),
+            rare: hosts_of(&node)?,
         };
         // Only a place for scripts may leave its work without a limit.
         if place.level < 3 && place.units.is_none() {
@@ -1124,6 +1177,26 @@ impl Place {
     /// The limits of a text, a file, a list and the like at this place.
     pub fn limits(&self) -> Limits {
         self.limits
+    }
+
+    /// The hosts that it names, or nothing where it names none and every host is reached.
+    pub(crate) fn hosts(&self) -> Option<&Hosts> {
+        self.rare.as_ref()?.hosts.as_ref()
+    }
+
+    /// Holds an address to the form of one and to the `hosts` of the place, as an argument with
+    /// the format `uri` is held to them where a place has them. A host that goes on to another
+    /// address while it does an action, as by a redirect, asks this of each before it goes
+    /// there. It gives the parts of the address, by which the request is then made.
+    ///
+    /// # Errors
+    ///
+    /// The failure that the action ends with: `bad_arguments` where it is no address, which
+    /// begins with `http://` or `https://`, and `refused` where the place does not reach its
+    /// host. Of the address the message has the host and nothing else.
+    pub fn reaches<'a>(&self, address: &'a str) -> Fallible<Address<'a>> {
+        let what = Spot::Named("url");
+        crate::fits::as_address(address, self.hosts(), &what).map_err(|misfit| misfit.failure())
     }
 
     /// The place as one that keeps: a file may have `keep` there, and its host keeps
@@ -1170,7 +1243,9 @@ impl Place {
     pub(crate) fn without_pack(mut self, left: &Pack, why: &str) -> Self {
         self.packs.names().retain(|pack| *pack != left.name);
         let actions = left.actions.iter();
-        self.gave_way
+        self.rare
+            .get_or_insert_default()
+            .gave_way
             .extend(actions.map(|action| (action.name.clone(), why.to_owned())));
         self
     }
@@ -1191,13 +1266,15 @@ impl Place {
                 .extend(pack.actions.iter().map(|action| action.name.clone()));
         }
         self.takes_streams(pack);
-        self.programs.push(pack.name.clone());
+        let rare = self.rare.get_or_insert_default();
+        rare.programs.push(pack.name.clone());
         self
     }
 
     /// Whether the actions of a pack are done by a program that the host starts.
     pub(crate) fn has_program(&self, pack: &str) -> bool {
-        self.programs.iter().any(|of| of == pack)
+        let rare = self.rare.as_ref();
+        rare.is_some_and(|rare| rare.programs.iter().any(|of| of == pack))
     }
 
     /// Whether the host does not do the actions of a pack itself: it asks a program or the
@@ -1222,6 +1299,23 @@ impl Place {
     pub fn mounts(&self, name: &str) -> bool {
         let Some(only) = &self.only else { return true };
         only.iter().any(|pattern| fits(pattern, name))
+    }
+}
+
+/// The `hosts` of a place, which few have.
+fn hosts_of(place: &Node<'_, '_>) -> Read<Option<Box<Rare>>> {
+    let Some(written) = place.get("hosts") else {
+        return Ok(None);
+    };
+    let name = place.need("place")?.text()?;
+    match Hosts::read(name, place.texts("hosts")?) {
+        Ok(hosts) => Ok(Some(Box::new(Rare {
+            hosts: Some(hosts),
+            ..Rare::default()
+        }))),
+        Err(at) => written.list()?[at].fail(
+            "a host is a name or an IP address, with a port where it is not the one of `http` or `https`: `api.example.com`, `127.0.0.1:8080`, `localhost:*`, `*.example.com`",
+        ),
     }
 }
 

@@ -425,7 +425,8 @@ fn each_word_that_may_forbid_a_value_and_is_not_held_is_listed() {
         ),
         // The one format that the language knows is that of a time.
         (r#"{"type": "string", "format": "date-time"}"#, &[]),
-        (r#"{"type": "string", "format": "uri"}"#, &["format"]),
+        (r#"{"type": "string", "format": "uri"}"#, &[]),
+        (r#"{"type": "string", "format": "email"}"#, &["format"]),
         // The members beside those that are named: all, none, or what is not held.
         (r#"{"type": "object", "additionalProperties": false}"#, &[]),
         (r#"{"type": "object", "additionalProperties": {}}"#, &[]),

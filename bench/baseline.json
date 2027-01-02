@@ -307,6 +307,11 @@
       "version": "0.2.1-alpha.10",
       "count": "shell_seen instructions",
       "why": "The code does no more work: with `glibc.malloc.mxfast=0` the two versions take 4,368,948 and 4,369,007 a round. The count is again the one of 0.2.1-alpha.8, 26,393.0; that of 0.2.1-alpha.9 lay 0.48% under it, by how the heap lies. It is 0.03% over its floor."
+    },
+    {
+      "version": "0.2.7-alpha.1",
+      "count": "shell_seen instructions",
+      "why": "The program does nothing more: with four rounds and with eight, each round of the later ones takes 1% fewer than before. The measure moves with the state of the heap."
     }
   ],
   "raised": [],

@@ -112,6 +112,8 @@ pub enum Code {
     /// change that one: nothing reads the new name, or the condition of the `while` around it reads
     /// the old one for ever.
     Shadowed,
+    /// A written text that is no address, where one is taken and the place names no hosts.
+    BadUri,
     /// A field of `event` that no event of the rule has.
     EventField,
     /// An action that the host could not begin by its head.
@@ -156,6 +158,7 @@ impl Code {
             Self::HidesAction => "hides_action",
             Self::FactNotGiven => "fact_not_given",
             Self::Shadowed => "shadowed",
+            Self::BadUri => "bad_uri",
             Self::EventField => "event_field",
             Self::UnfitHead => "unfit_head",
             Self::ShellPlaceholder => "shell_placeholder",

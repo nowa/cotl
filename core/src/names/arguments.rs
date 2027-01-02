@@ -16,14 +16,18 @@ use super::{Finder, Head, Local, Used, listed};
 use crate::about::{About, Spot, Why};
 use crate::failure::Work;
 use crate::finding::{Code, Found};
+use crate::fits::no_address_said;
 use crate::functions::{self, Function, KindSet, Takes};
 use crate::host::{Mounted, nearest_within};
+use crate::hosts::{self, Known};
 use crate::json::Json;
 use crate::one_of::OneOf;
 use crate::ops::negative;
 use crate::pack::{Kinds, Limits, Schema, Words};
 use crate::span::Span;
-use crate::tree::{Argument, Given, Key, Param, Quantity, Type, Value, ValueKind, Word};
+use crate::tree::{
+    Argument, Given, Key, Operator, Param, Quantity, TextPart, Type, Value, ValueKind, Word,
+};
 use crate::value::{Kind, Value as Data};
 
 /// A parameter, whatever declares it: the table of the language, a pack, or a head of
@@ -799,6 +803,38 @@ impl<'a> Finder<'a> {
         self.report(found);
     }
 
+    /// What is known of an address before anything is computed: of a text all, and of one that
+    /// is put together what stands before its first part that is computed. A place that names its
+    /// hosts is held to them, and at any other what can be no address is a warning: a pack may
+    /// take one of another scheme.
+    fn address(&mut self, value: &Value, schema: &Schema, at: &Spot<'_>) {
+        let mut text = String::new();
+        let whole = written_start(value, &mut text);
+        let Some(hosts) = schema.hosts() else {
+            if let Some((why, hint)) = hosts::mistaken(&text, whole) {
+                let message = no_address_said(at, why);
+                let found = Found::warning(Code::BadUri, value.span, message);
+                self.report(found.hint(hint).about(at.about()));
+            }
+            return;
+        };
+        let found = match hosts::read(&text, whole) {
+            Known::Address(address) if hosts.takes(&address) => return,
+            Known::Address(address) => {
+                let message = hosts.refusal(&address);
+                let found = Found::error(Code::NotHere, value.span, message);
+                found.hint(hosts.shown())
+            }
+            Known::Wrong(wrong) => {
+                let message = no_address_said(at, wrong.said());
+                let found = Found::error(Code::BadArguments, value.span, message);
+                found.hint(wrong.hint())
+            }
+            Known::Open => return,
+        };
+        self.report(found.about(at.about()));
+    }
+
     /// Whether a value that is written fits what takes it. A value that is computed
     /// is checked at use.
     pub(super) fn fits(&mut self, value: &'a Value, schema: &Schema, at: &Spot<'_>) {
@@ -806,6 +842,9 @@ impl<'a> Finder<'a> {
             return;
         }
         let Some((kinds, written)) = written(value) else {
+            if schema.is_address() {
+                self.address(value, schema, at);
+            }
             return;
         };
         if !schema.kinds.meets(kinds) {
@@ -853,6 +892,10 @@ impl<'a> Finder<'a> {
             let message = format!("{at} {}", range.said_of(&number, shown));
             let about = at.range(range, number.kind());
             self.report(Found::error(Code::BadArguments, value.span, message).about(about));
+            return;
+        }
+        if schema.is_address() {
+            self.address(value, schema, at);
             return;
         }
         match &value.kind {
@@ -951,6 +994,32 @@ fn written(value: &Value) -> Option<(Kinds, &'static str)> {
         },
         _ => return None,
     })
+}
+
+/// Puts to `start` what is known of a text before anything is computed: its beginning up to the
+/// first part that is. Whether that is the whole text.
+fn written_start(value: &Value, start: &mut String) -> bool {
+    match &value.kind {
+        ValueKind::Text { text, .. } => {
+            start.push_str(text);
+            true
+        }
+        ValueKind::TextWith(parts) => parts.iter().all(|part| match part {
+            TextPart::Text(text) | TextPart::Aligns(text) => {
+                start.push_str(text);
+                true
+            }
+            TextPart::Value(value) => written_start(value, start),
+        }),
+        // `+` alone puts texts together.
+        ValueKind::Chain { first, rest } => {
+            let adds = |(operator, _): &(Operator, Value)| *operator == Operator::Add;
+            rest.iter().all(adds)
+                && written_start(first, start)
+                && rest.iter().all(|(_, value)| written_start(value, start))
+        }
+        _ => false,
+    }
 }
 
 /// A number or a duration, where one is written, also one below zero.

@@ -7,6 +7,19 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.7-alpha.1
+
+2027 年 1 月 2 日。
+
+### 语言新增
+
+- **挂载点可以限定能访问的主机**（见[挂载点](../reference/packs.md#挂载点place规范)），例如 `"hosts": ["api.example.com", "*.example.org", "127.0.0.1:*"]`。能力包用 `"format": "uri"` 标明哪些参数是网址，这些网址逐一与列表核对：加载文件时已能确定主机的，在加载时核对；其余的在运行时、动作开始之前核对。
+- **告警 `bad_uri`。** 挂载点没有写 `hosts` 时，写明的网址漏掉 `https://` 会由 `cotl check` 指出。
+
+### 宿主新增
+
+- **Rust：** `Place::reaches` 按同样的规则核对一个网址，供跟随重定向的宿主使用（见[嵌入](../design/embedding.md)）。
+
 ## 0.2.6
 
 2027 年 1 月 2 日。
