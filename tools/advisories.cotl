@@ -1,0 +1,33 @@
+#!/usr/bin/env -S cotl run
+# Asks osv.dev, which has the advisories of RustSec among others, whether one is known for a package
+# of others that Cargo.lock names.
+
+# What is asked of each such package.
+fn asked_of(lock: text) {
+  let packages = [p for p in toml.parse(lock).package where (p.source ?? none) != none]
+  return [{package: {ecosystem: "crates.io", name: p.name}, version: p.version} for p in packages]
+}
+
+example asked_of("[[package]]\nname = \"a\"\nversion = \"1.0.0\"\n") gives []
+example asked_of("[[package]]\nname = \"a\"\nversion = \"1.0.0\"\nsource = \"registry\"\n") gives [{package: {ecosystem: "crates.io", name: "a"}, version: "1.0.0"}]
+
+# A line for each advisory that the answer has. Its results stand in the order of what was asked.
+fn known(asked: list, results: list) = flat([of_one(asked[n], results[n]) for n in range(len(asked))])
+
+fn of_one(asked, result) = [
+  f"{asked.package.name} {asked.version}: https://osv.dev/vulnerability/{one.id}" for one in result.vulns ?? []
+]
+
+example known([{package: {name: "a"}, version: "1.0.0"}, {package: {name: "b"}, version: "2.0.0"}], [{}, {vulns: [{id: "RUSTSEC-2027-0001"}]}]) gives ["b 2.0.0: https://osv.dev/vulnerability/RUSTSEC-2027-0001"]
+
+# Fails where an advisory is known, and prints each.
+action main(lock: text = path.join([script.dir, "..", "Cargo.lock"])) {
+  let asked = asked_of(file.read(lock))
+  http.send "https://api.osv.dev/v1/querybatch" json={queries: asked} within=30s retry 3 wait 10s as got
+  let results = json.parse(got.body).results
+  if len(results) != len(asked) { script.fail f"{len(asked)} packages were asked for, and {len(results)} answered" }
+  let found = known(asked, results)
+  for line in found { out.print line }
+  if found != [] { script.fail f"{len(found)} advisories are known" }
+  out.print f"no advisory is known for {len(asked)} packages"
+}
