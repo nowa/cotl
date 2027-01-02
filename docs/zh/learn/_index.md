@@ -12,7 +12,7 @@ description: "安装 cotl 单二进制工具，编写第一个日常工程脚本
 每个[正式版本](https://github.com/nowa/cotl/releases)都提供四种系统的程序。把 `target` 改成你的系统对应的值：
 
 ```sh
-version=0.2.3
+version=0.2.4
 target=x86_64-unknown-linux-gnu
 from=https://github.com/nowa/cotl/releases/download/v$version
 curl -fLO "$from/cotl-$version-$target.tar.gz"
