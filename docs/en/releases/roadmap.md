@@ -15,12 +15,11 @@ Repairs only, which are released from the branch `0.1`. What is new goes into 0.
 
 Each of these adds something. None changes what a file means that there is, and a program with cotl inside needs no change.
 
-- **Rules that answer requests by HTTP,** with a source of their own for it.
 - **The extensions for editors** can be installed from the stores of the editors.
 
 ## Later
 
-- **Large data.** Streams of records, and a part of the list of a large folder.
+- **Large data and the network.** Streams of records, a part of the list of a large folder, and packs for clients of TCP and UDP, as use shows the need.
 - **Packs that are written in cotl,** with a tool that fetches them and a file that says which versions are meant.
 - **Links, modes of files and a walk through a folder** for scripts, as use shows the need.
 

@@ -7,6 +7,27 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.8
+
+3 January 2027.
+
+Rules answer requests of HTTP. Scripts and rules written for 0.2.7 need no change, and neither do hosts in Rust or in C, nor sources.
+
+### New in the tool
+
+- **`cotl-http-server`** ([Serve HTTP](../guide/http.md), [reference](../reference/http-server.md)) comes with cotl, in the same archive. `cotl serve` starts it, and each request is an event for the rules: `on http_server.request "GET /users/{id}" => respond(200, json={id: event.params.id})`. `cotl check` looks at such a rule before the service starts, and `cotl try` says what it would answer. The program has no TLS and stands behind a reverse proxy.
+- **A source that writes bytes as they are hears how long a line may be** ([The protocol](../reference/serve.md#the-protocol)), and so does the program of a pack.
+
+### New in the hosts
+
+- **In Rust,** `cotl-http` reads the requests of a client and writes the head of an answer.
+
+### Mended
+
+- **A file may end with a carriage return on the line where a text block begins** ([Texts of several lines](../guide/language.md#texts-of-several-lines)). Such a file ended the program of the host, in the versions since 0.2.3.
+
+The entries of the versions below have each change in full.
+
 ## 0.2.8-alpha.4
 
 3 January 2027.
