@@ -1,6 +1,7 @@
 ---
 title: "Standard packs"
 weight: 100
+group: tool
 description: "The packs clock, env, file, files, proc, out and script: every fact and action, and how each fails."
 ---
 

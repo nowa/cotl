@@ -1,6 +1,7 @@
 ---
 title: "Files, places and examples"
 weight: 60
+group: language
 description: "How a file uses another, says where it runs, and holds its own examples."
 ---
 

@@ -1,6 +1,7 @@
 ---
 title: "Built-in functions"
 weight: 40
+group: language
 description: "Every function of the language, with what it takes, what it gives and when it fails."
 ---
 

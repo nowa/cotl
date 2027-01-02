@@ -1,6 +1,7 @@
 ---
 title: "语言服务器"
 weight: 140
+group: tool
 description: "`cotl lsp` 支持哪些请求，以及不启动它时编辑器所用的语法文件。"
 ---
 

@@ -1,6 +1,7 @@
 ---
 title: "规则与事件"
 weight: 70
+group: language
 description: "用 `on` 编写规则：事件、条件、计时修饰、保留值与应答。"
 ---
 

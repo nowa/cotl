@@ -1,6 +1,7 @@
 ---
 title: "cotl run"
 weight: 120
+group: tool
 description: "脚本怎样读取、启动、结束与试运行。"
 ---
 

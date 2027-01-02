@@ -1,6 +1,7 @@
 ---
 title: "Rules and events"
 weight: 70
+group: language
 description: "Rules with on: events, conditions, how time is kept, kept values and answers."
 ---
 

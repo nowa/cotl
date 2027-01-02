@@ -1,0 +1,44 @@
+{{- /*
+  A menu of the top navigation: every page of a section, by weight, as the sidebar has them.
+  With `groups` the pages stand in one column for each, and each page says in its front
+  matter to which it belongs (`group: language`). A page that says none stops the build.
+*/ -}}
+{{- $at := .page.RelPermalink -}}
+{{- $groups := .groups -}}
+{{- with site.GetPage .section -}}
+  {{- $pages := .RegularPages.ByWeight -}}
+  {{- if $groups -}}
+    {{- range $pages -}}
+      {{- if not (in $groups (.Params.group | default "")) -}}
+        {{- errorf "%s/%s: its `group` is one of %v, so that the menu of the top navigation has the page" .Lang .File.Path $groups -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+      <div class="nav-dropdown" data-dropdown>
+        <button type="button" class="top-nav-link top-nav-trigger"{{ if eq $.page.Section .Section }} aria-current="section"{{ end }} data-dropdown-trigger aria-haspopup="menu" aria-expanded="false">
+          <span>{{ .LinkTitle }}</span>
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+        </button>
+        <div class="dropdown-menu {{ if $groups }}is-nav-wide{{ else }}is-nav-menu{{ end }}" data-nav-menu="{{ .Section }}" role="menu" hidden>
+          {{ template "nav-item" (dict "at" $at "page" . "label" (T "nav_overview")) }}
+          {{- if $groups }}
+            {{- range $group := $groups }}
+          <div class="dropdown-col">
+            <div class="dropdown-group-title">{{ T (printf "nav_group_%s" $group) }}</div>
+              {{- range where $pages "Params.group" $group }}
+            {{ template "nav-item" (dict "at" $at "page" . "label" .LinkTitle) }}
+              {{- end }}
+          </div>
+            {{- end }}
+          {{- else }}
+            {{- range $pages }}
+          {{ template "nav-item" (dict "at" $at "page" . "label" .LinkTitle) }}
+            {{- end }}
+          {{- end }}
+        </div>
+      </div>
+{{- end -}}
+
+{{- define "nav-item" -}}
+<a class="dropdown-item{{ if eq .at .page.RelPermalink }} is-active{{ end }}" role="menuitem"{{ if eq .at .page.RelPermalink }} aria-current="page"{{ end }} href="{{ .page.RelPermalink }}"><span>{{ .label }}</span></a>
+{{- end -}}

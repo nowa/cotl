@@ -2,6 +2,7 @@
 title: "Command line"
 linkTitle: "Command line"
 weight: 105
+group: tool
 description: "Complete reference for all subcommands, flags, JSON outputs, and exit codes of the cotl binary."
 ---
 

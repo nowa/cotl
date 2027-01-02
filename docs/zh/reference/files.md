@@ -1,6 +1,7 @@
 ---
 title: "文件、挂载点与示例"
 weight: 60
+group: language
 description: "一个文件怎样引用另一个文件、声明自己在哪里运行，以及怎样自带示例。"
 ---
 

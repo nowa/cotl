@@ -1,6 +1,7 @@
 ---
 title: "资源上限"
 weight: 80
+group: language
 description: "文件、值与运行在各级别下的资源上限。"
 ---
 

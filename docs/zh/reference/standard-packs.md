@@ -1,6 +1,7 @@
 ---
 title: "标准能力包"
 weight: 100
+group: tool
 description: "`clock`、`env`、`file`、`files`、`proc`、`out` 与 `script`：每个事实和动作的行为与失败方式。"
 ---
 

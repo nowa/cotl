@@ -1,6 +1,7 @@
 ---
 title: "排版规则"
 weight: 150
+group: tool
 description: "`cotl fmt` 为文件确定的唯一排版。"
 ---
 

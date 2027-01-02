@@ -1,6 +1,7 @@
 ---
 title: "cotl run"
 weight: 120
+group: tool
 description: "How a script is read, started, ended and tried out."
 ---
 

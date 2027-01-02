@@ -1,6 +1,7 @@
 ---
 title: "cotl-http-server"
 weight: 135
+group: tool
 description: "The source that hands requests of HTTP to rules: its events, what a rule asks for, answers, limits and the command line."
 ---
 

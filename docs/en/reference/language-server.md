@@ -1,6 +1,7 @@
 ---
 title: "Language server"
 weight: 140
+group: tool
 description: "What cotl lsp answers, and the grammars for editors without it."
 ---
 
