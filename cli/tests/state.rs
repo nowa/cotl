@@ -610,26 +610,82 @@ fn a_place_of_a_file_keeps_no_more_than_the_place_serve() {
     };
     let state = scratch.path("state");
     let lines = scratch.file("lines", "e\n");
-    // What the place `serve` keeps for a file, and no byte more: a host of this tool
-    // then reads no value that it cannot count.
+    // What the place `serve` keeps for a file, and no byte more, where the line of the
+    // file names the place.
     let most = scratch.file("most.json", &place(16 << 20));
     let ended = served(&[
         "--state", &state, "--place", &most, "--lines", "tick", &file, "--", "cat", &lines,
     ]);
     assert_eq!(out(&ended), "1\n", "{}", err(&ended));
     let more = scratch.file("more.json", &place((16 << 20) + 1));
-    let ended = served(&[
-        "--state", &state, "--place", &more, "--lines", "tick", &file, "--", "cat", &lines,
-    ]);
+    let named = scratch.file(
+        "named.cotl",
+        "place \"more.json\" lines tick\n\nkeep n = 0\n\non tick {\n  set n += 1\n  out.print f\"{n}\"\n}\n",
+    );
+    let ended = served(&["--state", &state, &named, "--", "cat", &lines]);
     assert_eq!(ended.status.code(), Some(2));
     assert_eq!(out(&ended), "");
+    assert_eq!(
+        err(&ended),
+        format!(
+            "{named}:1:7: error not_here: the file `more.json` cannot be taken: the place has \
+             more than the place `serve` may have: `limits.kept` 16777217, past 16777216\n    \
+             hint: `--place FILE` on the command line may raise `limits`, and the line of a \
+             file may not\n"
+        )
+    );
+    // The person who starts the host raises it, be the file named in the line as well.
+    let state = scratch.path("raised");
+    let ended = served(&[
+        "--state", &state, "--place", &more, &named, "--", "cat", &lines,
+    ]);
+    assert_eq!(out(&ended), "1\n", "{}", err(&ended));
+}
+
+/// With the limits raised by the command line a host keeps, and takes up, more than the
+/// place `serve` does, and hears lines that are longer than a text may be there. The uses
+/// that it does beside one another have the limits as well.
+#[test]
+fn the_command_line_raises_the_limits_of_a_host() {
+    const LONG: usize = 68_000_000;
+    let scratch = Scratch::new("raised");
+    let place = scratch.file(
+        "raised.json",
+        r#"{"place": "raised", "level": 2, "packs": ["file", "out"], "units": 1000000000,
+            "calls": 100000, "parallel": 4, "limits": {"text": 70000000, "kept": 70000000, "list": 1100000}}"#,
+    );
+    let file = scratch.file(
+        "rules.cotl",
+        "keep long = \"\"\n\naction size(n: int) {\n  return len([x for x in range(0, 1000000 + n)])\n}\n\n\
+         on tick {\n  size n each n in [1, 2] parallel 2 as sizes\n  \
+         out.print f\"{len(long)} {len(event.line)} {json.text(sizes)}\"\n  set long = event.line\n}\n",
+    );
+    let lines = scratch.file("lines", &format!("{}\n", "a".repeat(LONG)));
+    let state = scratch.path("state");
+    // A reader of the file has the same place, and a host without a folder is told of it.
+    let checked = cotl()
+        .args(["check", "--place", &place, "--lines", "tick", &file])
+        .ended();
+    assert_eq!(out(&checked), "ok: 1 file\n");
+    let ended = served(&["--place", &place, "--lines", "tick", &file, "--", "true"]);
+    assert_eq!(ended.status.code(), Some(2));
     assert!(
-        err(&ended).contains(
-            "the place has more than the place `serve` may have: `limits.kept` 16777217, past 16777216"
-        ),
+        err(&ended).ends_with("cotl serve: with --state FOLDER the place keeps, in that folder\n"),
         "{}",
         err(&ended)
     );
+    for before in [0, LONG] {
+        let ended = served(&[
+            "--state", &state, "--place", &place, "--lines", "tick", &file, "--", "cat", &lines,
+        ]);
+        assert_eq!(
+            (out(&ended), err(&ended)),
+            (
+                format!("{before} {LONG} [1000001, 1000002]\n"),
+                String::new()
+            )
+        );
+    }
 }
 
 #[test]

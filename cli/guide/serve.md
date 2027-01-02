@@ -39,7 +39,8 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
 --lines NAME     the program is a plain source: each line that it writes is an event of this name
 --pack FILE      the program gives the pack of this file, and speaks the protocol below
 --state FOLDER   the place keeps: `keep`, and the runs that wait, in this folder
---place FILE     the place of a file, which may have less than `serve`, and the level 3
+--place FILE     the place of a file: it may have less than `serve`, the level 3, any `units` and
+                 `calls`, and higher `limits`
 --trace          prints each rule when a run of it begins, and each call before it is done
 --json           what the host says on the standard error, as lines of JSON
 --record FILE    writes all that the rules go by into FILE, for `cotl try --events` to play
@@ -54,8 +55,8 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   NAME`, `place serve pack "FILE"` for `--pack FILE`, and `place "FILE"` for `--place FILE`,
   each path from the folder of the file. The files of one host are read at one place, so
   one of them may say it for all. A line that says otherwise than an option, or than the
-  line of another file, is an error, `not_here`, and nothing is started. `place serve` goes
-  with `--place FILE`, which narrows it.
+  line of another file, is an error, `not_here`, and nothing is started. Where the line is
+  `place serve`, `--place FILE` is the place instead.
 - With no `--`, the host serves the clock and the files that change.
 - Where a file has an error, nothing is started, and the status is 2.
 
@@ -87,6 +88,9 @@ cotl serve [--trace] [--json] [--record FILE | --dry-run [--assume NAME=VALUE]..
   has 10,000,000 units of work between two waits and 10,000 calls, and fails with `limit` past
   either. A call is a use of an action of a pack; to read a fact is none. A service that needs
   a `while` asks for level 3, with `--place FILE`.
+- For larger data, raise `limits` and `units` together, in the file of `--place`: to take in
+  and go through data counts units. `cotl guide run` says how such a file is made, here from
+  `cotl describe place serve --json`.
 - A rule may go through a stream: the lines of a file, or those of a program that it started.
   A `wait` inside such a loop does not begin the units anew, so the loop ends at the limit at
   the latest. What has no end is for a source: each line is an event then, with limits of its

@@ -43,12 +43,14 @@ pub mod words;
 
 pub use files::{folder_of_file, path_from};
 pub use place::{
-    BROUGHT, Named, OF_RUN, OF_SERVE, PlaceError, Told, agreed, brings_packs, no_such_place,
-    part_of_pack,
+    BROUGHT, Named, NamedBy, OF_RUN, OF_SERVE, PlaceError, Told, agreed, brings_packs,
+    no_such_place, part_of_pack,
 };
 pub use read::{NotRead, READ, text_of, text_within};
 pub use recording::{alike, failure_of as recorded_failure, is_free, recorded};
-pub use rules::{Fed, FedError, SERVE, Serve, fed, host_of_rules, lines_pack, serve};
+pub use rules::{
+    Fed, FedError, SERVE, Serve, fed, host_of_rules, host_of_rules_named, lines_pack, serve,
+};
 pub use rules_recording::{RECORDING, Zones, use_of};
 pub use script::{
     Disk, GivenText, Options, Parallel, RunMode, WRITTEN, run, run_and_exit, serve_process, shown,
@@ -213,6 +215,16 @@ pub fn host_at(place: &str) -> Result<Host, PlaceError> {
 /// common, are an error of the data as well, but that a pack which this host gained after
 /// 0.1.0 gives way to a given one.
 pub fn host_with(place: Option<&str>, beside: &[Pack]) -> Result<Host, PlaceError> {
+    host_named(place, beside, NamedBy::File)
+}
+
+/// [`host_with`], with the limits that the place may have by who names its file (RFC 0018,
+/// "The place").
+///
+/// # Errors
+///
+/// As [`host_with`] has them.
+pub fn host_named(place: Option<&str>, beside: &[Pack], by: NamedBy) -> Result<Host, PlaceError> {
     let with = |place: Place, is_ours: bool| {
         let (place, mut packs) = packs_beside(place, beside, is_ours);
         // A script sets nothing off. A place that lists the pack `files` may have been written
@@ -232,8 +244,10 @@ pub fn host_with(place: Option<&str>, beside: &[Pack]) -> Result<Host, PlaceErro
         }
         return with(place_ready(), true);
     };
-    let host = with(Place::from_json(place)?, false)?;
-    let more = cotl_core::tools::more_than(&host, &with(place_ready(), true)?);
+    let place = Place::from_json(place)?;
+    let widest = by.widest(place_ready(), &place);
+    let host = with(place, false)?;
+    let more = cotl_core::tools::more_than(&host, &with(widest, true)?);
     if more.is_empty() {
         Ok(host)
     } else {

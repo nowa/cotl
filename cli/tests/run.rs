@@ -2821,9 +2821,10 @@ fn a_dry_run_assumes_a_failure() {
 
 /// `--place FILE` takes the place from a file. The file is read and run there: what
 /// the place does not mount is an error of the file before a step is done, and its
-/// limits are those of the run. The place may have less than `run` and nothing more.
+/// limits are those of the run. The place may have less than `run`, and more in its
+/// limits alone.
 #[test]
-fn a_place_of_a_file_has_less_than_run_and_no_more() {
+fn a_place_of_a_file_has_less_than_run_and_mounts_no_more() {
     let scratch = Scratch::new("place");
     let less = scratch.file(
         "less.json",
@@ -2885,8 +2886,7 @@ fn a_place_of_a_file_has_less_than_run_and_no_more() {
             String::new(),
             format!(
                 "cotl run: {more}: the place has more than the place `run`: it mounts `clock.at`; \
-                 it mounts `clock.tick`; it keeps; `parallel` 128, past 64; \
-                 `limits.text` 99999999999, past 67108864\n"
+                 it mounts `clock.tick`; it keeps; `parallel` 128, past 64\n"
             )
         )
     );
@@ -2904,6 +2904,104 @@ fn a_place_of_a_file_has_less_than_run_and_no_more() {
             err(&ended)
         );
     }
+}
+
+/// The person who runs a script raises its limits, by the place that the command line names.
+/// A use beside others has them too, be it a thread's or a process's. The line of a script
+/// raises none, and where both name the file the command line counts.
+#[test]
+fn the_command_line_raises_the_limits_and_a_script_does_not() {
+    const MOST: u64 = i64::MAX as u64;
+    let scratch = Scratch::new("raised");
+    let place = |name: &str, limits: &str| {
+        let text = format!(
+            r#"{{"place": "{name}", "level": 3, "packs": ["file", "files", "out", "proc", "script"],
+                "only": ["file.read", "file.lines", "out.*", "proc.*", "script.*"],
+                "parallel": 4, "limits": {{{limits}}}}}"#
+        );
+        scratch.file(&format!("{name}.json"), &text)
+    };
+    let raised = place(
+        "raised",
+        r#""text": 70000000, "list": 1100000, "depth": 3000"#,
+    );
+    let most = place(
+        "most",
+        &format!(
+            r#""text": {MOST}, "file": {MOST}, "list": {MOST}, "depth": {}, "kept": {MOST}"#,
+            u32::MAX
+        ),
+    );
+    let steps = r#"
+fn deep(n) = if n == 0 then 0 else 1 + deep(n - 1)
+
+action of_each(n: int) {
+  let all = [x for x in range(0, 1000000 + n)]
+  return [len(all), deep(70 * n)]
+}
+
+action main() {
+  proc.run ["printf", "%068000000d", "0"] output="keep" as p
+  out.print len(p.output)
+  of_each n each n in [1, 2] parallel 2 as each_gave
+  out.print json.text(each_gave)
+}
+"#;
+    let silent = scratch.file("silent.cotl", steps);
+    let gave = "68000000\n[[1000001, 70], [1000002, 140]]\n";
+    for (place, how) in [
+        (&raised, "threads"),
+        (&raised, "processes"),
+        (&raised, "turns"),
+        (&most, "processes"),
+    ] {
+        let ended = cotl()
+            .args(["run", "--place", place, "--parallel", how, &silent])
+            .ended();
+        assert_eq!((out(&ended), err(&ended)), (gave.into(), String::new()));
+    }
+    // Without it, the limits are those of `run`.
+    let ended = run(&silent, &[]);
+    assert_eq!((ended.status.code(), out(&ended)), (Some(1), String::new()));
+    assert!(err(&ended).contains(": limit: "), "{}", err(&ended));
+
+    // The line of the script names the same file: alone it raises nothing, and the host
+    // says who does.
+    let named = scratch.file("named.cotl", &format!("place \"raised.json\"\n{steps}"));
+    let ended = run(&named, &[]);
+    assert_eq!((ended.status.code(), out(&ended)), (Some(2), String::new()));
+    assert_eq!(
+        err(&ended),
+        format!(
+            "{named}:1:7: error not_here: the file `raised.json` cannot be taken as a place: \
+             the place has more than the place `run`: `limits.text` 70000000, past 67108864; \
+             `limits.list` 1100000, past 1000000; `limits.depth` 3000, past 64\n    \
+             hint: `--place FILE` on the command line may raise `limits`, and the line of a \
+             file may not\n"
+        )
+    );
+    // So does `place run`, for which the command line gives another place.
+    let of_run = scratch.file("of-run.cotl", &format!("place run\n{steps}"));
+    for script in [&named, &of_run] {
+        let ended = cotl().args(["run", "--place", &raised, script]).ended();
+        assert_eq!((out(&ended), err(&ended)), (gave.into(), String::new()));
+        let checked = cotl().args(["check", "--place", &raised, script]).ended();
+        assert_eq!(checked.status.code(), Some(0), "{}", out(&checked));
+    }
+
+    // What was recorded with the limits raised is run again with them.
+    let rows = scratch.0.join("rows").display().to_string();
+    let begin = ["run", "--place", &raised];
+    let ended = cotl()
+        .args(begin)
+        .args(["--record", &rows, &silent])
+        .ended();
+    assert_eq!((out(&ended), err(&ended)), (gave.into(), String::new()));
+    let ended = cotl()
+        .args(begin)
+        .args(["--replay", &rows, &silent])
+        .ended();
+    assert_eq!((out(&ended), err(&ended)), (gave.into(), String::new()));
 }
 
 /// The paths of `globs.txt`, which `globs.py` made: a tree of files, and for each of

@@ -5,14 +5,14 @@
 //! command line, and a file may say the same three in its first line. What one of the
 //! two says and the other leaves out holds. Where both speak they say the same, or the
 //! file is not read: neither wins over the other. Only the own place of a reader, which
-//! a line names by its name, may be narrowed: by the file of a place that a person
-//! gives on the command line.
+//! a line names by its name, gives way to another: to the file of a place that a person
+//! names on the command line.
 
 use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use cotl_core::{Code, DataError, Finding, Part, Said, SaidPlace};
+use cotl_core::{Code, DataError, Finding, Part, Place, Said, SaidPlace};
 
 /// The name by which a line names the place of `cotl run`.
 pub const OF_RUN: &str = "run";
@@ -51,6 +51,39 @@ impl Told {
     }
 }
 
+/// Who names the file of a place. The limits protect the machine of the person who runs a
+/// file, so that person may raise them, and the file may not (RFC 0018, "The place").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NamedBy {
+    /// The first line of the file that is read: no number of `limits` is higher than that of
+    /// the place of the host.
+    #[default]
+    File,
+    /// The person, on the command line: the numbers of `limits` may be higher.
+    Person,
+}
+
+impl NamedBy {
+    /// Who named the file, where the command line may have: the person, where it did, also
+    /// where the line of a file names the same.
+    #[must_use]
+    pub fn of(command_line: bool) -> Self {
+        if command_line {
+            Self::Person
+        } else {
+            Self::File
+        }
+    }
+
+    /// The widest place that a host takes beside this one.
+    pub(crate) fn widest(self, widest: Place, place: &Place) -> Place {
+        match self {
+            Self::File => widest,
+            Self::Person => cotl_core::tools::with_limits_of(widest, place),
+        }
+    }
+}
+
 /// Why a place that is written is none that a host of this crate reads a file at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -67,6 +100,21 @@ pub enum PlaceError {
     /// The place keeps, and that is all that it has more: the host was given no
     /// folder to keep in.
     Keeps,
+}
+
+impl PlaceError {
+    /// What the person who runs the file can do about it, where there is something: a limit
+    /// that the line of a file may not raise is raised by the command line.
+    #[must_use]
+    pub fn hint(&self) -> Option<&'static str> {
+        match self {
+            Self::MoreThanRun(more) | Self::MoreThanServe(more) => more
+                .iter()
+                .any(|each| each.starts_with("`limits."))
+                .then_some("`--place FILE` on the command line may raise `limits`, and the line of a file may not"),
+            Self::Data(_) | Self::Keeps => None,
+        }
+    }
 }
 
 impl fmt::Display for PlaceError {
@@ -131,7 +179,7 @@ pub fn agreed(file: &Path, said: &Said, told: &Told) -> Result<Told, Box<Finding
             let same = match (&named, other) {
                 (Named::Name(one), Named::Name(other)) => one == other,
                 (Named::File(one), Named::File(other)) => same_file(one, other),
-                // The own place of the reader, which a person narrows.
+                // The own place of the reader, for which a person gives another.
                 (Named::Name(one), Named::File(_)) => told.own.contains(&one.as_str()),
                 _ => false,
             };
@@ -307,6 +355,13 @@ mod tests {
             PlaceError::Keeps.to_string(),
             "the place keeps, and `cotl serve` keeps where it is given a folder: --state FOLDER"
         );
+        // A limit is the one thing of these that the command line may raise.
+        for more_than in [PlaceError::MoreThanRun, PlaceError::MoreThanServe] {
+            assert_eq!(more_than(more()).hint(), None);
+            let limits = vec!["it keeps".to_owned(), "`limits.list` 3, past 2".to_owned()];
+            assert!(more_than(limits).hint().is_some());
+        }
+        assert_eq!(PlaceError::Keeps.hint(), None);
     }
 
     #[test]

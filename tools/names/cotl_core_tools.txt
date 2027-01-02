@@ -74,6 +74,7 @@ cotl_core::tools: fn try_named(loaded: &Loaded, name: &str, given: &Record, host
 cotl_core::tools: fn use_as_record(listed: &ListedUse, host: &Host, at: u32, column: &dyn Fn(&SourcePlace) -> u32) -> Record
 cotl_core::tools: fn values_of<'a>(act: &Act<'a>) -> &'a [Value]
 cotl_core::tools: fn whole_number(text: &str) -> Option<i64>
+cotl_core::tools: fn with_limits_of(place: Place, other: &Place) -> Place
 cotl_core::tools: fn with_program(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn with_source(place: Place, pack: &Pack) -> Place
 cotl_core::tools: fn without_name(pack: &mut Pack, name: &str)

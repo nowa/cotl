@@ -437,6 +437,13 @@ pub fn with_program(place: Place, pack: &Pack) -> Place {
     place.with_program(pack)
 }
 
+/// The place with the numbers of `limits` of another: what a host holds a place against that
+/// may have any of them, as the place of a command line may (RFC 0018, "The place").
+#[must_use]
+pub fn with_limits_of(place: Place, other: &Place) -> Place {
+    place.with_limits_of(other)
+}
+
 /// Ends the run where it has counted so many units of [`Run::units`], as it ends where it
 /// finds the word of its host set, [`Run::stop_at`]: a host that does a run again ends it so
 /// where [`stopped_at`] said that it was. Each of the numbers ends it once, and they take

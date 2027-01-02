@@ -41,7 +41,7 @@ use cotl_rules::{
 use crate::asked_streams::{self, AskedStreams, Heard};
 use crate::changes::{CHANGED, Changes};
 use crate::messages::{Message, Messages, Next};
-use crate::place::PlaceError;
+use crate::place::{NamedBy, PlaceError};
 use crate::programs::{self, Errors, GRACE, How, Input, To};
 use crate::protocol::{self, About, HELLO, Judged, Number, Said, Says};
 use crate::recording::SourceFile;
@@ -151,8 +151,8 @@ pub fn lines_pack(name: &str) -> Result<Pack, DataError> {
 
 /// The place `serve` with the packs of this host, and with the pack of a source
 /// beside them where one is given. With the text of a place, that place stands for
-/// `serve`: it may have less and nothing more, but that its level may be 3 and that
-/// it may leave out `units` and `calls`.
+/// `serve`: it may have less and nothing more, but that its level may be 3, that its
+/// `units` and `calls` may be any number, and that it may leave them out at that level.
 ///
 /// # Errors
 ///
@@ -162,6 +162,21 @@ pub fn host_of_rules(
     place: Option<&str>,
     source: Option<&Pack>,
     keeps: bool,
+) -> Result<Host, PlaceError> {
+    host_of_rules_named(place, source, keeps, NamedBy::File)
+}
+
+/// [`host_of_rules`], with the limits that the place may have by who names its file (RFC
+/// 0018, "The place").
+///
+/// # Errors
+///
+/// As [`host_of_rules`] has them.
+pub fn host_of_rules_named(
+    place: Option<&str>,
+    source: Option<&Pack>,
+    keeps: bool,
+    by: NamedBy,
 ) -> Result<Host, PlaceError> {
     let read = |text: &str| {
         let place = Place::from_json(text)?;
@@ -182,11 +197,13 @@ pub fn host_of_rules(
     let Some(text) = place else {
         return with(read(SERVE)?, true);
     };
-    let host = with(read(text)?, false)?;
-    let more = cotl_core::tools::more_than(&host, &with(read(WIDEST)?, true)?);
+    let place = read(text)?;
+    let widest = by.widest(read(WIDEST)?, &place);
+    let host = with(place, false)?;
+    let more = cotl_core::tools::more_than(&host, &with(widest.clone(), true)?);
     if more.is_empty() {
         Ok(host)
-    } else if cotl_core::tools::more_than(&host, &with(read(WIDEST)?.keeping(), true)?).is_empty() {
+    } else if cotl_core::tools::more_than(&host, &with(widest.keeping(), true)?).is_empty() {
         // All that the place has more is that it keeps.
         Err(PlaceError::Keeps)
     } else {
@@ -680,7 +697,10 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             },
         },
     };
-    let host = match host_of_rules(place.as_deref(), pack.as_ref(), options.state.is_some()) {
+    // Where the command line names the place, a line that leads to the same file adds nothing.
+    let by = NamedBy::of(options.place.is_some());
+    let keeps = options.state.is_some();
+    let host = match host_of_rules_named(place.as_deref(), pack.as_ref(), keeps, by) {
         // A host that works its runs out holds each to the units and the calls of a
         // run that is worked out, where the place sets none.
         Ok(host) if options.dry => host.worked_out(),
@@ -689,7 +709,9 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             // What a file names is the file's to get right.
             (Some((file, part)), _) | (None, Some((file, part))) => {
                 let message = format!("the file `{}` cannot be taken: {why}", part.text);
-                told::finding(file, &part.error(cotl_core::Code::NotHere, message));
+                let mut finding = part.error(cotl_core::Code::NotHere, message);
+                finding.hint = why.hint().map(str::to_owned);
+                told::finding(file, &finding);
                 return NOT_STARTED;
             }
             (None, None) => {
@@ -757,8 +779,9 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
                     told::finding(&file.written, finding);
                 }
                 if options.state.is_none() {
-                    let keeping = keeping
-                        .get_or_init(|| host_of_rules(place.as_deref(), pack.as_ref(), true).ok());
+                    let keeping = keeping.get_or_init(|| {
+                        host_of_rules_named(place.as_deref(), pack.as_ref(), true, by).ok()
+                    });
                     unkept |= keeping
                         .as_ref()
                         .is_some_and(|keeping| mended_by_keeping(file, found, &host, keeping));
@@ -944,7 +967,6 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
             known: file.known.clone(),
             text: file.text.clone(),
         });
-        let keeps = options.state.is_some();
         let of_source = (lines_named, pack_named.is_some().then_some(pack_text));
         serving.crew = Some(Crew::new(OfRules {
             trace: options.trace,
@@ -959,7 +981,8 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
                     }
                     (None, None) => None,
                 };
-                host_of_rules(place.as_deref(), pack.as_ref(), keeps).map_err(|why| why.to_string())
+                host_of_rules_named(place.as_deref(), pack.as_ref(), keeps, by)
+                    .map_err(|why| why.to_string())
             }),
         }));
     }

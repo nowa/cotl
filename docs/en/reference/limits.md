@@ -52,7 +52,24 @@ The places of the tool itself:
 | `calls` | No limit | 10,000 |
 | `parallel` | 64 | 64 |
 
-The others are the defaults above. `--place FILE` may lower each of them and raise none. `cotl serve` also takes a place that leaves out `units` and `calls`. Who needs more than that builds a host of their own, as [Embedding](../design/embedding.md) shows.
+The others are the defaults above.
+
+### From the command line
+
+The `--place FILE` of a command line may lower or raise each number of `limits`, and no number is the most. Write the whole place out first, and change a number in it:
+
+```sh
+cotl describe place run --json | head -1 > big.json
+# in big.json, set text in limits to 1073741824
+cotl run --place big.json script.cotl
+```
+
+- **Begin with the whole place.** A limit that is left out of `limits` is the default above, and not that of `cotl run`. With `{"text": 1073741824}` alone, a list takes 100,000 elements at most.
+- **For rules, raise `units` as well.** Their place is the one that `cotl describe place serve --json` writes. What a rule takes in and goes through counts units. `units` and `calls` may be any number too, and a place of level 3 may leave them out.
+- **Name the file on the command line, and not in the first line of a file.** There, `place "FILE"` raises no number of `limits` past that of `cotl run` or `cotl serve`. Leave the line out, or write `place run` or `place serve`, and give `--place big.json` when the file is run. An editor and `cotl check` then need no such file.
+- **`parallel` is not raised,** and no further name is mounted. Who needs that builds a host of their own, as [Embedding](../design/embedding.md) shows.
+
+What the tool itself holds does not change with a place. It reads 64 MiB of one file at most, be it a file of cotl, of a pack or of a place, so `limits.file` does nothing past 64 MiB. A line of a [recording](run.md#a-recording-and-its-replay) takes 256 MiB at most.
 
 ## What a unit is
 

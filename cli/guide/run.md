@@ -57,8 +57,12 @@ text.
 - A script needs no line that says its place: `cotl run` and `cotl check` read a file
   without one here. `place run` as the first line says the same. `place "FILE"` names the
   file of a place, as `--place FILE` does. `cotl run` does not run a file whose line says
-  `serve`, or names another file than `--place`. `--place FILE` narrows a file that says
-  `place run`.
+  `serve`, or names another file than `--place`. Where the line is `place run`, `--place
+  FILE` is the place instead.
+- A text holds 64 MiB here, and a list 1,000,000 elements. For more, raise the `limits` of a
+  place on the command line: `cotl describe place run --json | head -1 > big.json`, change the
+  numbers in it, and `cotl run --place big.json FILE`. A limit that is left out of the file is
+  the lower one of the language, so keep the others. The first line of a file raises none.
 - A first line that begins with `#!` is a comment. A path that does not begin with `/` is
   taken from `script.cwd`, the folder that the script was started in.
 - This place is of level 3, and has no events and keeps nothing: a rule and a `keep` are

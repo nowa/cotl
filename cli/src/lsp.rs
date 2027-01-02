@@ -10,11 +10,11 @@ use std::sync::mpsc::{self, TryRecvError};
 
 use cotl_core::{Code, Files, Finding, Host, SaidPlace, UseError, Used};
 use cotl_lsp::{Frame, Server, Tool};
-use cotl_run::{Disk, Told};
+use cotl_run::{Disk, NamedBy, Told};
 
 use crate::args::{Failed, Word, Words};
 use crate::texts::OfHost;
-use crate::{RUN, SERVE, Unbuilt, host_of, host_said_by, tell};
+use crate::{RUN, SERVE, Unbuilt, host_of, host_said_by, of_place, tell};
 
 /// The tool as the server sees it: the files of the disk, and the places that the
 /// first line of a file may say.
@@ -82,6 +82,8 @@ impl OfDisk {
         place: Option<&str>,
         lines: Option<&str>,
     ) -> Result<Rc<Host>, Unbuilt> {
+        // A document is read at what its own line names.
+        let by = NamedBy::File;
         let place_of_file = place.filter(|place| *place != RUN && *place != SERVE);
         if !packs.is_empty() || place_of_file.is_some() {
             // The files that the line names are read as any file that a document
@@ -94,18 +96,15 @@ impl OfDisk {
                 is_read(Path::new(path), NAMED).map_err(unread)?;
             }
             if let Some(path) = place_of_file {
-                let unread = |why| Unbuilt::Place {
-                    path: path.to_owned(),
-                    why,
-                };
+                let unread = |why| of_place(path, why);
                 is_read(Path::new(path), NAMED).map_err(unread)?;
             }
-            return host_of(packs, place, lines, &OfHost::default()).map(Rc::new);
+            return host_of(packs, place, lines, by, &OfHost::default()).map(Rc::new);
         }
         let own = (place.map(str::to_owned), lines.map(str::to_owned));
         let host = match self.own.iter().position(|(of, _)| *of == own) {
             Some(at) => self.own.remove(at).1,
-            None => Rc::new(host_of(packs, place, lines, &OfHost::default())?),
+            None => Rc::new(host_of(packs, place, lines, by, &OfHost::default())?),
         };
         self.own.insert(0, (own, Rc::clone(&host)));
         self.own.truncate(KEPT);

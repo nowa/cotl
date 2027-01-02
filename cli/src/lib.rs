@@ -39,7 +39,8 @@ use cotl_core::{
     UnreadField, Value,
 };
 use cotl_run::{
-    Disk, GivenText, Named, NotRead, Options, Parallel, RunMode, Serve, Told, shown, shown_fixed,
+    Disk, GivenText, Named, NamedBy, NotRead, Options, Parallel, RunMode, Serve, Told, shown,
+    shown_fixed,
 };
 use std::fmt::{self, Write as _};
 
@@ -55,8 +56,9 @@ const COMMANDS: [(&str, &str, &str); 11] = [
 name another of its actions. The options stand before the file, and every word after
 it is the script's. With --trace, each call is printed before it is done. With
 --place, the script is read and run at the place of a file, which may have less than
-the place of `cotl run` and nothing more; the first line of the script may name that
-file in place of the option, as `place \"FILE\"`. With --dry-run, the run is worked out
+the place of `cotl run` and higher limits, and nothing else more; the first line of the
+script may name that file in place of the option, as `place \"FILE\"`, and then raises
+no limit. With --dry-run, the run is worked out
 and nothing is done: each call is printed, and gives none or the value of an --assume
 for its action; a fact is read, or is the value of an --assume. A value is written as
 a file writes one, a text in quotes:
@@ -99,7 +101,8 @@ is told what the rules answered, and is asked for the actions of its pack. It en
 when the output of the program has ended, and at a signal, with each run ended. With
 --trace, each rule is printed when a run of it begins, and each call before it is
 done. With --place, the files are read and run at the place of a file, which may have
-less than the place of `cotl serve`, and the level 3. What the first line of a file
+less than the place of `cotl serve`, the level 3, any units and calls, and higher
+limits, which the first line of a file does not raise. What the first line of a file
 says needs no option: `place serve lines NAME`, `place serve pack \"FILE\"`, or `place
 \"FILE\"` with either after it, each path from the folder of the file. The files of
 one host are read at one place, and a line that says otherwise than an option or than
@@ -454,7 +457,12 @@ enum Unbuilt {
     /// The file of a pack cannot be taken as one: its path as it was named, and why.
     Pack { path: String, why: String },
     /// The file of a place cannot be taken as one: its path as it was named, and why.
-    Place { path: String, why: String },
+    Place {
+        path: String,
+        why: String,
+        /// What the person can do about it.
+        hint: Option<&'static str>,
+    },
     /// What was named does not go together, or is nothing that the tool takes: the
     /// sentence, without the name of the tool.
     Other(String),
@@ -465,7 +473,7 @@ enum Unbuilt {
 impl fmt::Display for Unbuilt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Pack { path, why } | Self::Place { path, why } => {
+            Self::Pack { path, why } | Self::Place { path, why, .. } => {
                 write!(f, "cotl: {path}: {why}")
             }
             Self::Other(why) => write!(f, "cotl: {why}"),
@@ -492,12 +500,14 @@ struct Where<'a> {
     /// The name of the lines of a source.
     lines: Option<&'a str>,
     /// The host that the line of the file names, `run` or `serve`, where the command
-    /// line narrows its place with the file of one.
+    /// line gives the file of another place for it.
     of: Option<&'a str>,
     /// Whether a script brings its packs to a place that the command line names.
     brought: bool,
     /// Whether the place `serve` keeps: it does where the host is given a folder.
     keeps: bool,
+    /// Who names the place: the line of the file, or the person on the command line.
+    by: NamedBy,
     /// The files of the place and of the packs, as they are read.
     read: &'a OfHost,
 }
@@ -510,6 +520,7 @@ fn host_of(
     packs: &[String],
     place: Option<&str>,
     lines: Option<&str>,
+    by: NamedBy,
     read: &OfHost,
 ) -> Result<Host, Unbuilt> {
     host_that(Where {
@@ -519,6 +530,7 @@ fn host_of(
         of: None,
         brought: false,
         keeps: true,
+        by,
         read,
     })
 }
@@ -533,6 +545,7 @@ fn described_at(packs: &[String], place: Option<&str>) -> Result<Host, Unbuilt> 
         of: None,
         brought: false,
         keeps: false,
+        by: NamedBy::Person,
         read: &OfHost::default(),
     })
 }
@@ -600,6 +613,16 @@ fn of_place(path: &str, why: String) -> Unbuilt {
     Unbuilt::Place {
         path: path.to_owned(),
         why,
+        hint: None,
+    }
+}
+
+/// The file of a place that a host of this tool does not take.
+fn not_taken(path: &str, error: &cotl_run::PlaceError) -> Unbuilt {
+    Unbuilt::Place {
+        path: path.to_owned(),
+        why: error.to_string(),
+        hint: error.hint(),
     }
 }
 
@@ -646,8 +669,8 @@ fn host_of_serve(at: Where<'_>) -> Result<Host, Unbuilt> {
     match at.place {
         Some(path) if path != SERVE => {
             let written = place_text(path, at.read)?;
-            cotl_run::host_of_rules(Some(&written), source.as_ref(), true)
-                .map_err(|why| of_place(path, why.to_string()))
+            cotl_run::host_of_rules_named(Some(&written), source.as_ref(), true, at.by)
+                .map_err(|why| not_taken(path, &why))
         }
         _ => cotl_run::host_of_rules(None, source.as_ref(), at.keeps)
             .map_err(|why| Unbuilt::Other(format!("the place `{SERVE}`: {why}"))),
@@ -675,8 +698,7 @@ fn host_of_run(at: Where<'_>) -> Result<Host, Unbuilt> {
     match at.place {
         Some(path) if path != RUN => {
             let written = place_text(path, at.read)?;
-            cotl_run::host_with(Some(&written), &packs)
-                .map_err(|why| of_place(path, why.to_string()))
+            cotl_run::host_named(Some(&written), &packs, at.by).map_err(|why| not_taken(path, &why))
         }
         _ => cotl_run::host_with(None, &packs)
             .map_err(|why| Unbuilt::Other(format!("the place `{RUN}`: {why}"))),
@@ -755,7 +777,7 @@ fn told_of(packs: &[String], place: Option<&str>, lines: Option<&str>) -> Told {
         place: place.map(named),
         packs: packs.to_vec(),
         lines: lines.map(str::to_owned),
-        // The two hosts of the tool, whose places the file of a place narrows.
+        // The two hosts of the tool, for whose places the file of another may stand.
         own: &[RUN, SERVE],
     }
 }
@@ -798,7 +820,7 @@ fn host_said_by<H>(
         Some(Named::File(path)) => Some(path.clone()),
         None => None,
     };
-    // The host that the line names, also where the command line narrows its place.
+    // The host that the line names, also where the command line gives another place.
     let of = match &said.place {
         SaidPlace::Name(part) => [RUN, SERVE].into_iter().find(|of| *of == part.text),
         SaidPlace::File(_) => None,
@@ -823,6 +845,7 @@ fn host_said_by<H>(
         of,
         brought: cotl_run::brings_packs(&said, told),
         keeps: true,
+        by: NamedBy::of(told.place.is_some()),
         read,
     };
     match build(at) {
@@ -848,12 +871,14 @@ fn host_said_by<H>(
                         None => at_place(first(&format!("{path}: {why}"))),
                     }
                 }
-                Unbuilt::Place { path, why } => match &said.place {
+                Unbuilt::Place { path, why, hint } => match &said.place {
                     SaidPlace::File(part) => {
                         let why = first(why);
                         let message =
                             format!("the file `{}` cannot be taken as a place: {why}", part.text);
-                        part.error(Code::NotHere, message)
+                        let mut finding = part.error(Code::NotHere, message);
+                        finding.hint = hint.map(str::to_owned);
+                        finding
                     }
                     SaidPlace::Name(_) => at_place(first(&format!("{path}: {why}"))),
                 },
@@ -1155,11 +1180,12 @@ impl<'j> Reading<'j> {
     /// The host that the options name.
     fn host(&self) -> Result<Host, Failed> {
         let (place, lines) = (self.place.as_deref(), self.lines.as_deref());
-        Ok(host_of(&self.packs, place, lines, &self.read)?)
+        let by = NamedBy::Person;
+        Ok(host_of(&self.packs, place, lines, by, &self.read)?)
     }
 
     /// The host at which the files are read that say no place of their own. Where each
-    /// of them names a host, and the command line narrows the place of that host with
+    /// of them names a host, and the command line gives for the place of that host
     /// the file of one, the options alone do not say whose place it is: what does not
     /// go together is told of each file. A place or a pack that cannot be read is an
     /// error of the command line still.
