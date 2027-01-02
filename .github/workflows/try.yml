@@ -1,0 +1,25 @@
+# Asks macOS what its trust settings say, on a machine that is thrown away afterwards.
+name: The trust settings of macOS
+on:
+  push:
+    branches: [mac-trust]
+permissions:
+  contents: read
+jobs:
+  trust:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-14]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ask
+        run: |
+          sw_vers
+          clang -Wall -o trust try/trust.c -framework Security -framework CoreFoundation
+          ./trust
+          bash try/ways.sh
