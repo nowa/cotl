@@ -5,7 +5,7 @@ weight: 30
 description: "解析 cotl-core 如何一次读取生成扁平可执行 IR、推导静态类型、运行 20 字节定长寄存器字节码并与参考解释器双轨校验，以及跨重启持久化等待续体。"
 ---
 
-`cotl` 由八个职责分明的 Rust crate（`cotl-core`、`cotl-std`、`cotl-rules`、`cotl-c`、`cotl-run`、`cotl-lsp`、`cotl-made` 与 `cotl`）以及驱动本站试炼场的 `cotl-wasm`、维护[性能基线](https://github.com/nowa/cotl/blob/main/bench/README.zh.md)的 `cotl-bench` 和守住 [Rust 接口承诺](../releases/compatibility.md#rust-接口)的 `cotl-compat` 组成。`cotl-core`、`cotl-rules` 与 `cotl-lsp` 全面禁用 `unsafe` 且不执行任何操作系统 I/O。
+`cotl` 由九个职责分明的 Rust crate（`cotl-core`、`cotl-std`、`cotl-rules`、`cotl-c`、`cotl-http`、`cotl-run`、`cotl-lsp`、`cotl-made` 与 `cotl`）以及驱动本站试炼场的 `cotl-wasm`、维护[性能基线](https://github.com/nowa/cotl/blob/main/bench/README.zh.md)的 `cotl-bench` 和守住 [Rust 接口承诺](../releases/compatibility.md#rust-接口)的 `cotl-compat` 组成。`cotl-core`、`cotl-rules`、`cotl-http` 与 `cotl-lsp` 全面禁用 `unsafe` 且不执行任何操作系统 I/O。
 
 ## 单次读取，五路同源投影
 
@@ -52,6 +52,7 @@ description: "解析 cotl-core 如何一次读取生成扁平可执行 IR、推�
 | `cotl-lsp` | 与传输管道解耦的 Language Server Protocol 核心状态机 | 全面禁止（`0`） | `0` |
 | `cotl-rules` | 供宿主内嵌的规则调度器：事件、`held`、`every`、`mode`、应答合并与带版本号的状态 | 全面禁止（`0`） | `0` |
 | `cotl-c` | [C 接口](c.md)：头文件 `cotl.h`，以及基于 `cotl-core` 与 `cotl-rules` 的动态库和静态库 | 仅用于与 C 交界处 | `0` |
+| `cotl-http` | 以字节形式读写 HTTP/1.1：写出请求头，边到达边解析应答，不接触 socket | 全面禁止（`0`） | `0` |
 | `cotl-run` | `cotl run`（Level 3）与 `cotl serve`（Level 2）宿主、进程组与信号多路复用、`--state` 落盘恢复 | 仅 1 个底层 `sys` 模块 | `libc` |
 | `cotl-made` | 按语法生成测试样本的生成器，供属性测试与差分模糊测试使用 | 全面禁止（`0`） | `0` |
 | `cotl-wasm` | 驱动 `cotl.dev` 浏览器试炼场的零 `unsafe` 线性内存桥接层 | `0` 处 `unsafe` 块 | `0` |
