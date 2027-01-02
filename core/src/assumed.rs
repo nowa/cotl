@@ -75,6 +75,11 @@ pub fn failing(said: &str) -> String {
     format!("{FAILS}{said}")
 }
 
+/// Whether it is such a one. A text that a file writes as a key may look like one.
+pub(crate) fn is_failing(said: &str) -> bool {
+    said.starts_with(FAILS)
+}
+
 /// The name or the call that such a one stands for, or any other as it is.
 #[must_use]
 pub fn given_name(said: &str) -> &str {
@@ -124,7 +129,7 @@ impl Assumed {
             return Ok(assumed);
         }
         for (said, gives) in given.iter() {
-            let fails = said.as_str().starts_with(FAILS);
+            let fails = is_failing(said.as_str());
             let said = given_name(said.as_str());
             let is_call = said.ends_with(')');
             if !fails {
@@ -521,11 +526,12 @@ fn name_met(name: String, value: &Value, host: &Host, met: &mut Vec<String>) -> 
 const DOTS: usize = 8;
 
 /// `NAME=VALUE` of a command in its two parts. The `NAME` may be a call, `NAME(ARGUMENTS)`,
-/// with a `=` of its own.
+/// with a `=` of its own. No name has a space, so a word that has one before its `=` is no such
+/// thing: `fails NAME` is how the record of what is given has a failure.
 #[must_use]
 pub fn name_and_value(word: &str) -> Option<(&str, &str)> {
     let name = word.split(['=', '(']).next()?;
-    if name.is_empty() {
+    if name.is_empty() || name.trim().contains(char::is_whitespace) {
         return None;
     }
     let rest = &word[name.len()..];

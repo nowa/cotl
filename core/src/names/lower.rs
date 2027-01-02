@@ -1205,7 +1205,9 @@ impl<'a> Lower<'a> {
 
     /// The fields of a record of what an example is given. A failure is none of them: it goes
     /// to `failures`, under the whole name of its fact or action, of which `name` is what stands
-    /// before this record. What gives a failure is found there, and no data is taken for one.
+    /// before this record. What gives a failure is found there, and no data is taken for one: where
+    /// a text that the file writes looks like the name of a failure, it is a key that is computed,
+    /// and [`crate::examples`] tells the two apart by that.
     fn given_fields(
         &mut self,
         fields: &'a [tree::Field],
@@ -1213,8 +1215,12 @@ impl<'a> Lower<'a> {
         failures: &mut Vec<(FieldKey, At)>,
     ) -> Vec<(FieldKey, At)> {
         let mut given = Vec::with_capacity(fields.len());
-        for tree::Field { key, value } in fields {
-            let key = self.field_key(key);
+        for tree::Field {
+            key: written,
+            value,
+        } in fields
+        {
+            let key = self.field_key(written);
             let whole = match (&key, name) {
                 (FieldKey::Name(word), Some(name)) => format!("{name}.{word}"),
                 (FieldKey::Name(word), None) => word.to_string(),
@@ -1231,6 +1237,15 @@ impl<'a> Lower<'a> {
                     self.form.node(Node::Record(inside), value.span)
                 }
                 _ => self.value(value),
+            };
+            let key = match (key, written) {
+                (FieldKey::Name(word), Key::Text(at))
+                    if name.is_none() && crate::assumed::is_failing(word.as_str()) =>
+                {
+                    let word = Node::Constant(Value::Text(word));
+                    FieldKey::Computed(self.form.node(word, at.span))
+                }
+                (key, _) => key,
             };
             given.push((key, value));
         }

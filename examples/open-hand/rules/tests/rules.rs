@@ -153,7 +153,13 @@ fn each_card_of_the_game() {
         .iter()
         .flat_map(|level| level.cards.iter().map(|(name, _)| name.clone()))
         .collect();
-    assert_eq!(names.len(), 12, "each card of the folder is in a level");
+    let folder = format!("{}/../cards", env!("CARGO_MANIFEST_DIR"));
+    let cards: BTreeSet<Name> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|file| file.unwrap().file_name().into_string().unwrap())
+        .map(|file| name(file.strip_suffix(".cotl").expect(&file)))
+        .collect();
+    assert_eq!(names, cards, "each card of the folder is in a level");
 }
 
 #[test]
@@ -604,6 +610,28 @@ fn a_page_goes_on_from_what_it_saved() {
             .ask(r#"{"do": "undo"}"#)
             .contains("no level is open")
     );
+}
+
+/// Whoever has the page can write what it saved: as many cards as a number has room for.
+#[test]
+fn a_saved_game_may_say_that_very_many_cards_were_played() {
+    let level = r#"{"level": "one", "force": 9, "stacks": [7, 3], "hand": ["hit", "hit"], "pile": [], "seed": 1}"#;
+    let card = cotl_core::Value::text(file("cards/hit.cotl")).written();
+    let open = |save: &str| {
+        let cards = format!("{{\"hit\": {}}}", card.replace('\'', "\""));
+        format!(r#"{{"do": "open", "level": {level}, "cards": {cards}{save}}}"#)
+    };
+    let mut page = Talk::default();
+    page.ask(&open(""));
+    let first = page.ask(r#"{"do": "play", "card": "hit", "on": 0}"#);
+    let at = first.find(r#""save": "#).unwrap();
+    let save = &first[at..first.find("\", \"events\"").unwrap() + 1];
+    let many = save.replace(r#"\"played\": 1,"#, r#"\"played\": 4294967295,"#);
+    assert_ne!(save, many, "{save}");
+    let mut page = Talk::default();
+    page.ask(&open(&format!(", {many}")));
+    let told = page.ask(r#"{"do": "play", "card": "hit", "on": 0}"#);
+    assert!(told.contains(r#"\"played\": 4294967295"#), "{told}");
 }
 
 /// A page is told where the file of a card is another one than when the card began to wait.

@@ -34,6 +34,9 @@ fn talk() -> std::io::Result<()> {
     Ok(())
 }
 
+/// The most ways that win a level, of which [`check`] says whether they are one but for their order.
+const MOST: usize = 1_000;
+
 /// Looks through all ways to play each level of a folder. One way alone may solve it, but for the
 /// order of cards that leave each other as they are.
 fn check(folder: &Path) -> Result<(), String> {
@@ -54,7 +57,14 @@ fn check(folder: &Path) -> Result<(), String> {
             let all: Vec<String> = found.iter().map(ToString::to_string).collect();
             all.join("\n")
         })?;
-        let Solved { all, ways, .. } = solve(&game, 1_000);
+        let Solved {
+            all, winning, ways, ..
+        } = solve(&game, MOST);
+        if winning > ways.len() as u64 {
+            println!("{name}: {winning} of {all} ways, and {MOST} are the most that are compared");
+            wrong += 1;
+            continue;
+        }
         let different: BTreeSet<Vec<String>> = ways.iter().map(|way| without_order(way)).collect();
         let way: Vec<String> = ways
             .first()

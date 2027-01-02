@@ -7,6 +7,17 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.6-alpha.8
+
+2027 年 1 月 2 日。
+
+### 修复
+
+- **看上去像失败的键**（见[内联示例断言](../reference/files.md#内联示例断言example)）：在示例给出的内容中，`"fails note"` 这样的文本重新成为普通的键，与 0.2.3 及以前相同。0.2.4 与 0.2.5 把它当作 `note` 的失败，原本成立的示例可能因此报错。`--assume 'fails NAME=VALUE'` 会被拒绝；给出失败应写 `--assume 'NAME=fails VALUE'`。
+- **活得比宿主久的调用** 不再被当场执行。Rust 宿主同时实现 `RuleFacts::act` 与 `RuleFacts::outlasts` 时，先询问后者。此前这样的调用可能被直接执行，而保存其运行的状态还没有写下。
+- **C 程序得到的规则结果：** 如 `cotl.h` 所述，没有内容的字段不会出现。运行没有给出结果时，`ended` 中不再有 `gives`；此前它的值是 `none`。
+- **`match` 的分支中连写的多个 `|`，** 例如 `1 ||| 2`，作为一处错误报告，修正建议把它们换成一个 `|`。此前三个以上连写时，`cotl check` 与编辑器的修正之后仍留下 `||`。
+
 ## 0.2.6-alpha.7
 
 2027 年 1 月 2 日。
@@ -214,7 +225,7 @@ C 程序可以内置 cotl，任何能调用 C 函数的语言也可以；示例�
 
 ### 宿主新增
 
-- **每个版本都提供给 C 程序使用的库**（见[在 C 程序中使用 cotl](../design/c.md#获取库)）：压缩包 `cotl-c-VERSION-TARGET`，用于 Linux 与 macOS 的两种处理器，以及 x86_64 的 Windows，内含 `cotl.h`、动态库、静态库，以及供 `pkg-config` 使用的 `cotl.pc`。
+- **每个版本都提供给 C 程序使用的库**（见[在 C 程序中使用 cotl](../design/c.md#获取库)）：压缩包 `cotl-c-VERSION-TARGET`，用于 Linux 与 macOS 的两种处理器，以及 x86_64 的 Windows，内含 `cotl.h`、动态库与静态库；Linux 与 macOS 的压缩包还有供 `pkg-config` 使用的 `cotl.pc`。
 
 ## 0.2.4-alpha.4
 

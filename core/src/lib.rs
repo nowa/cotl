@@ -707,6 +707,7 @@ impl Loaded {
     /// where that is less than the place gives a value: for a host whose place gives
     /// its units to several values together, as the conditions of one key have theirs,
     /// and which gives each value what the ones before it left.
+    #[must_use]
     pub fn compute_within(
         &self,
         name: &str,
@@ -722,6 +723,7 @@ impl Loaded {
     /// Computes a `let` of the file as [`Loaded::compute`] does, and looks at a word of the
     /// host while it computes, as a run does with [`Run::stop_at`]: once the word is set, the
     /// value fails with `limit`, which nothing in the file takes, and the word is put back.
+    #[must_use]
     pub fn compute_until(
         &self,
         name: &str,
