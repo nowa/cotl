@@ -1286,3 +1286,122 @@ fn the_file_of_a_place_with_packs_is_of_the_host_that_takes_them() {
         )
     );
 }
+
+/// A pack whose program is a shell that does the steps, with an action that takes bytes and
+/// gives some.
+fn blobs(steps: &str) -> String {
+    let more = r#"takes() { printf ' %s\n' "$(dd bs=1 count="$1" 2> /dev/null | od -An -v -tx1 | xargs)" >> "$heard"; }
+blobs() { say '{"kind": "hello", "protocol": 0, "pack": "blob", "version": 1, "bytes": true}'; }
+"#;
+    let program = [
+        "sh",
+        "-c",
+        &format!("{PROGRAM}{more}{steps}"),
+        "sh",
+        "./heard",
+    ];
+    format!(
+        r#"{{"pack": "blob", "version": 1, "program": {program:?},
+ "actions": [{{"name": "blob.turn", "main": "of", "effect": ["reads"],
+   "params": {{"type": "object", "properties": {{"of": {{"type": "string", "contentEncoding": "base64"}}}}, "required": ["of"]}},
+   "gives": {{"type": "string", "contentEncoding": "base64"}}}}]}}"#
+    )
+}
+
+/// The program of a pack has the same protocol as a source: where it says so, bytes go behind
+/// the line, also those of a call that was held back until the program said it.
+#[test]
+fn bytes_go_to_a_program_and_from_it_as_they_are() {
+    let scratch = Scratch::new("raw");
+    let steps = r#"blobs; hear
+hear; takes 3; say '{"kind": "done", "call": 1, "gives": {"$at": 0}, "bytes": [4]}'; printf '\n{}\n'
+hear; takes 1; say '{"kind": "done", "call": 2, "gives": {"$at": 1}, "bytes": [1]}'; printf 'x'
+hear; takes 1; say '{"kind": "done", "call": 3, "gives": "AQI="}'
+rest"#;
+    scratch.file("db.json", &blobs(steps));
+    scratch.file(
+        "raw.cotl",
+        &script(
+            r#"  blob.turn x"0aff00" as back
+  out.print hex.encode(back)
+  blob.turn x"01" as none_there else { out.print failed.message }
+  blob.turn x"02" as last
+  out.print hex.encode(last)
+"#,
+        ),
+    );
+    let ran = cotl(&scratch, &["run", "raw.cotl"]);
+    assert_eq!(
+        (ran.status.code(), out(&ran).as_str(), err(&ran).as_str()),
+        (
+            Some(0),
+            "0a7b7d0a\nwhat came is the piece 1 of the bytes, counted from 0, and 1 piece came\n0102\n",
+            ""
+        )
+    );
+    assert_eq!(
+        scratch.heard(),
+        r#"started
+{"kind": "watches", "watches": [], "bytes": true}
+{"kind": "call", "call": 1, "do": "blob.turn", "with": {"of": {"$at": 0}}, "bytes": [3]}
+ 0a ff 00
+{"kind": "call", "call": 2, "do": "blob.turn", "with": {"of": {"$at": 0}}, "bytes": [1]}
+ 01
+{"kind": "call", "call": 3, "do": "blob.turn", "with": {"of": {"$at": 0}}, "bytes": [1]}
+ 02
+ended
+"#
+    );
+}
+
+/// A program that may write bytes and writes a line of which nobody knows how many follow is
+/// heard no more: what it is asked fails, and its input ends.
+#[test]
+fn a_program_that_goes_astray_is_gone() {
+    for (name, hello, line, why) in [
+        ("no-json", "blobs", "say 'no JSON'", "no object of JSON"),
+        (
+            "no-list",
+            "blobs",
+            r#"say '{"kind": "done", "call": 1, "gives": {"$at": 0}, "bytes": {}}'"#,
+            "no list of lengths",
+        ),
+        // One that did not say the word goes on.
+        (
+            "no-word",
+            r#"say '{"kind": "hello", "protocol": 0, "pack": "blob", "version": 1}'"#,
+            "say 'no JSON'",
+            "",
+        ),
+    ] {
+        let scratch = Scratch::new(&format!("astray-{name}"));
+        let steps = format!(
+            "{hello}; hear; hear; {line}; say '{{\"kind\": \"done\", \"call\": 1, \"gives\": \"AQI=\"}}'; rest"
+        );
+        scratch.file("db.json", &blobs(&steps));
+        scratch.file(
+            "raw.cotl",
+            &script(
+                "  blob.turn x\"01\" as back else { script.fail f\"{failed.code}: {failed.message}\" }\n  out.print hex.encode(back)\n",
+            ),
+        );
+        let ran = cotl(&scratch, &["run", "raw.cotl"]);
+        if why.is_empty() {
+            assert_eq!(
+                (ran.status.code(), out(&ran).as_str()),
+                (Some(0), "0102\n"),
+                "{}",
+                err(&ran)
+            );
+        } else {
+            assert_eq!(
+                (ran.status.code(), out(&ran).as_str()),
+                (Some(1), ""),
+                "{}",
+                err(&ran)
+            );
+            assert!(err(&ran).contains(why), "{name}: {}", err(&ran));
+        }
+        assert!(scratch.heard().ends_with("ended\n"), "{}", scratch.heard());
+    }
+}

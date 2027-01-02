@@ -17,6 +17,7 @@ mod changes;
 mod files;
 mod kin;
 mod lines;
+mod messages;
 mod pack_programs;
 mod place;
 mod processes;

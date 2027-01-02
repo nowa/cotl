@@ -9,6 +9,9 @@
 //! reached. A text that is no base64 does not. Nearly all that takes bytes takes a text as
 //! well, so a program would go on with the wrong thing: its length would be another, and a
 //! file would get the base64 itself.
+//!
+//! Where both sides agreed on it, bytes do not go as a text: they follow the line of JSON as
+//! they are, piece behind piece, and `{"$at": N}` stands for the piece N in their place.
 
 use std::fmt;
 
@@ -36,13 +39,38 @@ impl fmt::Display for At<'_> {
     }
 }
 
-/// What came where the pack says that there are bytes.
+/// The name of the one field of a record that stands for a piece of bytes.
+const PIECE: &str = "$at";
+
+/// The number of the piece that a record stands for, where it has that one field alone.
+fn piece_of(value: &Value) -> Option<i64> {
+    match value {
+        Value::Record(record) if record.len() == 1 => match record.get_str(PIECE) {
+            Some(Value::Int(number)) => Some(*number),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// What came where the pack says that there are bytes. Where pieces may follow the line, it
+/// is how many did.
 #[cold]
-fn no_bytes(value: &Value, at: &At<'_>) -> Box<Failure> {
+fn no_bytes(value: &Value, at: &At<'_>, pieces: Option<&[Value]>) -> Box<Failure> {
     let place = match at {
         At::Whole => "what came".to_owned(),
         at => format!("`{at}`"),
     };
+    if let (Some(pieces), Some(number)) = (pieces, piece_of(value)) {
+        let of = match pieces.len() {
+            1 => "1 piece".to_owned(),
+            many => format!("{many} pieces"),
+        };
+        return Failure::by_language(
+            FailureCode::BadInput,
+            format!("{place} is the piece {number} of the bytes, counted from 0, and {of} came"),
+        );
+    }
     let is = match value {
         Value::Text(_) => "a text that is no base64".to_owned(),
         value => value.kind().with_article().to_string(),
@@ -74,7 +102,16 @@ impl Schema {
     /// anything else that the schema takes there. The message says where it stands.
     pub fn read_wire(&self, mut value: Value) -> Fallible<Value> {
         if self.has_more_than_json() {
-            self.comes(&mut value, &At::Whole)?;
+            self.comes(&mut value, &At::Whole, None)?;
+        }
+        Ok(value)
+    }
+
+    /// The same for a value whose line had pieces of bytes behind it: `{"$at": N}` is the
+    /// piece N, in a place that the schema says to be bytes.
+    pub(crate) fn read_wire_with(&self, mut value: Value, pieces: &[Value]) -> Fallible<Value> {
+        if self.has_more_than_json() {
+            self.comes(&mut value, &At::Whole, Some(pieces))?;
         }
         Ok(value)
     }
@@ -87,7 +124,17 @@ impl Schema {
     pub fn to_wire(&self, value: &Value) -> Value {
         let mut value = value.clone();
         if self.has_bytes() {
-            self.goes(&mut value);
+            self.goes(&mut value, &mut None);
+        }
+        value
+    }
+
+    /// The same with the bytes as pieces that follow the line: `{"$at": N}` stands for each,
+    /// and the bytes come behind the other `pieces`.
+    pub(crate) fn to_wire_with(&self, value: &Value, pieces: &mut Vec<Value>) -> Value {
+        let mut value = value.clone();
+        if self.has_bytes() {
+            self.goes(&mut value, &mut Some(pieces));
         }
         value
     }
@@ -116,14 +163,25 @@ impl Schema {
 
     /// Goes through the value and asks the schema for what stands in it: so the work is that
     /// of the value, however much more the schema names.
-    fn comes(&self, value: &mut Value, at: &At<'_>) -> Fallible<()> {
+    fn comes(&self, value: &mut Value, at: &At<'_>, pieces: Option<&[Value]>) -> Fallible<()> {
+        if let Some(pieces) = pieces
+            && self.is_bytes()
+            && let Some(number) = piece_of(value)
+        {
+            let piece = usize::try_from(number).ok().and_then(|at| pieces.get(at));
+            let Some(piece) = piece else {
+                return Err(no_bytes(value, at, Some(pieces)));
+            };
+            *value = piece.clone();
+            return Ok(());
+        }
         if self.is_bytes() && !self.kinds.meets(Kinds::of_value(value)) {
             let read = match &*value {
                 Value::Text(text) => read_base64(text.as_str(), false).ok(),
                 _ => None,
             };
             let Some(read) = read else {
-                return Err(no_bytes(value, at));
+                return Err(no_bytes(value, at, pieces));
             };
             *value = Value::bytes(read);
             return Ok(());
@@ -138,7 +196,7 @@ impl Schema {
             Value::List(list) => {
                 if let Some(items) = self.items.as_ref().filter(|items| items.speaks()) {
                     for (number, element) in list.change().iter_mut().enumerate() {
-                        items.comes(element, &At::Element(at, number))?;
+                        items.comes(element, &At::Element(at, number), pieces)?;
                     }
                 }
             }
@@ -146,7 +204,7 @@ impl Schema {
                 for number in 0..record.len() {
                     let of = self.of_field(record, number);
                     if let Some((name, member)) = of.filter(|(_, member)| member.speaks()) {
-                        member.comes(record.value_mut(number), &At::Field(at, name))?;
+                        member.comes(record.value_mut(number), &At::Field(at, name), pieces)?;
                     }
                 }
             }
@@ -155,8 +213,14 @@ impl Schema {
         Ok(())
     }
 
-    fn goes(&self, value: &mut Value) {
+    fn goes(&self, value: &mut Value, pieces: &mut Option<&mut Vec<Value>>) {
         match value {
+            Value::Bytes(_) if self.is_bytes() && pieces.is_some() => {
+                let Some(pieces) = pieces else { return };
+                let mut stands = Record::default();
+                stands.set(PIECE.into(), Value::Int(pieces.len() as i64));
+                pieces.push(std::mem::replace(value, Value::Record(stands)));
+            }
             Value::Bytes(bytes) if self.is_bytes() => {
                 let mut text = String::new();
                 write_base64(&bytes.reading(), false, &mut text);
@@ -165,7 +229,7 @@ impl Schema {
             Value::List(list) => {
                 if let Some(items) = self.items.as_ref().filter(|items| items.has_bytes()) {
                     for element in list.change() {
-                        items.goes(element);
+                        items.goes(element, pieces);
                     }
                 }
             }
@@ -173,7 +237,7 @@ impl Schema {
                 for number in 0..record.len() {
                     let of = self.of_field(record, number);
                     if let Some((_, member)) = of.filter(|(_, member)| member.has_bytes()) {
-                        member.goes(record.value_mut(number));
+                        member.goes(record.value_mut(number), pieces);
                     }
                 }
             }
@@ -202,17 +266,35 @@ impl Event {
         }
     }
 
+    /// The same for an event whose line had pieces of bytes behind it: see
+    /// [`Schema::read_wire_with`].
+    pub(crate) fn read_wire_with(&self, fields: Record, pieces: &[Value]) -> Fallible<Record> {
+        match self.fields.read_wire_with(Value::Record(fields), pieces)? {
+            Value::Record(fields) => Ok(fields),
+            _ => unreachable!("a record stays one"),
+        }
+    }
+
     /// What the rules answered to the event, a record with the name of the answer in its
     /// field `answer`, as it goes to another program: [`Schema::to_wire`] by what the pack
     /// says of that answer.
     #[must_use]
     pub fn answer_to_wire(&self, answer: &Record) -> Record {
+        self.answer_by(answer, |params, answer| params.to_wire(answer))
+    }
+
+    /// The same with the bytes as pieces that follow the line: see [`Schema::to_wire_with`].
+    pub(crate) fn answer_to_wire_with(&self, answer: &Record, pieces: &mut Vec<Value>) -> Record {
+        self.answer_by(answer, |params, answer| params.to_wire_with(answer, pieces))
+    }
+
+    fn answer_by(&self, answer: &Record, to: impl FnOnce(&Schema, &Value) -> Value) -> Record {
         let name = match answer.get_str("answer") {
             Some(Value::Text(name)) => name.as_str(),
             _ => "",
         };
         let of = self.answers.iter().find(|of| of.name == name);
-        match of.map(|of| of.params.to_wire(&Value::Record(answer.clone()))) {
+        match of.map(|of| to(&of.params, &Value::Record(answer.clone()))) {
             Some(Value::Record(answer)) => answer,
             _ => answer.clone(),
         }

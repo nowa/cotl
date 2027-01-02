@@ -39,6 +39,9 @@ pub(crate) struct Lines {
     limit: u64,
     /// Whether a line has U+FFFD for what is no UTF-8 in it, and does not fail by that.
     replaces: bool,
+    /// Whether what stands behind a line may be no line: then none is looked at before it is
+    /// asked for.
+    one_by_one: bool,
     /// How the last line that was given as a failure begins.
     head: Vec<u8>,
 }
@@ -63,8 +66,27 @@ impl Lines {
             passing: false,
             limit,
             replaces,
+            one_by_one: false,
             head: Vec::new(),
         }
+    }
+
+    /// From here on bytes that are no line may stand behind a line: [`Lines::take`] takes
+    /// them.
+    pub(crate) fn one_by_one(&mut self) {
+        self.takes_back();
+        self.one_by_one = true;
+    }
+
+    /// Takes what is held behind the line that was given last, as it is and up to so many
+    /// bytes. Nothing where more must be read first, or where the source has ended.
+    pub(crate) fn take(&mut self, most: u64) -> &[u8] {
+        debug_assert!(self.one_by_one, "a line may have been looked at before");
+        let from = self.from;
+        let held = self.bytes.len() - from;
+        self.from += usize::try_from(most).map_or(held, |most| most.min(held));
+        self.looked = self.from;
+        &self.bytes[from..self.from]
     }
 
     /// Takes bytes that the source gave.
@@ -166,7 +188,7 @@ impl Lines {
     /// Takes the whole lines that are held, up to the first that is no text and some at the
     /// most. Whether there was one.
     fn looks_ahead(&mut self) -> bool {
-        if self.passing {
+        if self.passing || self.one_by_one {
             return false;
         }
         let end_in = |bytes: &[u8]| bytes.iter().rposition(|byte| *byte == b'\n');

@@ -5,6 +5,7 @@ cotl_core::tools: const MODE_WITHOUT_NUMBER: u32 = 10
 cotl_core::tools: const NOT_ASKED: &str = "the host answered what the run did not ask"
 cotl_core::tools: const PI: (&str, &str) = ("math.pi", "math.pi gives num\nThe num that is nearest to pi: 3.141592653589793. An angle of a whole turn is 2 * math.pi.")
 cotl_core::tools: fn action_as_a_rule(loaded: &Loaded, action: &str) -> Option<RuleHead>
+cotl_core::tools: fn answer_with(event: &Event, answer: &Record, pieces: &mut Vec<Value>) -> Record
 cotl_core::tools: fn asked_again<T>(host: &Host, (action, args): (&str, &Record), (at, deferred): (&Origin, bool), ask: impl FnOnce(&Act<'_>) -> T) -> Option<T>
 cotl_core::tools: fn closing_brace(text: &str) -> Option<usize>
 cotl_core::tools: fn condition_text(loaded: &Loaded, rule: usize, source: &str) -> Option<String>
@@ -12,6 +13,7 @@ cotl_core::tools: fn effect_as_value(effect: &Effect) -> Record
 cotl_core::tools: fn end_at_units(run: &mut Run, units: Vec<u64>)
 cotl_core::tools: fn event_of(run: &Run) -> Option<(&crate::Text, &Record)>
 cotl_core::tools: fn event_on<'l>(loaded: &'l Loaded, line: u32, given: &Record) -> Option<&'l str>
+cotl_core::tools: fn event_with(event: &Event, fields: Record, pieces: &[Value]) -> Fallible<Record>
 cotl_core::tools: fn failing(said: &str) -> String
 cotl_core::tools: fn failure_of(value: &Value) -> Box<Failure>
 cotl_core::tools: fn fixed_all<'f>(source: &str, findings: &[&'f Finding]) -> (String, Vec<&'f Finding>)
@@ -47,6 +49,7 @@ cotl_core::tools: fn params_of_fact(host: &Host, name: &str) -> Option<Vec<Box<s
 cotl_core::tools: fn public(loaded: &Loaded, source: &str, host: &Host) -> Vec<PublicName>
 cotl_core::tools: fn read_base64(text: &str) -> Option<Vec<u8>>
 cotl_core::tools: fn read_given(name: &str, written: &str) -> Result<(String, Value), ValueError>
+cotl_core::tools: fn read_wire_with(schema: &Schema, value: Value, pieces: &[Value]) -> Fallible<Value>
 cotl_core::tools: fn refusal(needs: &Needs, with: &Failure) -> Option<(u32, Reply)>
 cotl_core::tools: fn refused(loaded: &Loaded, action: &str, args: &Record) -> Option<Box<Failure>>
 cotl_core::tools: fn said_checked(source: &str) -> Option<Said>
@@ -60,6 +63,7 @@ cotl_core::tools: fn sources_as_value(sources: &[Source], column: &dyn Fn(&Sourc
 cotl_core::tools: fn step_of(act: &Act<'_>) -> Option<usize>
 cotl_core::tools: fn stopped_at(run: &Run) -> &[u64]
 cotl_core::tools: fn to_json_fixed(finding: &Finding, file: &str) -> String
+cotl_core::tools: fn to_wire_with(schema: &Schema, value: &Value, pieces: &mut Vec<Value>) -> Value
 cotl_core::tools: fn told_json(host: &Host, entry: Entry, name: Option<&str>) -> Vec<String>
 cotl_core::tools: fn try_action(loaded: &Loaded, line: u32, given: &Record, source: &str, host: &Host, zone: &dyn Zone) -> Option<Tried>
 cotl_core::tools: fn try_named(loaded: &Loaded, name: &str, given: &Record, host: &Host, zone: &dyn Zone) -> Option<Tried>

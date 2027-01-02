@@ -13,9 +13,9 @@
 use crate::host::Mounted;
 use crate::reference::UsedBy;
 use crate::{
-    Act, Effect, Entry, Event, Failure, Files, Finding, Host, ListedUse, Loaded, Needs, Origin,
-    Pack, Place, Record, Reply, RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried, Value,
-    Zone, examples, loaded, rules, token, uses,
+    Act, Effect, Entry, Event, Failure, Fallible, Files, Finding, Host, ListedUse, Loaded, Needs,
+    Origin, Pack, Place, Record, Reply, RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried,
+    Value, Zone, examples, loaded, rules, token, uses,
 };
 
 pub use crate::assumed::{Assumed, failing, given_failure, given_name, name_and_value, read_given};
@@ -80,6 +80,38 @@ pub fn write_base64(bytes: &[u8], out: &mut String) {
 #[must_use]
 pub fn read_base64(text: &str) -> Option<Vec<u8>> {
     functions::read_base64(text, false).ok()
+}
+
+/// A value that came as JSON, as [`Schema::read_wire`] reads it, with pieces of bytes that
+/// followed its line: where the schema says that something is bytes, `{"$at": N}` is the piece
+/// N, counted from 0. A text in base64 is taken there as well.
+///
+/// # Errors
+///
+/// Those of [`Schema::read_wire`], and `bad_input` for a piece that is not there.
+pub fn read_wire_with(schema: &Schema, value: Value, pieces: &[Value]) -> Fallible<Value> {
+    schema.read_wire_with(value, pieces)
+}
+
+/// The same for the fields of an event, as [`Event::read_wire`] reads them.
+///
+/// # Errors
+///
+/// As [`read_wire_with`].
+pub fn event_with(event: &Event, fields: Record, pieces: &[Value]) -> Fallible<Record> {
+    event.read_wire_with(fields, pieces)
+}
+
+/// The value as it goes as JSON with its bytes behind the line: as [`Schema::to_wire`] has it,
+/// but for the bytes that the schema says to be some. These are put behind the other `pieces`,
+/// and `{"$at": N}` stands for each.
+pub fn to_wire_with(schema: &Schema, value: &Value, pieces: &mut Vec<Value>) -> Value {
+    schema.to_wire_with(value, pieces)
+}
+
+/// The same for an answer to an event, as [`Event::answer_to_wire`] has it.
+pub fn answer_with(event: &Event, answer: &Record, pieces: &mut Vec<Value>) -> Record {
+    event.answer_to_wire_with(answer, pieces)
 }
 
 /// Whether two values are the same: of one kind, and equal, with the fields of each record in

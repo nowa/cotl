@@ -241,3 +241,104 @@ fn the_values_that_a_schema_of_bytes_names_are_in_base64() {
     assert_eq!(of.empty().written(), "x\"6869\"");
     assert_eq!(schema(BYTES).empty().written(), "x\"\"");
 }
+
+#[test]
+fn bytes_come_and_go_behind_the_line() {
+    let of = schema(&format!(
+        r#"{{"type": "object", "properties": {{"data": {BYTES}, "any": {{}},
+              "note": {{"type": "string"}},
+              "parts": {{"type": "array", "items": {{"type": ["string", "null"], "contentEncoding": "base64"}}}}}}}}"#
+    ));
+    let pieces = [Value::bytes(vec![1, 2]), Value::bytes(Vec::new())];
+    // A piece may be named more than once or not at all, a text in base64 is taken beside it,
+    // and where the pack says nothing of bytes the record is one as any other.
+    let came = of.read_wire_with(
+        read(r#"{"data": {"$at": 0}, "any": {"$at": 0}, "note": {"$at": 1}, "parts": [{"$at": 0}, "aGk=", null, {"$at": 1}]}"#),
+        &pieces,
+    );
+    let came = came.expect("the pieces are there");
+    assert_eq!(
+        came.written(),
+        r#"{data: x"0102", any: {"$at": 0}, note: {"$at": 1}, parts: [x"0102", x"6869", none, x""]}"#
+    );
+    // So it is where bytes stand deeper inside: the pack has no bytes in this place itself.
+    for given in [r#"{"$at": 0}"#, r#"{"parts": {"$at": 0}}"#] {
+        let came = of.read_wire_with(read(given), &pieces).expect(given);
+        assert_eq!(as_json(&came).as_deref(), Ok(given));
+    }
+    // Each of the bytes goes as a piece of its own, behind those that are there.
+    let mut gone = vec![Value::bytes(vec![9])];
+    let wire = of.to_wire_with(&came, &mut gone);
+    assert_eq!(
+        as_json(&wire).as_deref(),
+        Ok(
+            r#"{"data": {"$at": 1}, "any": {"$at": 0}, "note": {"$at": 1}, "parts": [{"$at": 2}, {"$at": 3}, null, {"$at": 4}]}"#
+        )
+    );
+    let gone: Vec<String> = gone.iter().map(Value::written).collect();
+    let all = [
+        r#"x"09""#,
+        r#"x"0102""#,
+        r#"x"0102""#,
+        r#"x"6869""#,
+        r#"x"""#,
+    ];
+    assert_eq!(gone, all);
+
+    let none = "and the pack says that it is bytes, a text in base64";
+    for (given, pieces, what) in [
+        (
+            r#"{"data": {"$at": 2}}"#,
+            Some(&pieces[..]),
+            "`data` is the piece 2 of the bytes, counted from 0, and 2 pieces came".to_owned(),
+        ),
+        (
+            r#"{"parts": ["", {"$at": -1}]}"#,
+            Some(&pieces[..1]),
+            "`parts[1]` is the piece -1 of the bytes, counted from 0, and 1 piece came".to_owned(),
+        ),
+        (
+            r#"{"data": {"$at": 0}}"#,
+            Some(&[]),
+            "`data` is the piece 0 of the bytes, counted from 0, and 0 pieces came".to_owned(),
+        ),
+        // These stand for no piece, and neither does one where none can follow.
+        (
+            r#"{"data": {"$at": "0"}}"#,
+            Some(&pieces[..]),
+            format!("`data` is a record, {none}"),
+        ),
+        (
+            r#"{"data": {"$at": 0, "of": 1}}"#,
+            Some(&pieces[..]),
+            format!("`data` is a record, {none}"),
+        ),
+        (
+            r#"{"data": {"$at": 0}}"#,
+            None,
+            format!("`data` is a record, {none}"),
+        ),
+    ] {
+        let came = match pieces {
+            Some(pieces) => of.read_wire_with(read(given), pieces),
+            None => of.read_wire(read(given)),
+        };
+        let failure = came.expect_err(given);
+        assert_eq!(
+            (failure.code, &*failure.message),
+            (FailureCode::BadInput, &*what),
+            "{given}"
+        );
+    }
+}
+
+#[test]
+fn a_place_for_a_record_or_bytes_takes_a_piece_where_pieces_may_follow() {
+    let of = schema(&format!(r#"{{"anyOf": [{{"type": "object"}}, {BYTES}]}}"#));
+    let given = || read(r#"{"$at": 0}"#);
+    let came = of.read_wire(given()).expect("a record");
+    assert_eq!(came.written(), r#"{"$at": 0}"#);
+    let piece = [Value::bytes(vec![7])];
+    let came = of.read_wire_with(given(), &piece).expect("a piece");
+    assert_eq!(came.written(), r#"x"07""#);
+}

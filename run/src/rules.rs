@@ -39,6 +39,7 @@ use cotl_rules::{
 };
 
 use crate::changes::{CHANGED, Changes};
+use crate::messages::{Message, Messages, Next};
 use crate::place::PlaceError;
 use crate::programs::{self, Errors, GRACE, How, Input, To};
 use crate::protocol::{self, About, HELLO, Judged, Said, Says};
@@ -375,6 +376,8 @@ struct Sourced {
 /// The source: the program that the host started, whose lines are events.
 struct Source {
     program: Started,
+    /// What it writes, where it speaks the protocol.
+    messages: Messages,
     watches: Vec<Sourced>,
 }
 
@@ -439,7 +442,9 @@ struct Serving<'l> {
     says: Option<Says>,
     /// What the host has to say to the source, and holds back until what the runs
     /// set before it is in the folder: in the order in which it is said.
-    held: String,
+    held: Vec<u8>,
+    /// Whether the source and the host both said that bytes go behind a line as they are.
+    bytes: bool,
     /// Where each of those lines ends in the text that holds them.
     held_ends: Vec<usize>,
     /// The calls of actions of the source that runs wait for, by the number that
@@ -480,15 +485,22 @@ fn mended_by_keeping(file: &Read, found: &[Finding], host: &Host, keeping: &Host
 /// Tells a source that said `hello` its watches, in one line. A source that has
 /// gone by now is told nothing: what it wrote before it went is taken as of any
 /// other source.
-fn tell_the_watches(says: &mut Says, watches: &[Sourced], limits: Limits) -> Result<(), Unserved> {
+fn tell_the_watches(
+    says: &mut Says,
+    watches: &[Sourced],
+    bytes: bool,
+    limits: Limits,
+) -> Result<(), Unserved> {
     let watches = watches
         .iter()
         .map(|watch| (watch.name.as_str(), watch.told.as_ref()));
-    match protocol::watches(watches, limits) {
-        Ok(line) if says.say(&line) || !says.is_open() => Ok(()),
-        Ok(_) => Err(Unserved::Refused(
-            "the watches are more than a text of the place may be".to_owned(),
-        )),
+    match protocol::watches(watches, bytes, limits) {
+        // It is the first line that the source is told, and nothing waits before it: it is
+        // taken, unless the source has gone.
+        Ok(line) => {
+            says.say(&line);
+            Ok(())
+        }
         Err(failure) => Err(Unserved::Refused(format!(
             "the watches cannot be written: {}",
             one_line(&failure.message)
@@ -869,6 +881,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
         match started {
             Ok(program) => Some(Source {
                 program,
+                messages: Messages::default(),
                 watches: sourced,
             }),
             Err(failure) => {
@@ -879,9 +892,13 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     let mut source = source;
     // A source that speaks the protocol says `hello` first, and is told the watches.
     let mut unserved: Option<Unserved> = None;
+    let mut bytes = false;
     if let (Some(source), Some(says), Some(pack)) = (&mut source, &mut says, &pack) {
-        let greeted = match greeted(&mut source.program, &signals, pack, limits) {
-            Greeted::Yes => tell_the_watches(says, &source.watches, limits),
+        let greeted = match greeted(source, &signals, pack, limits) {
+            Greeted::Yes { bytes: both } => {
+                bytes = both;
+                tell_the_watches(says, &source.watches, bytes, limits)
+            }
             Greeted::No(why) => Err(Unserved::Refused(why)),
             Greeted::Signal => Err(Unserved::Signal),
         };
@@ -904,6 +921,7 @@ pub fn serve(options: &Serve, files: &[String], source: &[String]) -> u8 {
     serving.state = state;
     serving.speaks = speaks;
     serving.says = says;
+    serving.bytes = bytes;
     serving.changes = changes;
     if hands_over {
         let files = read.iter().map(|file| rules_apart::File {
@@ -1092,7 +1110,7 @@ fn fed_lines(
     let named = sourced
         .iter()
         .map(|watch| (watch.name.as_str(), watch.told.as_ref()));
-    if let Ok(line) = protocol::watches(named, limits) {
+    if let Ok(line) = protocol::watches(named, false, limits) {
         says.say(&line);
     }
     let mut serving = Serving::of(host, read, rules, signals, now);
@@ -1101,7 +1119,7 @@ fn fed_lines(
     // What the host said, as the bytes that its source would read.
     let mut heard: Vec<u8> = Vec::new();
     for line in lines {
-        serving.said_by_the_source(&sourced, line, Instant::now());
+        serving.said_by_the_source(&sourced, Message::of(line, limits), Instant::now());
         serving.come_to_rest(&mut reader, &mut heard);
     }
     serving.source_is_over(Instant::now());
@@ -1252,7 +1270,8 @@ fn sourced(rules: &Rules, host: &Host) -> Vec<Sourced> {
 
 /// How the `hello` of a source came.
 enum Greeted {
-    Yes,
+    /// It did. With `bytes` the source and the host can have bytes behind a line.
+    Yes { bytes: bool },
     /// It did not come, or is not that of this host and of the pack: why.
     No(String),
     /// A signal asked the host to end while it waited.
@@ -1262,12 +1281,13 @@ enum Greeted {
 /// Waits for the first line of a source that speaks the protocol: its `hello`, with
 /// the number of the protocol and the name and the version of the pack that the
 /// host was given.
-fn greeted(program: &mut Started, signals: &Signals, pack: &Pack, limits: Limits) -> Greeted {
+fn greeted(source: &mut Source, signals: &Signals, pack: &Pack, limits: Limits) -> Greeted {
     let until = Instant::now() + HELLO;
-    let line = loop {
-        match program.line() {
-            Some(Reply::Gave(Value::Text(line))) => break line,
-            Some(Reply::Failed(failure)) => {
+    let program = &mut source.program;
+    let hello = loop {
+        match program.message(&mut source.messages, limits) {
+            Some(Next::Message(message)) => break message,
+            Some(Next::Lost { failure, .. }) => {
                 return Greeted::No(format!(
                     "its first line is no `hello`: {}",
                     one_line(&failure.message)
@@ -1292,8 +1312,13 @@ fn greeted(program: &mut Started, signals: &Signals, pack: &Pack, limits: Limits
             program.read();
         }
     };
-    match protocol::greeting(line.as_str(), pack, limits) {
-        Ok(()) => Greeted::Yes,
+    match protocol::greeting(hello, pack, limits) {
+        Ok(bytes) => {
+            if bytes {
+                program.agree(&mut source.messages);
+            }
+            Greeted::Yes { bytes }
+        }
         Err(why) => Greeted::No(why),
     }
 }
@@ -1338,7 +1363,8 @@ impl<'l> Serving<'l> {
             speaks: false,
             over: false,
             says: None,
-            held: String::new(),
+            held: Vec::new(),
+            bytes: false,
             held_ends: Vec::new(),
             calls: HashMap::default(),
             called: 0,
@@ -1617,17 +1643,33 @@ impl<'l> Serving<'l> {
         }
         let mut went = false;
         for _ in 0..LINES_A_PASS {
+            if self.speaks {
+                match source.program.message(&mut source.messages, self.limits) {
+                    None => break,
+                    Some(Next::Message(message)) => {
+                        self.said_by_the_source(&source.watches, message, now);
+                    }
+                    // Such a line may say what became of a call.
+                    Some(Next::Lost { head, failure }) => self.lost_a_line(&head, &failure, now),
+                    Some(Next::Astray(why)) => {
+                        self.goes_astray(&why, now);
+                        return true;
+                    }
+                    Some(Next::Ended { short }) => {
+                        if short {
+                            let line = "the output of the source ended before the bytes of its last line had come: the line is passed over";
+                            self.say_once("line short".to_owned(), line, now);
+                        }
+                        self.source_is_over(now);
+                        return true;
+                    }
+                }
+                went = true;
+                continue;
+            }
             let line = match source.program.line() {
                 None => break,
                 Some(Reply::Gave(Value::Text(line))) => line,
-                // Of a source that speaks the protocol such a line may say what became
-                // of a call.
-                Some(Reply::Failed(failure)) if self.speaks => {
-                    let head = source.program.head();
-                    self.lost_a_line(&head, &failure, now);
-                    went = true;
-                    continue;
-                }
                 // A line that is no text, or longer than a text may be here.
                 Some(Reply::Failed(failure)) => {
                     self.no_event(&failure, now);
@@ -1641,10 +1683,6 @@ impl<'l> Serving<'l> {
                 }
             };
             went = true;
-            if self.speaks {
-                self.said_by_the_source(&source.watches, line.as_str(), now);
-                continue;
-            }
             match self.fields_of(line.as_str()) {
                 Ok(fields) => {
                     let mut rules: Vec<usize> = Vec::new();
@@ -1683,6 +1721,22 @@ impl<'l> Serving<'l> {
         let time = self.time(&Came::End("as_they_wait"));
         self.rules.end(End::AsTheyWait, time);
         self.does_what_the_rules_say(now);
+    }
+
+    /// The source wrote a line of which nobody knows how many bytes follow it. What stands
+    /// there may be what another person gave, and would be taken for lines of the source: so
+    /// nothing more of it is read, and the source is told so by the end of its input.
+    fn goes_astray(&mut self, why: &str, now: Instant) {
+        let line = format!(
+            "{}: {}. The source is taken as ended",
+            protocol::ASTRAY,
+            one_line(why)
+        );
+        self.say_once("line astray".to_owned(), &line, now);
+        if let Some(says) = &mut self.says {
+            says.close();
+        }
+        self.source_is_over(now);
     }
 
     /// The calls of the source that this names, in the order in which they were made.
@@ -1737,9 +1791,9 @@ impl<'l> Serving<'l> {
         }
     }
 
-    /// A line of a source that speaks the protocol.
-    fn said_by_the_source(&mut self, watches: &[Sourced], line: &str, now: Instant) {
-        match protocol::read(line, self.limits) {
+    /// A message of a source that speaks the protocol.
+    fn said_by_the_source(&mut self, watches: &[Sourced], message: Message, now: Instant) {
+        match protocol::said(message, self.limits) {
             Ok(Said::Event(event)) => self.event(watches, event, now),
             // An event that is answered by now is no matter: a cancel and an answer may
             // cross.
@@ -1750,14 +1804,15 @@ impl<'l> Serving<'l> {
                     self.does_what_the_rules_say(now);
                 }
             }
-            Ok(Said::Done { call, gives }) => {
+            Ok(Said::Done {
+                call,
+                gives,
+                pieces,
+            }) => {
                 // A time and bytes come as their text, and are that by what the pack says.
                 let called = self.calls.get(&call);
                 let schema = called.and_then(|called| self.host.gives(&called.action));
-                let gives = match schema {
-                    Some(schema) => schema.read_wire(gives),
-                    None => Ok(gives),
-                };
+                let gives = protocol::came(schema, gives, pieces.as_deref());
                 self.call_is_over(call, gives.map_or_else(Reply::Failed, Reply::Gave), now);
             }
             Ok(Said::Failed { call, failure }) => {
@@ -1822,7 +1877,11 @@ impl<'l> Serving<'l> {
             return;
         };
         // What the pack calls bytes and is no base64 would be a text to the rules.
-        let fields = match of.read_wire(event.fields) {
+        let fields = match &event.pieces {
+            Some(pieces) => cotl_core::tools::event_with(of, event.fields, pieces),
+            None => of.read_wire(event.fields),
+        };
+        let fields = match fields {
             Ok(fields) => fields,
             Err(failure) => {
                 let name = &event.name;
@@ -2195,11 +2254,16 @@ impl<'l> Serving<'l> {
                     book.answers(&event, number);
                 }
                 let of = self.host.event_named(&name);
+                let mut pieces = Vec::new();
+                // What is printed of a host that works its runs out has bytes as their text.
+                let apart = self.bytes && !self.dry;
                 let answer = answer.map(|answer| match of {
+                    Some(of) if apart => cotl_core::tools::answer_with(of, &answer, &mut pieces),
                     Some(of) => of.answer_to_wire(&answer),
                     None => answer,
                 });
-                self.answer(&event, answer.as_ref(), Judged::ByRules(missed), now);
+                let answer = answer.as_ref().map(|answer| (answer, &pieces[..]));
+                self.answer(&event, answer, Judged::ByRules(missed), now);
             }
             Output::Ended { run, rule, how, .. } => self.ended(run, rule, how),
             Output::ConditionFailed {
@@ -2422,24 +2486,30 @@ impl<'l> Serving<'l> {
     /// Says to the source what the rules answered to an event. A host that works
     /// its runs out prints that line on its standard output, and says to the source
     /// that nothing was answered: so the source waits for nothing, and does what it
-    /// does where no rule answers.
-    fn answer(&mut self, id: &Value, answer: Option<&Record>, judged: Judged, now: Instant) {
+    /// does where no rule answers. The answer has the bytes with it that go behind its line.
+    fn answer(
+        &mut self,
+        id: &Value,
+        answer: Option<(&Record, &[Value])>,
+        judged: Judged,
+        now: Instant,
+    ) {
+        let (answer, pieces) = answer.map_or((None, &[][..]), |(of, pieces)| (Some(of), pieces));
         if self.dry {
-            if let Ok(line) = protocol::answer(id, answer, judged, self.limits) {
+            if let Ok(line) = protocol::answer(id, answer, judged, pieces, self.limits) {
                 let mut out = io::stdout().lock();
-                let printed = out
-                    .write_all(format!("{line}\n").as_bytes())
-                    .and_then(|()| out.flush());
+                let printed = out.write_all(&line).and_then(|()| out.flush());
                 // What read the output has gone: the host ends as PIPE would end it.
                 self.broken |= printed.is_err();
             }
             let nothing = Judged::ByRules(Missed::default());
-            if let Ok(line) = protocol::answer(id, None, nothing, self.limits) {
+            if let Ok(line) = protocol::answer(id, None, nothing, &[], self.limits) {
                 self.say(&line, now);
             }
             return;
         }
-        let line = protocol::answer(id, answer, judged, self.limits).or_else(|failure| {
+        let line = protocol::answer(id, answer, judged, pieces, self.limits);
+        let line = line.or_else(|failure| {
             let line = format!(
                 "an answer cannot be written, and nothing is answered: {}: {}",
                 failure.code.as_str(),
@@ -2454,7 +2524,7 @@ impl<'l> Serving<'l> {
                 }
                 Judged::Refused => judged,
             };
-            protocol::answer(id, None, judged, self.limits)
+            protocol::answer(id, None, judged, &[], self.limits)
         });
         if let Ok(line) = line {
             self.say(&line, now);
@@ -2465,13 +2535,13 @@ impl<'l> Serving<'l> {
     /// (RFC 0019, "State"): while something is owed there, the line is held, and
     /// those after it behind it, until the folder is written. Whether the line was
     /// taken, which a line that is held counts as.
-    fn say(&mut self, line: &str, now: Instant) -> bool {
+    fn say(&mut self, line: &[u8], now: Instant) -> bool {
         if self.says.is_none() {
             return false;
         }
         let owed = self.state.as_ref().is_some_and(State::owes);
         if owed || !self.held_ends.is_empty() {
-            self.held.push_str(line);
+            self.held.extend_from_slice(line);
             self.held_ends.push(self.held.len());
             return true;
         }
@@ -2481,7 +2551,7 @@ impl<'l> Serving<'l> {
     /// Says a line to the source now. Whether it was taken: a source that does not
     /// read what it is told, so that more waits than a text of the place may be, is
     /// told nothing more, and reads the end of its input.
-    fn tell(&mut self, line: &str, now: Instant) -> bool {
+    fn tell(&mut self, line: &[u8], now: Instant) -> bool {
         let Some(says) = &mut self.says else {
             return false;
         };
@@ -2520,7 +2590,8 @@ impl<'l> Serving<'l> {
             let event = Some(&run.event).filter(|event| !matches!(event, Value::None));
             let run = run.id;
             let params = self.host.params(action);
-            match protocol::call(self.called, (action, params), args, event, self.limits) {
+            let of = (action, params);
+            match protocol::call(self.called, of, args, event, self.bytes, self.limits) {
                 Ok(line) if self.tell(&line, now) => {
                     let call = Called {
                         run,
@@ -2944,6 +3015,10 @@ mod tests {
         );
     }
 
+    fn message(line: &str) -> Message {
+        Message::of(line, Limits::default())
+    }
+
     /// A source whose event takes an answer, with an action and an event that takes
     /// none.
     const ASKS: &str = r#"{
@@ -3021,7 +3096,7 @@ mod tests {
         let now = Instant::now();
 
         // An answer behind which nothing was set is said at once.
-        serving.said_by_the_source(&sourced, &job(1, false), now);
+        serving.said_by_the_source(&sourced, message(&job(1, false)), now);
         assert_eq!(
             heard(&mut serving),
             [r#"{"kind": "answer", "event": 1, "answer": "done", "with": {"count": 0}}"#]
@@ -3032,9 +3107,9 @@ mod tests {
         // said while the folder has not got what they set, also not the answer of
         // an event that set nothing and came after them.
         for id in 2..=4 {
-            serving.said_by_the_source(&sourced, &job(id, true), now);
+            serving.said_by_the_source(&sourced, message(&job(id, true)), now);
         }
-        serving.said_by_the_source(&sourced, &job(5, false), now);
+        serving.said_by_the_source(&sourced, message(&job(5, false)), now);
         assert!(heard(&mut serving).is_empty());
         assert!(owes(&serving));
         assert_eq!(writes(&serving), Some(0));
@@ -3056,10 +3131,10 @@ mod tests {
         // A rule that sets and then uses an action: the run writes the folder
         // before the action, and what was held for the source is said before the
         // call, so that the source reads the lines in the order of what happened.
-        serving.said_by_the_source(&sourced, &job(6, true), now);
+        serving.said_by_the_source(&sourced, message(&job(6, true)), now);
         serving.said_by_the_source(
             &sourced,
-            r#"{"kind": "event", "name": "beat", "fields": {}}"#,
+            message(r#"{"kind": "event", "name": "beat", "fields": {}}"#),
             now,
         );
         assert_eq!(writes(&serving), Some(2));
@@ -3093,7 +3168,7 @@ mod tests {
         serving.speaks = true;
         serving.says = Some(Says::new(writer, host.place().limits().text).expect("says"));
         serving.state = state;
-        serving.said_by_the_source(&sourced, &job(7, true), now);
+        serving.said_by_the_source(&sourced, message(&job(7, true)), now);
         serving.keep(now);
         drop(serving);
         let mut said = String::new();
@@ -3116,25 +3191,26 @@ mod tests {
         // A source that reads is told them in one line.
         let (mut reader, writer) = io::pipe().expect("a pipe");
         let mut says = Says::new(writer, with_end).expect("says");
-        assert_eq!(tell_the_watches(&mut says, &watches, limits), Ok(()));
+        assert_eq!(tell_the_watches(&mut says, &watches, false, limits), Ok(()));
         drop(says);
         let mut heard = String::new();
         reader.read_to_string(&mut heard).expect("the line is read");
         assert_eq!(heard, format!("{line}\n"));
-        // A line that is a byte more than may wait is not said, and the source is
-        // refused: a signal did not end the host.
-        let (_reader, writer) = io::pipe().expect("a pipe");
+        // So is a line that is a byte more than may wait, as nothing waits before it.
+        let (mut reader, writer) = io::pipe().expect("a pipe");
         let mut says = Says::new(writer, with_end - 1).expect("says");
-        assert_eq!(
-            tell_the_watches(&mut says, &watches, limits),
-            Err(Unserved::Refused(
-                "the watches are more than a text of the place may be".to_owned()
-            ))
-        );
+        assert_eq!(tell_the_watches(&mut says, &watches, false, limits), Ok(()));
+        drop(says);
+        heard.clear();
+        reader.read_to_string(&mut heard).expect("the line is read");
+        assert_eq!(heard, format!("{line}\n"));
         // A line that is more than a text of the place cannot be written at all.
         let mut small = limits;
         small.text = 16;
-        let Err(Unserved::Refused(why)) = tell_the_watches(&mut says, &watches, small) else {
+        let (_reader, writer) = io::pipe().expect("a pipe");
+        let mut says = Says::new(writer, with_end).expect("says");
+        let Err(Unserved::Refused(why)) = tell_the_watches(&mut says, &watches, false, small)
+        else {
             panic!("the source is refused");
         };
         assert!(
@@ -3148,7 +3224,7 @@ mod tests {
         let (reader, writer) = io::pipe().expect("a pipe");
         drop(reader);
         let mut says = Says::new(writer, with_end).expect("says");
-        assert_eq!(tell_the_watches(&mut says, &watches, limits), Ok(()));
+        assert_eq!(tell_the_watches(&mut says, &watches, false, limits), Ok(()));
         assert!(!says.is_open());
     }
 

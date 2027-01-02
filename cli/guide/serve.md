@@ -369,4 +369,11 @@ host    {"kind": "answer", "event": 9, "failed": 1}
   the rule has a time: `event.at.hour`. Bytes are a text in base64: where the pack says
   `"contentEncoding": "base64"`, the rule has the bytes and gives bytes. A text there that is
   no base64 fails the call with `bad_input`, and an event with one is refused.
+- **Bytes as they are**, for an image or an upload, where both sides say so: the source
+  `"bytes": true` in its `hello`, and the host in `watches`. A line then has the lengths of what
+  follows its line feed, `"bytes": [4]`, and `{"$at": 0}` stands for the first of them where
+  base64 would: `{"kind": "event", "name": "cam.frame", "fields": {"image": {"$at": 0}}, "bytes": [4]}`
+  and 4 bytes, and then the next line with nothing between. The host writes its bytes so as
+  well. A source that reads what a stranger sent should count the bytes and not look for a line
+  end. After a line of which the host cannot tell how much follows, it reads no more of it.
 - When the host ends it closes the source's input, and sends TERM after 5 s.
