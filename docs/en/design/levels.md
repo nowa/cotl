@@ -29,9 +29,9 @@ example is_rust_work("/tmp/notes", ["todo.txt"]) gives false
 
 ## Level 2: Bounded Steps & Durable Rules (`∀P, P↓`, optional `+ keeps`)
 
-Level 2 adds `action` definitions, `on` event/clock rules, bounded `for` loops over materialized lists, `retry N wait D`, `wait until … up to D`, and `defer { … }` cleanup—while syntactically forbidding `while`, streaming `for` loops, and any recursive call cycle across functions or actions.
+Level 2 adds `action` definitions, `on` event/clock rules, `for` loops over lists and over streams, `retry N wait D`, `wait until … up to D`, and `defer { … }` cleanup—while syntactically forbidding `while` and any recursive call cycle across functions or actions.
 
-- **Mathematical property:** By Meyer and Ritchie's theorem on loop programs (1967), every execution path has a finite structural bound; combined with the place's unit and call caps, **every rule or action invocation ends**, provided that each action of the host that it uses returns.
+- **Mathematical property:** By Meyer and Ritchie's theorem on loop programs (1967), every execution path has a finite structural bound; combined with the place's unit and call caps, **every rule or action invocation ends**, provided that each action of the host that it uses returns. A loop over a stream has no such bound in its text: it ends with the stream, and at the latest at the cap of units, which no wait begins anew while the loop goes on.
 - **With `keeps`:** When a place enables `keeps` (as `cotl serve --state FOLDER` does), `keep NAME = VALUE` persists state across invocations and waiting steps (`wait`, `held 2m`, `every 15m`, retry waits) are written to disk as text coordinates, so a run that waits for a time goes on after a restart. [Where the guarantees end](_index.md#where-the-guarantees-end) says which runs are not written.
 - **Where it runs:**
   - `cotl serve` daemons watching logs, `inotifywait`, queues, or custom JSON-pack webhook listeners.
@@ -59,7 +59,7 @@ on deploy mode queue 5 when event.branch == "main" {
 When a developer explicitly starts a script from a terminal (`cotl run script.cotl`), work often continues until an external stream ends or a paginated API returns empty. Level 3 unlocks:
 
 - `while VALUE { … }` loops;
-- constant-memory streaming loops (`for line in file.lines(path)`, `proc.lines(p)`, `script.lines`);
+- streaming loops (`for line in file.lines(path)`, `proc.lines(p)`, `script.lines`) that go on for as long as the stream does, where the place sets no caps;
 - recursive pure functions and actions;
 - multicore worker execution (`each x in items parallel N`).
 

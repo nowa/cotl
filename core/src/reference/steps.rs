@@ -24,7 +24,7 @@ use crate::fits;
 use crate::form::{At, BlockAt, Callee, Each, Else, Form, PackAction, Step};
 use crate::functions::{FUNCTIONS, Numbers};
 use crate::ops;
-use crate::run::{Counts, Needs, Reply};
+use crate::run::{Counts, InStream, Needs, Reply};
 use crate::value::{self, Duration, Leaving, Record, Value};
 use beside::Beside;
 
@@ -256,6 +256,8 @@ struct Streaming {
     /// For how many elements the steps were done.
     done: i64,
     take: Option<i64>,
+    /// While it is there, no wait begins the units of a run anew that ends by its limits.
+    _open: Option<InStream>,
 }
 
 impl Streaming {
@@ -1397,6 +1399,7 @@ impl Machine {
                     asked: None,
                     done: 0,
                     take,
+                    _open: counts.goes_through(),
                 }));
             }
             Step::While { .. } => self.push(Doing::While(at)),

@@ -203,8 +203,8 @@ fn every_block_of_cotl_finds_its_names_at_its_level() {
     assert_eq!(counts, [19, 15]);
 }
 
-/// A script of the RFCs is refused where a place of cotty would read it: the loops and
-/// the streams of level 3 are no part of level 2.
+/// A script of the RFCs that has a `while` is refused where a place of cotty would read it:
+/// such a loop is no part of level 2, and a `for` over a stream is.
 #[test]
 fn the_scripts_of_the_rfcs_are_of_level_3() {
     let cotty = place(2);
@@ -218,7 +218,7 @@ fn the_scripts_of_the_rfcs_are_of_level_3() {
             refused += 1;
         }
     }
-    assert!(refused >= 2, "{refused}");
+    assert!(refused >= 1, "{refused}");
 }
 
 /// The blocks with a word taken away, written twice or put elsewhere, at a place of each

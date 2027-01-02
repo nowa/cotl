@@ -465,14 +465,13 @@ impl<'a> Finder<'a> {
     }
 
     /// A fact that gives its elements one at a time stands only after the `in` of a
-    /// `for` among the steps of an action or of a rule, at level 3.
+    /// `for` among the steps of an action or of a rule.
     pub(super) fn stream(&mut self, name: &str, span: Span, after_in: bool) {
-        let (message, hint) = if self.level < 3 {
+        let (message, hint) = if self.level == 1 {
             (
                 format!(
-                    "`{name}` gives its elements one at a time, to a `for` at level 3, and the place `{}` is of level {}",
-                    self.place(),
-                    self.level
+                    "`{name}` gives its elements one at a time, to a `for` among steps, and the place `{}` is of level 1 and takes values alone",
+                    self.place()
                 ),
                 "a fact that is a list is read whole, and a `for` goes through it".to_owned(),
             )

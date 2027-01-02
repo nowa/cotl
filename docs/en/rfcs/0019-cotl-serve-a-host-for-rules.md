@@ -120,11 +120,11 @@ host    {"kind": "answer", "event": 8, "failed": 1}
 
 ### Every run ends, and none ends another
 
-- The place is of level 2: no `while`, no `for` over a stream, no action that reaches itself. A run has the `units` and the `calls` of the place, and a step that waits for a program has its `within`.
+- The place is of level 2: no `while`, no action that reaches itself. A run has the `units` and the `calls` of the place, and a step that waits for a program has its `within`.
 - A run that fails is told on the standard error, with its file, its line and its failure. The host goes on.
 - `mode` is of RFC 0017: `single`, `restart`, `queue N`, `parallel N`. Without it, an event that comes while the rule's run goes on sets off nothing.
 - The runs take turns at their steps, as the uses of `concurrent` do in a script. What they wait for goes on side by side.
-- A service that reads a stream in a rule asks for it: `--place FILE`, with a place of level 3.
+- A service that needs a `while`, or an action that reaches itself, asks for it: `--place FILE`, with a place of level 3.
 
 ### No answer is no
 
@@ -701,7 +701,7 @@ The crate `cotl-run` of this repository has the host, with all five steps of [Im
 - **A second host to keep,** with a protocol that sources come to rely on.
 - **No source for HTTP comes with it.** Until one is written, a service that answers requests needs a program of the person's.
 - **One thread.** A run that computes for long holds the others up, within the units of the place.
-- **Level 2 has no streams.** A rule that follows what a program prints needs the place of level 3, where a run ends by its steps and its limits and no more by its form.
+- **A rule is not the place to follow a stream without an end.** The units of a run are not counted anew while it goes through a stream, so it comes to its limit at some time. What has no end comes as events of a source: each has limits of its own, the `mode` of the rule says what happens when two meet, and a failure ends one of them alone.
 - **A call that the source does not answer** holds its run, and by the `mode` of the rule the events that come after. Nothing ends such a call but the end of its run: a call has no time of its own.
 - **An answer waits for the disk.** Where a rule set a kept value, its answer is said after the folder is written, and after the turns of the lines that the host took with it. On a disk that takes 12 ms to make sure of a file, that is the least such an answer takes.
 - **The answer and the steps part ways.** An event whose time is over is answered with nothing, and the run goes on: a source that tries again then meets a rule that still runs, and what happens is the rule's `mode`.

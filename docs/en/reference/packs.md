@@ -40,7 +40,7 @@ A pack is a JSON object. It says what a host has, and nothing of how the host do
 | | `type` | A JSON Schema, draft 2020-12, of its value. |
 | | `params` | For a fact with arguments, a JSON Schema of them: an object. |
 | | `effect` | See below. |
-| | `stream` | With `true`, the fact gives its elements one at a time, to a `for` at level 3. |
+| | `stream` | With `true`, the fact gives its elements one at a time, to a `for` among steps. |
 | | `of_run` | With `true`, the fact is of one run, and no other run can have it. See below. |
 | | `of_file` | With `true`, the value of the fact depends on the file that the use is written in, and the host is given the name of that file. Only for a fact without arguments that is no stream. |
 | An action | `name`, `description`, `params` | Its name, what it does, and a JSON Schema of the object of its arguments. |
@@ -113,7 +113,7 @@ A place is a JSON object:
 
 - **Level 1** takes a value. Of a file it takes `let`, `fn`, `example`, and the rules that have `=>` and no modifier. Anything else is an error when the file is read, `not_here`.
 - **Level 2** takes steps as well: everything but what is of level 3.
-- **Level 3** takes everything: `while`, a `for` over a stream, and a function or an action that reaches itself. At a level below, each of the three is an error when the file is read: `not_here` for the first two, and `cycle` for the third.
+- **Level 3** takes everything: `while`, and a function or an action that reaches itself. At a level below, each of the two is an error when the file is read: `not_here` for the first, and `cycle` for the second.
 - A place that mounts no event takes no rule, and a place that does not keep takes no `keep`. Each is `not_here` there, whatever it names.
 - **A place whose runs do not wait.** With `"waits": false`, `wait`, `wait until`, the modifiers `held` and `every` of a rule, and the `wait` of a `retry` are `not_here` when the file is read, and so they are in the files that it uses. A `retry` without `wait` tries again at once, and stays. A run then asks its host for no time. It still stops at an action of a pack until the host answers, and is kept meanwhile where the place keeps. This is for a host whose runs have no time to wait, as a game or a filter. It is another thing than the `"waits": false` of an action of a pack, which says that no run waits for that action.
 - A name of a pack that the place does not mount is `not_here`, with the place's name.

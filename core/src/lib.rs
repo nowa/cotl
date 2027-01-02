@@ -230,6 +230,8 @@ pub struct Loaded {
     calls: Option<u64>,
     /// The most uses of calls for each element that go on at a time at the place.
     parallel: u32,
+    /// Whether each run ends by its limits at the latest: below level 3.
+    bounded: bool,
     limits: Limits,
 }
 
@@ -389,6 +391,7 @@ fn loaded(
             units: host.place().units,
             calls: host.place().calls,
             parallel: host.place().parallel,
+            bounded: host.place().level < 3,
             limits: host.place().limits(),
         }),
         None => Err(findings),
@@ -460,6 +463,7 @@ impl Loaded {
             units: self.units,
             calls: self.calls,
             parallel: self.parallel,
+            bounded: self.bounded,
             limits: self.limits,
         }
     }
@@ -1126,10 +1130,15 @@ impl Loaded {
         }
     }
 
+    /// The counts of a run that begins.
+    fn counts(&self, units: Option<u64>, calls: Option<u64>, parallel: u32) -> run::Counts {
+        run::Counts::new(units, calls, parallel, self.limits).bounded(self.bounded)
+    }
+
     /// A run of an action of a rule, by its number, with the event and its name as its
     /// arguments.
     fn of_rule(&self, action: u32, rule: Option<usize>, by: Option<&str>, event: Record) -> Run {
-        let counts = || run::Counts::new(self.units, self.calls, self.parallel, self.limits);
+        let counts = || self.counts(self.units, self.calls, self.parallel);
         let beside = CHECKS.then(counts);
         Run::new(
             self.held(true),
@@ -1250,7 +1259,7 @@ impl Loaded {
         if before.since > before.units {
             return Err("the run has counted more since a wait than it has counted".to_owned());
         }
-        let counts = || run::Counts::new(self.units, self.calls, self.parallel, self.limits);
+        let counts = || self.counts(self.units, self.calls, self.parallel);
         Ok(Run::resumed(
             self.held(true),
             of,
@@ -1269,7 +1278,7 @@ impl Loaded {
         form.actions.get(of.action as usize)?;
         // The uses inside it have the share of the place that it was handed.
         let room = of.room.clamp(1, self.parallel.max(1));
-        let counts = || run::Counts::new(self.units, self.calls, room, self.limits);
+        let counts = || self.counts(self.units, self.calls, room);
         // The reference beside it would count a second time what the run has with others.
         let beside = (CHECKS && of.purse.is_none()).then(counts);
         Some(Run::of_use(self.held(true), of, counts(), beside))
@@ -1284,7 +1293,7 @@ impl Loaded {
     /// A run of an action of the file by its number, for an example: it is held to
     /// the units and the calls that are given, whatever the place sets.
     fn worked_out(&self, action: u32, args: Record, units: u64, calls: u64) -> Run {
-        let counts = || run::Counts::new(Some(units), Some(calls), self.parallel, self.limits);
+        let counts = || self.counts(Some(units), Some(calls), self.parallel);
         let beside = CHECKS.then(counts);
         // An example of a rule is held to the answers of its events, as the rule is.
         let mut rules = self.main().rules.iter();
@@ -1297,7 +1306,7 @@ impl Loaded {
         // begins ([`Self::heads`]). The number of an action counts those too.
         let mut actions = self.main().actions.iter();
         let at = actions.position(|of| &*of.name == action && !of.head.name.starts_with('_'))?;
-        let counts = || run::Counts::new(self.units, self.calls, self.parallel, self.limits);
+        let counts = || self.counts(self.units, self.calls, self.parallel);
         let beside = checked.then(counts);
         Some(Run::new(
             self.held(rows),

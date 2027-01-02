@@ -41,7 +41,7 @@ What `run.go` gives says what the run asks for, and your answer goes into the ne
 | `Call` | The action, with its arguments. | `Reply::Gave` with what it gave, or `Reply::Failed`. |
 | `Wait` | It lets the `time` pass. | `Reply::Go`. |
 | `Until` | It watches the facts of the run, and its `limit`. | `Reply::Go` whenever a fact has changed: the value is computed again. `Reply::AtLimit` where the limit has passed since the first time that the step asked. |
-| `Next`, `Close` | The next element of a stream, or its end. Both come at level 3 alone. | `Reply::Gave` or `Reply::Ended`; `Reply::Go`. |
+| `Next`, `Close` | The next element of a stream, or its end. | `Reply::Gave` or `Reply::Ended`; `Reply::Go`. |
 | `Done`, `Failed`, `Stopped` | The run has ended. | None. |
 
 - **A program in which no time passes,** as a game or a filter, sets [`"waits": false`](../reference/packs.md#places) at its place. A file that waits is then an error as it is read, and neither `Wait` nor `Until` comes.

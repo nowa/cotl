@@ -41,7 +41,7 @@ description: "宿主怎样声明文件可以读取、执行和监听什么，以
 | `Call` | 用给出的实参执行动作。 | `Reply::Gave` 附上结果，或 `Reply::Failed`。 |
 | `Wait` | 等待 `time` 这段时间。 | `Reply::Go`。 |
 | `Until` | 留意运行所读取的事实与期限 `limit`。 | 每当有事实改变时答复 `Reply::Go`，运行会重新求值；从这一步第一次提出请求算起，期限已到时答复 `Reply::AtLimit`。 |
-| `Next`、`Close` | 给出流的下一个元素，或关闭流。只在第 3 级出现。 | `Reply::Gave` 或 `Reply::Ended`；`Reply::Go`。 |
+| `Next`、`Close` | 给出流的下一个元素，或关闭流。 | `Reply::Gave` 或 `Reply::Ended`；`Reply::Go`。 |
 | `Done`、`Failed`、`Stopped` | 运行已经结束。 | 不需要答复。 |
 
 - **没有时间可等的程序，** 例如游戏或过滤器，在挂载点写明 [`"waits": false`](../reference/packs.md#挂载点place规范)。文件中若有等待，读取时就会报错，`Wait` 与 `Until` 也就不会出现。
