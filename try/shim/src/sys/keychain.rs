@@ -56,7 +56,11 @@ struct Own(Ref);
 
 impl Own {
     fn of(given: Ref) -> Option<Self> {
-        (!given.is_null()).then_some(Self(given))
+        // Nothing may not be let go, so none is made of it.
+        if given.is_null() {
+            return None;
+        }
+        Some(Self(given))
     }
 
     /// What a function of the system gives through a pointer, or its status where it fails.
