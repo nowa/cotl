@@ -7,6 +7,27 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.8
+
+2027 年 1 月 3 日。
+
+规则可以应答 HTTP 请求。为 0.2.7 编写的脚本与规则、Rust 宿主、C 宿主与事件源都不需要修改。
+
+### 工具新增
+
+- **`cotl-http-server`**（见[编写 HTTP 服务](../guide/http.md)与[参考](../reference/http-server.md)）随 cotl 提供，在同一个压缩包中。它由 `cotl serve` 启动，每个请求是规则收到的一个事件：`on http_server.request "GET /users/{id}" => respond(200, json={id: event.params.id})`。启动之前可以用 `cotl check` 检查规则，用 `cotl try` 查看它会怎样应答。这个程序不支持 TLS，应放在反向代理之后运行。
+- **直接传送字节的事件源可以得知一行的长度上限**（见[交互协议](../reference/serve.md#交互协议)），能力包的外部程序也是如此。
+
+### 宿主新增
+
+- **Rust：** `cotl-http` 可以读取客户端的请求，并写出应答头。
+
+### 修复
+
+- **文件可以在文本块开头的那一行以回车符结束**（见[多行文本](../guide/language.md#多行文本)）。自 0.2.3 起的各版本中，这样的文件会让宿主进程崩溃。
+
+每项变化的细节见以下各版本的条目。
+
 ## 0.2.8-alpha.4
 
 2027 年 1 月 3 日。
