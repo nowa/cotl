@@ -7,6 +7,35 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.5
+
+2027 年 1 月 2 日。
+
+外部得到的列表可以整体读取；没有改变外层名称的赋值会得到告警；Rust 宿主可以把等待中的运行保存为一段文本。为 0.2.4 编写的脚本、Rust 宿主与 C 宿主都不需要修改。
+
+### 语言新增
+
+- **整体读取的列表**（见[用 record 声明记录的字段](../reference/records.md#整体读取的列表)）：`record reviews = [review]`。应答不是列表，或者某个元素不符合类型时，`reviews(json.parse(out)) ?? []` 都能处理；名称也可以用作类型，如 `all: reviews`。
+
+### 工具新增
+
+- **`let` 或 `as` 没有改变外层的同名名称时发出告警**（见[命名与赋值](../reference/steps.md#命名与赋值)）。在 `for` 中写 `let total = total + n`，给出的是到本轮结束为止的新名称。`cotl check` 与编辑器给出 `shadowed`；可以换成 `set` 时附带这一 `fix`。此前没有任何提示的文件可能会出现这条告警。
+
+### 宿主新增
+
+- **挂载点可以声明其中的运行不等待**（见[挂载点](../reference/packs.md#挂载点place规范)）：`"waits": false`。这时 `wait`、`wait until`、`held`、`every` 与 `retry` 的 `wait` 在加载文件时就报 `not_here`。
+- **Rust：等待中的运行可以保存为一段文本**（见[在 Rust 程序内部使用](../design/embedding.md#在-rust-程序内部使用)）：`Run::save` 给出文本，`Loaded::resume_saved` 据此恢复运行。文本自身能说明文件是否仍然相同，以后的版本也能读取。
+- **Rust 接口新增的名称：** `Waiting::Time` 带有整段等待的时长 `time`；`ResumeError::code` 说明运行为什么不能恢复；形参的类型是带名称的列表时为 `ParamType::NamedList`，其元素的类型见 `PublicName::list_of`。
+
+### 变更
+
+- **加载文件与启动脚本的工作量减少。**
+- **不成立的示例会说明它属于谁，** 如 ``the example of `tag` uses …``。
+- **“在 Rust 程序内部使用”一节补充了以下内容：** 每种 `Needs` 要做的事与相应的答复，运行怎样在重启后继续，步数何时重新计数，以及怎样区分上限与文件自己给出的失败（见[嵌入](../design/embedding.md#在-rust-程序内部使用)）。
+- **C：** `cotl_run_save` 写出与 `Run::save` 相同的文本，`cotl_run_resume` 仍能读取 0.2.4 保存的内容。
+
+每项变化的细节见以下各版本的条目。
+
 ## 0.2.5-alpha.7
 
 2027 年 1 月 2 日。
