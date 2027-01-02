@@ -38,11 +38,12 @@ use cotl_rules::{
     Source as RuleFile, Unread,
 };
 
+use crate::asked_streams::{self, AskedStreams, Heard};
 use crate::changes::{CHANGED, Changes};
 use crate::messages::{Message, Messages, Next};
 use crate::place::PlaceError;
 use crate::programs::{self, Errors, GRACE, How, Input, To};
-use crate::protocol::{self, About, HELLO, Judged, Said, Says};
+use crate::protocol::{self, About, HELLO, Judged, Number, Said, Says};
 use crate::recording::SourceFile;
 use crate::rules_apart::{self, Crew, OfRules, Told};
 use crate::rules_recording::{Book, Came, Noted};
@@ -258,15 +259,26 @@ struct Working<'l> {
     asked: Vec<(u32, Asked)>,
     /// How many things the run has asked.
     asks: u32,
-    /// The streams that it goes through: the number of each for its host and for the
-    /// rules, and why it could not be opened, until that is told.
-    streams: Vec<(u32, u64, Option<Box<Failure>>)>,
+    /// The streams that it goes through.
+    streams: Vec<GoesThrough>,
     /// The calls of its deferred steps that wait until the programs of the steps that
     /// were given up have ended.
     behind: VecDeque<Use>,
     /// What it asked of the source that the source was never told, with the failure that the
     /// run has in its next turn.
     untold: VecDeque<(Asked, Reply)>,
+}
+
+/// A stream that a run goes through.
+struct GoesThrough {
+    /// Its number for the host of the run, which is one of those of what the run asked.
+    own: u32,
+    /// Its number for the rules.
+    stream: u64,
+    /// The number by which the source knows it, where the source gives it.
+    of_source: Option<i64>,
+    /// Why it could not be opened, until that is told.
+    failed: Option<Box<Failure>>,
 }
 
 /// Something that a run waits for, by its number among what the rules ask.
@@ -452,6 +464,9 @@ struct Serving<'l> {
     calls: HashMap<i64, Called>,
     /// How many calls the source was told.
     called: i64,
+    /// The streams of the source that runs go through. Who waits for an element of one is the
+    /// run, with what it asked.
+    streams: AskedStreams<(u64, Asked)>,
     /// The threads that do uses of calls with `parallel` apart from their runs, where the host
     /// has them.
     crew: Option<Crew>,
@@ -1368,6 +1383,7 @@ impl<'l> Serving<'l> {
             held_ends: Vec::new(),
             calls: HashMap::default(),
             called: 0,
+            streams: AskedStreams::default(),
             crew: None,
             crew_until: None,
         };
@@ -1718,6 +1734,11 @@ impl<'l> Serving<'l> {
             let failure = Failure::new(FailureCode::Refused, why);
             self.call_is_over(call, Reply::Failed(failure), now);
         }
+        let why = "the output of the source ended before it gave the next element";
+        for (_, who) in self.streams.lost(|_| true) {
+            let failure = Failure::new(FailureCode::Refused, why);
+            self.is_told(who, Reply::Failed(failure), now);
+        }
         let time = self.time(&Came::End("as_they_wait"));
         self.rules.end(End::AsTheyWait, time);
         self.does_what_the_rules_say(now);
@@ -1749,16 +1770,25 @@ impl<'l> Serving<'l> {
 
     /// The input of the source was closed, by the host or by the source: a call
     /// whose line the pipe had not taken as a whole never came to the source, and
-    /// fails, which its run is told in its next turn. One that the pipe took may have been
+    /// fails, which its run is told in its next turn, and so does a stream of which the source
+    /// was not asked for the next element. One that the pipe took may have been
     /// read, and is waited for.
     fn fail_what_was_not_told(&mut self) {
         let Some(says) = &self.says else {
             return;
         };
-        if says.is_open() || self.calls.is_empty() {
+        if says.is_open() || self.calls.is_empty() && !self.streams.is_waited_for() {
             return;
         }
         let taken = says.taken();
+        let why = "the source was not asked for the next element: its input was closed before it took the line";
+        for (_, (run, asked)) in self.streams.lost(|upto| upto > taken) {
+            if let Some(run) = self.desk.runs.iter_mut().find(|of| of.id == run) {
+                run.asked.retain(|(_, of)| *of != asked);
+                let failure = Failure::new(FailureCode::Refused, why);
+                run.untold.push_back((asked, Reply::Failed(failure)));
+            }
+        }
         let why = "the source was not told the call: its input was closed before it took the line";
         for call in self.lost_calls(|call| call.upto > taken) {
             let Some(Called { run, number, .. }) = self.calls.remove(&call) else {
@@ -1774,20 +1804,37 @@ impl<'l> Serving<'l> {
     }
 
     /// A line of a source that speaks the protocol was longer than a text may be, or no
-    /// text. The call that its beginning names fails, and each that waits where the
-    /// beginning does not say what the line is about.
+    /// text. The call or the stream that its beginning names fails, and each that waits where
+    /// the beginning does not say what the line is about.
     fn lost_a_line(&mut self, head: &str, failure: &Failure, now: Instant) {
+        let mut streams = Vec::new();
         let lost: Vec<i64> = match protocol::about(head, self.limits) {
-            About::Call(call) => vec![call],
-            About::Any => self.calls.keys().copied().collect(),
-            About::NoCall => Vec::new(),
+            About::Number(Number::Call(call)) => vec![call],
+            About::Number(Number::Stream(stream)) => {
+                if let Heard::For(who, _) = self.streams.heard(stream) {
+                    streams.push((stream, who));
+                }
+                Vec::new()
+            }
+            About::Any => {
+                streams = self.streams.lost(|_| true);
+                self.lost_calls(|_| true)
+            }
+            About::Nothing => Vec::new(),
         };
-        if lost.is_empty() {
+        if lost.is_empty() && streams.is_empty() {
             self.no_event(failure, now);
         }
         for call in lost {
             let failure = protocol::lost("the source", failure);
             self.call_is_over(call, Reply::Failed(failure), now);
+        }
+        for (stream, who) in streams {
+            // The source may go on with it, and is told that nobody takes what it gives.
+            self.streams.closes(stream);
+            self.closes_at_the_source(stream, now);
+            let failure = protocol::lost("the source", failure);
+            self.is_told(who, Reply::Failed(failure), now);
         }
     }
 
@@ -1818,18 +1865,43 @@ impl<'l> Serving<'l> {
             Ok(Said::Failed { call, failure }) => {
                 self.call_is_over(call, Reply::Failed(failure), now);
             }
+            Ok(Said::Element {
+                stream,
+                gives,
+                pieces,
+            }) => match self.streams.heard(stream) {
+                Heard::For(who, fact) => {
+                    let of = cotl_core::tools::fact_in(self.host, &fact).map(|(_, gives)| gives);
+                    let element = protocol::element(&fact, of, gives, pieces.as_deref());
+                    self.element_came(stream, who, element, now);
+                }
+                heard => self.is_for_nobody(&heard, now),
+            },
+            Ok(Said::NoMore { stream, failure }) => {
+                match self.streams.ends(stream, asked_streams::end(failure)) {
+                    (Heard::For(who, _), Some(how)) => self.is_told(who, how, now),
+                    (Heard::Unasked, _) => {}
+                    (heard, _) => self.is_for_nobody(&heard, now),
+                }
+            }
             Ok(Said::Hello { .. }) => {
                 let line = "a line of the source is passed over: a `hello` is its first line alone";
                 self.say_once("line hello".to_owned(), line, now);
             }
-            // What became of the call is more than a value may be here.
+            // What became of the call, or the element, is more than a value may be here.
             Err(protocol::Passed {
-                call: Some(call),
+                of_number: Some(number),
                 why,
                 ..
             }) => {
                 let failure = Failure::new(FailureCode::Limit, format!("the source: {why}"));
-                self.call_is_over(call, Reply::Failed(failure), now);
+                match number {
+                    Number::Call(call) => self.call_is_over(call, Reply::Failed(failure), now),
+                    Number::Stream(stream) => match self.streams.heard(stream) {
+                        Heard::For(who, _) => self.element_came(stream, who, Err(failure), now),
+                        heard => self.is_for_nobody(&heard, now),
+                    },
+                }
             }
             Err(passed) => {
                 let line = format!(
@@ -2183,23 +2255,27 @@ impl<'l> Serving<'l> {
                 if let Some(book) = &mut self.desk.book {
                     book.opens(stream, &fact, &args);
                 }
-                if let Some(run) = self.desk.runs.iter_mut().find(|of| of.id == run) {
-                    run.asks += 1;
-                    let own = run.asks;
-                    let failed = run.script.open(own, &fact, &args).err();
-                    run.streams.push((own, stream, failed));
+                if let Some(at) = self.desk.runs.iter().position(|of| of.id == run) {
+                    self.opens(at, stream, &fact, &args, now);
                 }
             }
-            Output::Next { number, stream, .. } => self.asks_a_stream(number, stream),
+            Output::Next { number, stream, .. } => self.asks_a_stream(number, stream, now),
             Output::Close { stream, .. } => {
                 if let Some(book) = &mut self.desk.book {
                     book.closes(stream);
                 }
+                let mut of_source = None;
                 for run in &mut self.desk.runs {
-                    if let Some(at) = run.streams.iter().position(|(_, of, _)| *of == stream) {
-                        let (own, ..) = run.streams.remove(at);
-                        run.script.close(own);
+                    if let Some(at) = run.streams.iter().position(|of| of.stream == stream) {
+                        let closed = run.streams.remove(at);
+                        run.script.close(closed.own);
+                        of_source = closed.of_source;
                     }
+                }
+                if let Some(stream) = of_source
+                    && self.streams.closes(stream)
+                {
+                    self.closes_at_the_source(stream, now);
                 }
             }
             Output::Use {
@@ -2385,27 +2461,189 @@ impl<'l> Serving<'l> {
         }
     }
 
+    /// A run begins to go through a stream. One of the source is opened there, unless the host
+    /// assumes its elements.
+    fn opens(&mut self, at: usize, stream: u64, fact: &str, args: &[Value], now: Instant) {
+        let of_source = cotl_core::tools::of_source(self.host, fact);
+        let run = &mut self.desk.runs[at];
+        run.asks += 1;
+        let own = run.asks;
+        let opened = match of_source {
+            true => run.script.opens_as_assumed(own, fact, args),
+            false => run.script.open(own, fact, args).map(|()| true),
+        };
+        let opened = match opened {
+            Ok(true) => Ok(None),
+            Ok(false) => self.opens_at_the_source(at, fact, args, now).map(Some),
+            Err(failure) => Err(failure),
+        };
+        let (of_source, failed) = match opened {
+            Ok(of_source) => (of_source, None),
+            Err(failure) => (None, Some(failure)),
+        };
+        self.desk.runs[at].streams.push(GoesThrough {
+            own,
+            stream,
+            of_source,
+            failed,
+        });
+    }
+
+    /// Opens a stream of the source: the number by which the source knows it. What the run set
+    /// before it is in the folder by then, as before a call.
+    fn opens_at_the_source(
+        &mut self,
+        at: usize,
+        fact: &str,
+        args: &[Value],
+        now: Instant,
+    ) -> Fallible<i64> {
+        if self.over {
+            return Err(self.gives_nothing_more(fact));
+        }
+        self.keep(now);
+        let event = Some(&self.desk.runs[at].event).filter(|event| !matches!(event, Value::None));
+        let params = cotl_core::tools::fact_in(self.host, fact).and_then(|(params, _)| params);
+        let stream = self.streams.opens(fact);
+        let line = protocol::open(stream, (fact, params), args, event, self.bytes, self.limits);
+        let told = line.and_then(|line| match self.tell(&line, now) {
+            true => Ok(stream),
+            false => Err(Self::hears_nothing_more(fact)),
+        });
+        if told.is_err() {
+            self.streams.closes(stream);
+        }
+        told
+    }
+
+    /// Asks the source for the next element of one of its streams, for this run. What is given
+    /// is how the stream ended, where that is known without the source.
+    fn asks_the_source(
+        &mut self,
+        stream: i64,
+        who: (u64, Asked),
+        now: Instant,
+    ) -> Result<(), Reply> {
+        if let Some(ended) = self.streams.has_ended(stream) {
+            return Err(ended);
+        }
+        let fact = self.streams.fact(stream).unwrap_or_default().to_owned();
+        let failure = if self.over {
+            self.gives_nothing_more(&fact)
+        } else {
+            self.keep(now);
+            match protocol::next(stream, self.limits) {
+                Ok(line) if self.tell(&line, now) => {
+                    let upto = self.says.as_ref().map_or(0, Says::said);
+                    self.streams.waits(stream, who, upto);
+                    return Ok(());
+                }
+                Ok(_) => Self::hears_nothing_more(&fact),
+                Err(failure) => failure,
+            }
+        };
+        self.streams.closes(stream);
+        Err(Reply::Failed(failure))
+    }
+
+    /// Why a stream gives nothing once the output of the source has ended.
+    fn gives_nothing_more(&self, fact: &str) -> Box<Failure> {
+        debug_assert!(self.over, "the source may say more");
+        Failure::new(
+            FailureCode::Refused,
+            format!("the output of the source has ended: it can give no element of `{fact}`"),
+        )
+    }
+
+    /// Why a stream gives nothing once the source reads no more.
+    fn hears_nothing_more(fact: &str) -> Box<Failure> {
+        Failure::new(
+            FailureCode::Refused,
+            format!(
+                "the source can be asked for no element of `{fact}`: it reads its input no more"
+            ),
+        )
+    }
+
+    /// Tells the source that one of its streams is not needed any more.
+    fn closes_at_the_source(&mut self, stream: i64, now: Instant) {
+        if self.over {
+            return;
+        }
+        self.keep(now);
+        if let Ok(line) = protocol::close(stream, self.limits) {
+            self.tell(&line, now);
+        }
+    }
+
+    /// The next element of a stream of the source came, or something that is none: then the
+    /// stream is over, and the source is told so.
+    fn element_came(
+        &mut self,
+        stream: i64,
+        who: (u64, Asked),
+        element: Fallible<Value>,
+        now: Instant,
+    ) {
+        if element.is_err() && self.streams.closes(stream) {
+            self.closes_at_the_source(stream, now);
+        }
+        self.is_told(who, element.map_or_else(Reply::Failed, Reply::Gave), now);
+    }
+
+    /// Tells a run what came of what it asked the source, where it still goes on.
+    fn is_told(&mut self, (run, asked): (u64, Asked), reply: Reply, now: Instant) {
+        if let Some(at) = self.desk.runs.iter().position(|of| of.id == run) {
+            self.desk.runs[at].asked.retain(|(_, of)| *of != asked);
+            self.is_done(at, asked, reply);
+            self.does_what_the_rules_say(now);
+        }
+    }
+
+    /// The source said something of a stream for which no run waits. What the source says of a
+    /// stream and the end of it may cross on their way, so nothing is told of that.
+    fn is_for_nobody(&mut self, heard: &Heard<(u64, Asked)>, now: Instant) {
+        if let Some(why) = heard.why_it_is_passed_over() {
+            let line = format!("a line of the source is passed over: {why}");
+            self.say_once(format!("line stream {why}"), &line, now);
+        }
+    }
+
     /// The next element of a stream: one that is there is given at once, and one that is
     /// still to come is waited for with everything else.
-    fn asks_a_stream(&mut self, number: u64, stream: u64) {
-        let of = |run: &Working<'_>| run.streams.iter().position(|(_, of, _)| *of == stream);
+    fn asks_a_stream(&mut self, number: u64, stream: u64, now: Instant) {
+        let of = |run: &Working<'_>| run.streams.iter().position(|of| of.stream == stream);
         let mut runs = self.desk.runs.iter().enumerate();
         let Some((at, of)) = runs.find_map(|(at, run)| Some((at, of(run)?))) else {
             return;
         };
         let run = &mut self.desk.runs[at];
-        let (own, _, failed) = &mut run.streams[of];
-        let own = *own;
-        let reply = match failed.take() {
-            Some(failure) => Some(Reply::Failed(failure)),
-            None => run.script.line(own),
+        let through = &mut run.streams[of];
+        let own = through.own;
+        let asked = Asked::Element(number, own);
+        let reply = match (through.failed.take(), through.of_source) {
+            (Some(failure), _) => Some(Reply::Failed(failure)),
+            (None, None) => run.script.line(own),
+            (None, Some(of_source)) => {
+                let who = (run.id, asked);
+                match self.asks_the_source(of_source, who, now) {
+                    Err(reply) => Some(reply),
+                    Ok(()) => {
+                        let run = &mut self.desk.runs[at];
+                        run.asks += 1;
+                        run.asked.push((run.asks, asked));
+                        return;
+                    }
+                }
+            }
         };
         match reply {
-            Some(reply) => self.is_there(at, Asked::Element(number, own), reply, true),
+            Some(reply) => self.is_there(at, asked, reply, true),
             None => {
+                let run = &mut self.desk.runs[at];
                 run.asks += 1;
                 run.script.waits_for_a_line(run.asks, own);
-                run.asked.push((run.asks, Asked::Element(number, own)));
+                run.asked.push((run.asks, asked));
             }
         }
     }
@@ -2463,12 +2701,12 @@ impl<'l> Serving<'l> {
                     Reply::Failed(failure) => Err(failure),
                     _ => Ok(None),
                 };
-                let of = run.streams.iter().find(|(of, ..)| *of == own);
-                let stream = of.map_or(0, |(_, stream, _)| *stream);
+                let of = run.streams.iter().find(|of| of.own == own);
+                let stream = of.map_or(0, |of| of.stream);
                 let is_over = !matches!(element, Ok(Some(_)));
                 if is_over {
                     // The stream is over, and the rules do not close it.
-                    run.streams.retain(|(of, ..)| *of != own);
+                    run.streams.retain(|of| of.own != own);
                 }
                 let came = Came::Next {
                     stream,
@@ -2619,12 +2857,7 @@ impl<'l> Serving<'l> {
     fn call_is_over(&mut self, call: i64, reply: Reply, now: Instant) {
         match self.calls.remove(&call) {
             Some(Called { run, number, .. }) => {
-                if let Some(at) = self.desk.runs.iter().position(|of| of.id == run) {
-                    let asked = Asked::Call(number);
-                    self.desk.runs[at].asked.retain(|(_, of)| *of != asked);
-                    self.is_done(at, asked, reply);
-                    self.does_what_the_rules_say(now);
-                }
+                self.is_told((run, Asked::Call(number)), reply, now);
             }
             None if (1..=self.called).contains(&call) => {}
             None => {

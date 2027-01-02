@@ -10,12 +10,14 @@
 //! a compatible version of this crate and not for the same one, so what these two take from
 //! here stays as it is while the version begins with `0.2`.
 
+use crate::about::Spot;
+use crate::fits;
 use crate::host::Mounted;
 use crate::reference::UsedBy;
 use crate::{
-    Act, Effect, Entry, Event, Failure, Fallible, Files, Finding, Host, ListedUse, Loaded, Needs,
-    Origin, Pack, Place, Record, Reply, RuleHead, Run, Schema, Shape, Source, SourcePlace, Tried,
-    Value, Zone, examples, loaded, rules, token, uses,
+    Act, Effect, Entry, Event, Failure, FailureCode, Fallible, Files, Finding, Host, ListedUse,
+    Loaded, Needs, Origin, Pack, Place, Record, Reply, RuleHead, Run, Schema, Shape, Source,
+    SourcePlace, Text, Tried, Value, Zone, examples, loaded, rules, token, uses,
 };
 
 pub use crate::assumed::{Assumed, failing, given_failure, given_name, name_and_value, read_given};
@@ -91,6 +93,32 @@ pub fn read_base64(text: &str) -> Option<Vec<u8>> {
 /// Those of [`Schema::read_wire`], and `bad_input` for a piece that is not there.
 pub fn read_wire_with(schema: &Schema, value: Value, pieces: &[Value]) -> Fallible<Value> {
     schema.read_wire_with(value, pieces)
+}
+
+/// Holds a value that came from another program to what the pack says of it. `words` say what
+/// the value is, as "what `http.rows` gives".
+///
+/// # Errors
+///
+/// `bad_input` where the value is not of the type.
+pub fn held_to(schema: &Schema, value: &Value, words: &str) -> Fallible<()> {
+    let what = Spot::Said { words, name: words };
+    match fits::refuses(schema, value, &what) {
+        Some(misfit) => Err(Failure::new(FailureCode::BadInput, misfit.message)),
+        None => Ok(()),
+    }
+}
+
+/// The arguments of a fact, which a host is given in the order of the parameters, as a record
+/// by the names of these. One that is `none`, as each that the use leaves out, is not in it.
+pub fn by_name(params: &Schema, args: &[Value]) -> Record {
+    let mut with = Record::default();
+    for ((name, _), value) in params.properties.iter().zip(args) {
+        if !matches!(value, Value::None) {
+            with.set(Text::from(&**name), value.clone());
+        }
+    }
+    with
 }
 
 /// The same for the fields of an event, as [`Event::read_wire`] reads them.
@@ -314,20 +342,21 @@ pub fn never_gives(host: &Host, name: &str, args: &Record) -> Option<Box<Failure
     host.never_gives(name, args)
 }
 
-/// Whether an action or an event of this name is of a pack that the place has as a source:
-/// the host of the place asks the source for such an action.
+/// Whether an action, an event or a stream of this name is of a pack that the place has as a
+/// source: the host of the place asks the source for such an action, and for each element of
+/// such a stream.
 pub fn of_source(host: &Host, name: &str) -> bool {
     host.of_source(name)
 }
 
-/// The pack that has an action of this name, where a program does its actions which the
-/// host starts for a run.
-pub fn from_program<'h>(host: &'h Host, action: &str) -> Option<&'h Pack> {
-    host.pack_of_program(action)
+/// The pack that has an action or a stream of this name, where a program does its actions
+/// which the host starts for a run.
+pub fn from_program<'h>(host: &'h Host, name: &str) -> Option<&'h Pack> {
+    host.pack_of_program(name)
 }
 
 /// The place with the pack of a source beside its own: the events and the actions of that
-/// pack are mounted, and none of its facts (RFC 0019, "The place").
+/// pack are mounted, and of its facts those that are streams (RFC 0019, "The place").
 #[must_use]
 pub fn with_source(place: Place, pack: &Pack) -> Place {
     place.with_source(pack)
@@ -352,6 +381,21 @@ fn names_of(pack: &Pack) -> impl Iterator<Item = &str> {
 #[must_use]
 pub fn has_name(pack: &Pack, name: &str) -> bool {
     names_of(pack).any(|one| one == name)
+}
+
+/// What a fact of a pack takes, where it takes arguments, and what it gives: of a stream, what
+/// each of its elements is. `None` where the pack has no fact of this name.
+pub fn fact_of<'p>(pack: &'p Pack, name: &str) -> Option<(Option<&'p Schema>, &'p Schema)> {
+    let fact = pack.facts.iter().find(|fact| fact.name == name)?;
+    Some((fact.params.as_ref(), &fact.kind))
+}
+
+/// The same of a fact that the place of a host mounts.
+pub fn fact_in<'h>(host: &'h Host, name: &str) -> Option<(Option<&'h Schema>, &'h Schema)> {
+    match host.fact(name) {
+        Mounted::Here(fact) => Some((fact.params.as_ref(), &fact.kind)),
+        _ => None,
+    }
 }
 
 /// The first name that two packs have in common.

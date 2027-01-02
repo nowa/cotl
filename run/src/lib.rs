@@ -12,6 +12,7 @@
 #![warn(missing_docs)]
 
 mod apart;
+mod asked_streams;
 mod asks;
 mod changes;
 mod files;
@@ -379,9 +380,14 @@ mod tests {
         // A place that was written for 0.1.0 lists packs that gained a name since.
         let written = r#"{"place": "mine", "level": 2, "packs": ["env", "file", "files", "out"], "units": 1000, "calls": 10}"#;
         for name in later {
-            for (of, what) in [("mine", "actions"), ("ask", "actions"), ("mine", "events")] {
+            for (of, what, more) in [
+                ("mine", "actions", ""),
+                ("ask", "actions", ""),
+                ("mine", "events", ""),
+                ("mine", "facts", r#", "type": {}, "stream": true"#),
+            ] {
                 let text = format!(
-                    r#"{{"pack": "{of}", "version": 1, "program": ["x"], "{what}": [{{"name": "{name}"}}]}}"#
+                    r#"{{"pack": "{of}", "version": 1, "program": ["x"], "{what}": [{{"name": "{name}"{more}}}]}}"#
                 );
                 let given = Pack::from_json(&text).expect("a pack");
                 let told = format!("{of}, {what}: {name}");
@@ -394,9 +400,9 @@ mod tests {
                     assert!(theirs, "{told}");
                 }
                 let host = host_with(None, std::slice::from_ref(&given)).expect(&told);
-                // A script takes the actions of such a pack alone.
+                // A script takes the actions and the streams of such a pack alone.
                 let theirs = cotl_core::tools::from_program(&host, name).is_some();
-                assert_eq!(theirs, what == "actions", "{told}");
+                assert_eq!(theirs, what != "events", "{told}");
             }
         }
     }

@@ -1321,6 +1321,7 @@ impl<'t, 'a> Walk<'t, 'a> {
                 filter,
                 take,
                 block,
+                ..
             } => {
                 let since = self.asks.len();
                 let list = self.fact(*fact, args, start, by, now);

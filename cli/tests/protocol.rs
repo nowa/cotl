@@ -2410,3 +2410,630 @@ rest
         out(&ended)
     );
 }
+
+/// A pack with streams: one of lists of texts, one of bytes, and one of the numbers from 1 on.
+/// Its other fact is none, so no rule reads it.
+const ROWS: &str = r#"{
+  "pack": "db",
+  "version": 1,
+  "facts": [
+    {"name": "db.rows", "stream": true, "type": {"type": "array", "items": {"type": "string"}},
+     "params": {"type": "object", "properties": {"of": {"type": "string"}, "from": {"type": "integer"}}, "required": ["of"]}},
+    {"name": "db.parts", "stream": true, "type": {"type": "string", "contentEncoding": "base64"},
+     "params": {"type": "object", "properties": {"key": {"type": "string", "contentEncoding": "base64"}}, "required": ["key"]}},
+    {"name": "db.size", "type": {"type": "integer"}}
+  ],
+  "actions": [{"name": "db.note", "main": "text",
+    "params": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}],
+  "events": [{"name": "job", "fields": {"type": "object", "properties": {"n": {"type": "integer"}}}}]
+}"#;
+
+const ROWS_HELLO: &str =
+    "say '{\"kind\": \"hello\", \"protocol\": 0, \"pack\": \"db\", \"version\": 1}'\nhear\n";
+
+/// The event that sets a rule of the pack off, with its number.
+fn job(n: u32) -> String {
+    format!("say '{{\"kind\": \"event\", \"name\": \"job\", \"fields\": {{\"n\": {n}}}}}'\n")
+}
+
+/// A rule goes through a stream of the source: it is opened with its arguments, one element is
+/// asked for after the other, and nothing is said of a stream that ended by itself. One that is
+/// left early, by the loop, by the end of the run or by its failure, is closed.
+#[test]
+fn a_rule_goes_through_a_stream_of_the_source() {
+    let scratch = Scratch::new("rows");
+    let rules = r#"on job when event.n == 1 {
+  for row in db.rows("all", from=2) { out.print join(row, "+") }
+  out.print "over"
+}
+
+on job when event.n == 2 {
+  for row in db.rows("first") take 1 { out.print row[0] }
+  for _row in db.rows("left") { stop }
+}
+
+on job when event.n == 3 {
+  for _row in db.rows("failed") { fail "no more" }
+}
+"#;
+    let steps = format!(
+        r#"{ROWS_HELLO}{}hear; hear
+say '{{"kind": "element", "stream": 1, "gives": ["a", "b"]}}'
+hear
+say '{{"kind": "element", "stream": 1, "gives": []}}'
+hear
+say '{{"kind": "no_more", "stream": 1}}'
+{}hear; hear
+say '{{"kind": "element", "stream": 2, "gives": ["c"]}}'
+hear; hear; hear
+say '{{"kind": "element", "stream": 3, "gives": ["d"]}}'
+hear
+{}hear; hear
+say '{{"kind": "element", "stream": 4, "gives": ["e"]}}'
+hear
+rest
+"#,
+        job(1),
+        job(2),
+        job(3)
+    );
+    let file = scratch.path("made.jsonl");
+    let (ended, heard) = spoken(&scratch, &["--record", &file], rules, ROWS, &steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(
+        heard[1..],
+        [
+            r#"{"kind": "open", "stream": 1, "fact": "db.rows", "with": {"of": "all", "from": 2}}"#,
+            r#"{"kind": "next", "stream": 1}"#,
+            r#"{"kind": "next", "stream": 1}"#,
+            r#"{"kind": "next", "stream": 1}"#,
+            r#"{"kind": "open", "stream": 2, "fact": "db.rows", "with": {"of": "first"}}"#,
+            r#"{"kind": "next", "stream": 2}"#,
+            r#"{"kind": "close", "stream": 2}"#,
+            r#"{"kind": "open", "stream": 3, "fact": "db.rows", "with": {"of": "left"}}"#,
+            r#"{"kind": "next", "stream": 3}"#,
+            r#"{"kind": "close", "stream": 3}"#,
+            r#"{"kind": "open", "stream": 4, "fact": "db.rows", "with": {"of": "failed"}}"#,
+            r#"{"kind": "next", "stream": 4}"#,
+            r#"{"kind": "close", "stream": 4}"#,
+        ]
+    );
+    let printed = "a+b\n\nover\nc\n";
+    assert_eq!(out(&ended), printed);
+    let told = err(&ended);
+    assert!(
+        told.contains("rules.cotl:12: failed: failed: no more"),
+        "{told}"
+    );
+    assert_eq!(told.lines().count(), 1, "{told}");
+
+    // What the host wrote down has the elements, and is played without the source.
+    let (rules, pack) = (scratch.path("rules.cotl"), scratch.path("pack.json"));
+    let played = cotl()
+        .args([
+            "try", "--place", "serve", "--pack", &pack, "--events", &file, &rules,
+        ])
+        .ended();
+    // One of the runs fails, here as there.
+    assert_eq!(played.status.code(), Some(1), "{}", out(&played));
+    for line in [
+        "\"a+b\"",
+        "\"over\"",
+        "\"c\"",
+        "rules.cotl:12: failed: no more",
+    ] {
+        assert!(out(&played).contains(line), "{line}: {}", out(&played));
+    }
+}
+
+#[test]
+fn the_transcript_of_a_stream_of_the_source_is_played() {
+    let scratch = Scratch::new("rows-transcript");
+    let pack = r#"{
+  "pack": "http",
+  "version": 1,
+  "facts": [{"name": "http.rows", "stream": true, "type": {"type": "array"},
+    "params": {"type": "object", "properties": {"of": {"type": "string"}}, "required": ["of"]}}],
+  "events": [{"name": "http.post", "fields": {"type": "object", "properties": {"body": {"type": "string"}}}}]
+}"#;
+    let rules =
+        "on http.post {\n  for row in http.rows(event.body) { out.print join(row, \" \") }\n}\n";
+    let lines = transcript("\"kind\": \"open\"");
+    assert_eq!(lines.len(), 6);
+    let steps = format!(
+        "say '{{\"kind\": \"hello\", \"protocol\": 0, \"pack\": \"http\", \"version\": 1}}'\nhear\n{}rest\n",
+        played(&lines)
+    );
+    let (ended, heard) = spoken(&scratch, &[], rules, pack, &steps);
+    assert_eq!((&*out(&ended), &*err(&ended)), ("a b\n", ""));
+    assert_eq!(heard[1..], of_host(&lines));
+}
+
+/// How a stream of the source fails. The source is told of it where the stream goes on there.
+#[test]
+fn a_stream_of_the_source_fails_its_for() {
+    let rules = r#"action all() {
+  for row in db.rows("x") { out.print row[0] }
+}
+
+on job {
+  all else { out.print f"{failed.code}: {failed.message}" }
+}
+"#;
+    for (name, says, told, closed) in [
+        (
+            "midway",
+            r#"say '{"kind": "element", "stream": 1, "gives": ["a"]}'; hear
+say '{"kind": "no_more", "stream": 1, "code": "busy", "message": "the table is locked"}'"#,
+            "a\nbusy: the table is locked\n",
+            false,
+        ),
+        (
+            "kind",
+            r#"say '{"kind": "element", "stream": 1, "gives": ["a", 7]}'; hear"#,
+            "bad_input: an element of what `db.rows` gives takes a text, and this is an int\n",
+            true,
+        ),
+        (
+            "gone",
+            "",
+            "refused: the output of the source ended before it gave the next element\n",
+            false,
+        ),
+    ] {
+        let scratch = Scratch::new(&format!("rows-{name}"));
+        let steps = format!("{ROWS_HELLO}{}hear; hear\n{says}\nrest\n", job(1));
+        let (ended, heard) = spoken(&scratch, &[], rules, ROWS, &steps);
+        assert_eq!(out(&ended), told, "{name}: {}", err(&ended));
+        assert_eq!(err(&ended), "", "{name}");
+        let last = heard.last().map(String::as_str);
+        let is_closed = last == Some(r#"{"kind": "close", "stream": 1}"#);
+        assert_eq!(is_closed, closed, "{name}: {heard:#?}");
+    }
+}
+
+/// A run that is ended closes its streams, and what was on its way to it is passed over
+/// without a word. What no run asked for is told.
+#[test]
+fn what_comes_for_a_stream_that_is_closed_is_passed_over() {
+    let scratch = Scratch::new("rows-crossed");
+    let rules = r#"on job mode restart {
+  defer { out.print f"{event.n} ends" }
+  for row in db.rows(f"{event.n}") { out.print row[0] }
+}
+"#;
+    // The second event ends the first run, which waits for an element: that comes too late.
+    let steps = format!(
+        r#"{ROWS_HELLO}{}hear; hear
+{}hear; hear; hear
+say '{{"kind": "element", "stream": 1, "gives": ["late"]}}'
+say '{{"kind": "no_more", "stream": 1}}'
+say '{{"kind": "element", "stream": 2, "gives": ["asked"]}}'
+hear
+say '{{"kind": "no_more", "stream": 2}}'
+say '{{"kind": "element", "stream": 3, "gives": ["never"]}}'
+say '{{"kind": "no_more", "stream": 0}}'
+rest
+"#,
+        job(1),
+        job(2)
+    );
+    let (ended, heard) = spoken(&scratch, &[], rules, ROWS, &steps);
+    assert_eq!(out(&ended), "1 ends\nasked\n2 ends\n", "{}", err(&ended));
+    assert_eq!(
+        err(&ended),
+        "cotl serve: a line of the source is passed over: it says something of a stream that the host did not open\n"
+    );
+    assert_eq!(heard[3], r#"{"kind": "close", "stream": 1}"#, "{heard:#?}");
+}
+
+/// A source that says more than it was asked for: an element is passed over and told, and the
+/// end of the stream is taken where the next element is asked for.
+#[test]
+fn a_source_that_is_ahead_of_the_host_gives_no_element_more() {
+    let scratch = Scratch::new("rows-ahead");
+    let rules = r#"on job {
+  for row in db.rows("x") {
+    db.note row[0]
+    out.print row[0]
+  }
+  out.print "over"
+}
+"#;
+    let steps = format!(
+        r#"{ROWS_HELLO}{}hear; hear
+say '{{"kind": "element", "stream": 1, "gives": ["one"]}}'
+hear
+say '{{"kind": "element", "stream": 1, "gives": ["two"]}}'
+say '{{"kind": "no_more", "stream": 1}}'
+say '{{"kind": "done", "call": 1}}'
+rest
+"#,
+        job(1)
+    );
+    let (ended, heard) = spoken(&scratch, &[], rules, ROWS, &steps);
+    assert_eq!(out(&ended), "one\nover\n");
+    assert_eq!(
+        err(&ended),
+        "cotl serve: a line of the source is passed over: it gives an element of a stream, and the host has asked for none\n"
+    );
+    assert!(
+        heard
+            .last()
+            .is_some_and(|last| last.contains("\"do\": \"db.note\"")),
+        "{heard:#?}"
+    );
+}
+
+/// An element that is more than a value of the place may be, and one in a line that is lost,
+/// fail the stream that they are of, which is closed then; a line of which nobody can say what
+/// it is about fails each that is waited for.
+#[test]
+fn an_element_that_passes_a_limit_fails_its_stream() {
+    let scratch = Scratch::new("rows-limit");
+    let rules = r#"on job mode parallel 4 {
+  defer { out.print f"{event.n} is over" }
+  for row in db.rows(f"{event.n}") { out.print len(row) }
+}
+"#;
+    let place = scratch.file(
+        "place.json",
+        r#"{"place": "short", "level": 2, "packs": ["out"],
+            "units": 10000000, "calls": 10000,
+            "limits": {"text": 20000, "list": 1000}}"#,
+    );
+    let steps = format!(
+        r#"{ROWS_HELLO}{}hear; hear
+list=$(n=0; while [ $n -lt 1200 ]; do printf '"",'; n=$((n + 1)); done; printf '""')
+say "{{\"kind\": \"element\", \"stream\": 1, \"gives\": [$list]}}"
+hear
+{}hear; hear
+pad=$(printf '%021000d' 0)
+say "{{\"kind\": \"element\", \"stream\": 2, \"gives\": [\"$pad\"]}}"
+hear
+{}hear; hear
+{}hear; hear
+say "{{\"gives\": [\"$pad\"], \"stream\": 3, \"kind\": \"element\"}}"
+hear; hear
+rest
+"#,
+        job(1),
+        job(2),
+        job(3),
+        job(4)
+    );
+    let (ended, heard) = spoken(&scratch, &["--place", &place], rules, ROWS, &steps);
+    let printed = out(&ended);
+    let mut lines: Vec<&str> = printed.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        ["1 is over", "2 is over", "3 is over", "4 is over"],
+        "{heard:#?}"
+    );
+    let told = err(&ended);
+    let failed = told
+        .lines()
+        .filter(|line| line.contains("rules.cotl:3: failed: limit: the source: "));
+    assert_eq!(failed.count(), 4, "{told}");
+    let closes = heard.iter().filter(|line| line.contains("\"close\""));
+    assert_eq!(closes.count(), 4, "{heard:#?}");
+}
+
+/// The arguments and the elements of a stream have their bytes behind the line, where both
+/// sides said that they can, and as their text where not.
+#[test]
+fn bytes_go_into_a_stream_and_come_from_it_as_they_are() {
+    let rules = r#"on job {
+  for part in db.parts(x"00ff") { out.print hex.encode(part) }
+}
+"#;
+    for raw in [true, false] {
+        let scratch = Scratch::new(&format!("rows-bytes-{raw}"));
+        let (hello, takes, element) = match raw {
+            true => (
+                r#", "bytes": true"#,
+                "takes 2\n",
+                "say '{\"kind\": \"element\", \"stream\": 1, \"gives\": {\"$at\": 0}, \"bytes\": [3]}'\nprintf '\\n{\\000'",
+            ),
+            false => (
+                "",
+                "",
+                "say '{\"kind\": \"element\", \"stream\": 1, \"gives\": \"CnsA\"}'",
+            ),
+        };
+        let steps = format!(
+            r#"{TAKES}say '{{"kind": "hello", "protocol": 0, "pack": "db", "version": 1{hello}}}'
+hear
+{}hear
+{takes}hear
+{element}
+hear
+say '{{"kind": "no_more", "stream": 1}}'
+rest
+"#,
+            job(1)
+        );
+        let (ended, heard) = spoken(&scratch, &[], rules, ROWS, &steps);
+        assert_eq!((&*out(&ended), &*err(&ended)), ("0a7b00\n", ""), "{raw}");
+        let open = match raw {
+            true => {
+                r#"{"kind": "open", "stream": 1, "fact": "db.parts", "with": {"key": {"$at": 0}}, "bytes": [2]}"#
+            }
+            false => {
+                r#"{"kind": "open", "stream": 1, "fact": "db.parts", "with": {"key": "AP8="}}"#
+            }
+        };
+        assert_eq!(heard[1], open, "{heard:#?}");
+        assert_eq!(heard[2] == " 00 ff", raw, "{heard:#?}");
+    }
+}
+
+/// A host that works its runs out reads the streams of its source, as it reads each fact,
+/// unless it is told what to assume for one.
+#[test]
+fn a_dry_run_goes_through_a_stream_of_the_source() {
+    let rules = r#"on job {
+  for row in db.rows("x") { out.print row[0] }
+}
+"#;
+    let read = format!(
+        r#"{ROWS_HELLO}{}hear; hear
+say '{{"kind": "element", "stream": 1, "gives": ["read"]}}'
+hear
+say '{{"kind": "no_more", "stream": 1}}'
+rest
+"#,
+        job(1)
+    );
+    let assumed = format!("{ROWS_HELLO}{}rest\n", job(1));
+    for (name, options, steps, printed) in [
+        ("rows-dry", &["--dry-run"][..], read, "out.print \"read\""),
+        (
+            "rows-assumed",
+            &["--dry-run", "--assume", "db.rows=[[\"given\"]]"][..],
+            assumed,
+            "out.print \"given\"",
+        ),
+    ] {
+        let scratch = Scratch::new(name);
+        let (ended, heard) = spoken(&scratch, options, rules, ROWS, &steps);
+        assert!(
+            out(&ended).contains(printed),
+            "{}{}",
+            out(&ended),
+            err(&ended)
+        );
+        assert_eq!(err(&ended), "", "{name}");
+        assert_eq!(heard.len(), if name == "rows-dry" { 4 } else { 1 });
+    }
+}
+
+/// Uses that go through a stream of the source are done within the run, also with `parallel`,
+/// since the host has one line to the source: each waits beside the others, and what they give
+/// stands in the order of the list.
+#[test]
+fn uses_with_parallel_go_through_a_stream_of_the_source_within_the_run() {
+    let scratch = Scratch::new("rows-turns");
+    let rules = r#"action first(of: text) {
+  for row in db.rows(of) take 1 { return row[0] }
+}
+
+on job {
+  first of each of in ["a", "b", "c"] parallel 2 as rows
+  out.print join(rows, " ")
+}
+"#;
+    let steps = format!(
+        r#"{ROWS_HELLO}{}hear; hear; hear; hear
+say '{{"kind": "element", "stream": 2, "gives": ["two"]}}'
+hear; hear; hear
+say '{{"kind": "element", "stream": 1, "gives": ["one"]}}'
+hear
+say '{{"kind": "element", "stream": 3, "gives": ["three"]}}'
+hear
+rest
+"#,
+        job(1)
+    );
+    let (ended, heard) = spoken(&scratch, &[], rules, ROWS, &steps);
+    assert_eq!((&*out(&ended), &*err(&ended)), ("one two three\n", ""));
+    let said: Vec<String> = heard[1..]
+        .iter()
+        .map(|line| {
+            let stream = line.split("\"stream\": ").nth(1).unwrap_or_default();
+            format!(
+                "{} {}",
+                line.split('"').nth(3).unwrap_or_default(),
+                &stream[..1]
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "open 1", "next 1", "open 2", "next 2", "close 2", "open 3", "next 3", "close 1",
+            "close 3"
+        ],
+        "{heard:#?}"
+    );
+}
+
+/// Of the facts of a source only its streams are there, and a place of its own says so.
+#[test]
+fn a_fact_of_the_source_that_is_no_stream_is_not_there() {
+    let scratch = Scratch::new("rows-fact");
+    let rules = "on job when db.size > 1 { out.print \"more\" }\n";
+    let (ended, heard) = spoken(&scratch, &[], rules, ROWS, "");
+    assert_eq!(ended.status.code(), Some(2));
+    let told = err(&ended);
+    assert!(
+        told.contains("the place `serve` does not mount `db.size`")
+            && told.contains("of its facts a source gives streams alone"),
+        "{told}"
+    );
+    assert!(heard.is_empty());
+}
+
+/// A source that closes its input is asked for nothing more: what it was not told fails, and
+/// what it was told is waited for.
+#[test]
+fn a_stream_of_a_source_that_reads_no_more_fails() {
+    let scratch = Scratch::new("rows-deaf");
+    let rules = r#"action all() {
+  for row in db.rows("x") { out.print row[0] }
+}
+
+on job {
+  all else { out.print f"{failed.code}: {failed.message}" }
+  all else { out.print f"{failed.code}: {failed.message}" }
+}
+"#;
+    let steps = format!(
+        r#"{ROWS_HELLO}{}hear; hear
+exec <&-
+say '{{"kind": "element", "stream": 1, "gives": ["one"]}}'
+sleep 1
+"#,
+        job(1)
+    );
+    let (ended, _) = spoken(&scratch, &[], rules, ROWS, &steps);
+    let printed = out(&ended);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 3, "{printed}{}", err(&ended));
+    assert_eq!(lines[0], "one");
+    for line in &lines[1..] {
+        assert!(
+            line.starts_with("refused: the source ") && line.contains("its input"),
+            "{line}"
+        );
+    }
+}
+
+/// Once the output of the source has ended it gives nothing more, though it may still read: one
+/// that was waited for fails, and neither is the next element of another asked for nor is a
+/// stream opened.
+#[test]
+fn a_source_whose_output_has_ended_is_asked_for_no_element() {
+    let scratch = Scratch::new("rows-over");
+    let rules = r#"action inner() {
+  for row in db.rows("b") { out.print row[0] }
+}
+
+action outer() {
+  for row in db.rows("a") {
+    out.print row[0]
+    inner else { out.print f"{failed.code}: {failed.message}" }
+  }
+}
+
+on job {
+  outer else { out.print f"{failed.code}: {failed.message}" }
+  outer else { out.print f"{failed.code}: {failed.message}" }
+}
+"#;
+    let steps = format!(
+        r#"{ROWS_HELLO}{}hear; hear
+say '{{"kind": "element", "stream": 1, "gives": ["one"]}}'
+hear; hear
+exec >&-
+rest
+"#,
+        job(1)
+    );
+    let (ended, heard) = spoken(&scratch, &[], rules, ROWS, &steps);
+    assert_eq!(
+        out(&ended),
+        "one\n\
+         refused: the output of the source ended before it gave the next element\n\
+         refused: the output of the source has ended: it can give no element of `db.rows`\n\
+         refused: the output of the source has ended: it can give no element of `db.rows`\n",
+        "{}",
+        err(&ended)
+    );
+    assert_eq!(heard.len(), 5, "{heard:#?}");
+    assert_eq!(heard[4], r#"{"kind": "next", "stream": 2}"#);
+}
+
+/// A source that reads nothing is asked for elements until the host closes its input. What the
+/// pipe had not taken by then never comes to it, so nobody waits for an element of that.
+#[test]
+fn a_stream_of_which_the_source_was_not_asked_fails() {
+    let scratch = Scratch::new("rows-unread");
+    let rules = r#"action all(of) {
+  for row in db.rows(of) { out.print row[0] }
+}
+
+on job mode parallel 400 when event.n >= 0 {
+  all event.pad else {
+    out.print f"{event.n}: {failed.code}: {failed.message}"
+    stop
+  }
+  out.print f"{event.n}: done"
+}
+
+on job when event.n < 0 {
+  all "the last" else { file.write event.path text="over" }
+}
+"#;
+    let place = scratch.file(
+        "place.json",
+        r#"{"place": "short", "level": 2, "packs": ["clock", "env", "file", "files", "proc", "out", "script"],
+            "only": ["out.*", "file.write"], "units": 10000000, "calls": 10000, "parallel": 64,
+            "limits": {"text": 20000, "list": 1000}}"#,
+    );
+    let pack = ROWS.replace(
+        r#""n": {"type": "integer"}"#,
+        r#""n": {"type": "integer"}, "pad": {"type": "string"}, "path": {"type": "string"}"#,
+    );
+    let over = scratch.path("over");
+    assert!(!over.contains(['\'', '"', '\\']), "{over}");
+    let steps = format!(
+        r#"{ROWS_HELLO}pad=$(printf '%01000d' 0)
+n=0
+while [ $n -lt 300 ]; do
+  say "{{\"kind\": \"event\", \"name\": \"job\", \"fields\": {{\"n\": $n, \"pad\": \"$pad\"}}}}"
+  n=$((n + 1))
+done
+say '{{"kind": "event", "name": "job", "fields": {{"n": -1, "path": "{over}"}}}}'
+while [ ! -e '{over}' ]; do sleep 0.05; done
+while IFS= read -r line; do
+  case "$line" in
+    *'"kind": "next"'*)
+      stream=${{line#*\"stream\": }}
+      say "{{\"kind\": \"no_more\", \"stream\": ${{stream%\}}}}}}"
+      ;;
+  esac
+done
+"#
+    );
+    let (ended, _) = spoken(&scratch, &["--place", &place], rules, &pack, &steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(
+        err(&ended),
+        "cotl serve: the source does not read what the host says: its input is closed\n"
+    );
+    let printed = out(&ended);
+    let mut ended_as = [0usize; 3];
+    let mut numbers: Vec<usize> = Vec::new();
+    for line in printed.lines() {
+        let (number, how) = line
+            .split_once(": ")
+            .expect("a number and how the run ended");
+        numbers.push(number.parse().expect("the number of an event"));
+        let which = match how {
+            "done" => 0,
+            "refused: the source can be asked for no element of `db.rows`: it reads its input no more" => {
+                1
+            }
+            "refused: the source was not asked for the next element: its input was closed before it took the line" => {
+                2
+            }
+            other => panic!("{other}"),
+        };
+        ended_as[which] += 1;
+    }
+    numbers.sort_unstable();
+    assert_eq!(numbers, (0..300).collect::<Vec<usize>>());
+    assert!(ended_as.iter().all(|runs| *runs > 0), "{ended_as:?}");
+}

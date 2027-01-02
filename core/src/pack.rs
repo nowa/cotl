@@ -100,6 +100,9 @@ pub struct Fact {
     /// Whether its value depends on the file that the use is written in: the host is asked
     /// with the name of that file.
     pub(crate) of_file: bool,
+    /// For a stream, whether the host asks a program or the source of its events for it, as
+    /// for an action. [`crate::Host::new`] says so.
+    pub(crate) is_asked_for: bool,
 }
 
 /// What a use of a fact or of an action does or reads outside the file, in the words
@@ -255,7 +258,7 @@ pub struct Place {
     pub(crate) parallel: u32,
     pub(crate) limits: Limits,
     /// Those of its packs that are sources: the events and the actions of each are
-    /// mounted, and none of its facts. No place that is read names one.
+    /// mounted, and of its facts those that are streams. No place that is read names one.
     pub(crate) sources: Vec<String>,
     /// What a host adds where a fact of a source is missing: why it took the pack for
     /// that of a source, and what makes it another.
@@ -263,8 +266,8 @@ pub struct Place {
     /// The actions of the packs that a host left out, each with why.
     pub(crate) gave_way: Vec<(String, String)>,
     /// Those of its packs whose actions a program does, which the host starts for a
-    /// run: the actions of each are mounted, and none of its facts and its events. No
-    /// place that is read names one.
+    /// run: the actions of each are mounted, of its facts those that are streams, and none
+    /// of its events. No place that is read names one.
     pub(crate) programs: Vec<String>,
 }
 
@@ -759,6 +762,7 @@ impl Fact {
             of_file: node
                 .get("of_file")
                 .map_or(Ok(false), |of_file| of_file.bool())?,
+            is_asked_for: false,
         };
         match fact.of_file {
             true if fact.params.is_some() => node.fail("`of_file` is for a fact without `params`"),
@@ -1132,8 +1136,8 @@ impl Place {
     }
 
     /// The place with the pack of a source beside its own: the events and the
-    /// actions of that pack are mounted, and none of its facts. A host of rules
-    /// takes the pack of what gives it events so (RFC 0019, "The place").
+    /// actions of that pack are mounted, and of its facts those that are streams. A host of
+    /// rules takes the pack of what gives it events so (RFC 0019, "The place").
     #[must_use]
     pub(crate) fn with_source(mut self, pack: &Pack) -> Self {
         // A place that lists the pack itself mounts it once.
@@ -1146,10 +1150,19 @@ impl Place {
             only.names()
                 .extend(pack.actions.iter().map(|action| action.name.clone()));
         }
-        // The facts are left out by the pack, and not by their names: a name of
+        // The other facts are left out by the pack, and not by their names: a name of
         // the place may fit a fact of the source, and a place may name none.
+        self.takes_streams(pack);
         self.sources.push(pack.name.clone());
         self
+    }
+
+    /// Mounts the streams of a pack that a program or a source gives.
+    fn takes_streams(&mut self, pack: &Pack) {
+        if let Some(only) = &mut self.only {
+            let streams = pack.facts.iter().filter(|fact| fact.stream);
+            only.names().extend(streams.map(|fact| fact.name.clone()));
+        }
     }
 
     /// The place without one of its packs, and why, for one who uses an action of it.
@@ -1163,8 +1176,8 @@ impl Place {
     }
 
     /// The place with a pack whose program the host starts for a run, beside its own
-    /// packs: the actions of that pack are mounted, and none of its facts and its
-    /// events. Each of these actions is then of the run, since the program is, and a
+    /// packs: the actions of that pack are mounted, of its facts those that are streams, and
+    /// none of its events. Each of these is then of the run, since the program is, and a
     /// use of one has the effect `starts` before the words that the pack gives (RFC
     /// 0018, "Packs from a program").
     #[must_use]
@@ -1177,6 +1190,7 @@ impl Place {
             only.names()
                 .extend(pack.actions.iter().map(|action| action.name.clone()));
         }
+        self.takes_streams(pack);
         self.programs.push(pack.name.clone());
         self
     }
@@ -1192,12 +1206,10 @@ impl Place {
         self.has_program(pack) || self.sources.iter().any(|source| source == pack)
     }
 
-    /// Whether a fact of one of its packs is mounted here: by its name, and none
-    /// of a pack that is a source or that comes from a program.
-    pub(crate) fn mounts_fact(&self, pack: &str, name: &str) -> bool {
-        !self.sources.iter().any(|source| source == pack)
-            && !self.has_program(pack)
-            && self.mounts(name)
+    /// Whether a fact of one of its packs is mounted here: by its name, and of a pack that
+    /// is a source or that comes from a program none that is no stream: a value never waits.
+    pub(crate) fn mounts_fact(&self, pack: &str, name: &str, is_stream: bool) -> bool {
+        self.mounts(name) && (is_stream || !self.asks_for(pack))
     }
 
     /// Whether an event of one of its packs is mounted here: by its name, and none of

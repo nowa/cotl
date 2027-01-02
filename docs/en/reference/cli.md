@@ -267,7 +267,7 @@ The file of a place with packs beside it, those of `--pack` or of the first line
 4. The place has `keeps`, or there is one pack beside it, whose file has no `program`: `cotl serve --place FILE --pack FILE`.
 5. Otherwise `cotl run --place FILE --pack FILE …`. So a place that lists nothing but packs with a `program` is one for scripts, and `cotl effects` prints `starts` and the program there.
 
-The rules of the host that is found hold in full, so `cotl check` finds what that host would find. Where a name is missing since the place was taken for one of `cotl serve`, the hint says so: a source gives no facts. Where the place lists a pack that was not given, the hint names it, with the `--pack` that is wanting.
+The rules of the host that is found hold in full, so `cotl check` finds what that host would find. Where a name is missing since the place was taken for one of `cotl serve`, the hint says so: of its facts a source gives streams alone. Where the place lists a pack that was not given, the hint names it, with the `--pack` that is wanting.
 
 ## What the commands print
 

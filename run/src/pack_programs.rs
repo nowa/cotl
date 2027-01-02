@@ -4,7 +4,8 @@
 //! The file of such a pack names its program. The first use of one of its actions
 //! starts it, once in a run at most, and the host speaks with it as a host of rules
 //! speaks with its source ([`crate::protocol`]): the program says `hello`, each use is
-//! a `call` with a number, and the program says what became of it, in any order. It
+//! a `call` with a number, and the program says what became of it, in any order. A `for`
+//! over a stream of the pack asks it for one element after the other. It
 //! ends after the last deferred step, which may still use it.
 //!
 //! What goes wrong with the program fails the step that uses it. It is not started
@@ -19,11 +20,13 @@ use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use cotl_core::tools;
 use cotl_core::{Failure, FailureCode, Fallible, Limits, Pack, Record, Reply, Value};
 
+use crate::asked_streams::{self, AskedStreams, Heard};
 use crate::messages::{Message, Messages, Next};
 use crate::programs::{Errors, GRACE, How, Input, To};
-use crate::protocol::{self, About, HELLO, Judged, Said, Says};
+use crate::protocol::{self, About, HELLO, Judged, Number, Said, Says};
 use crate::script::tell;
 use crate::started::Started;
 use crate::step_files::{Opened, StepFiles};
@@ -70,6 +73,20 @@ struct Called {
     upto: u64,
 }
 
+/// What the program is to be told once its `hello` has come: whether the bytes in it go as
+/// they are is known then.
+#[derive(Debug)]
+enum Held {
+    /// A call, with its arguments.
+    Call(i64, Record),
+    /// A stream that is opened, with its arguments.
+    Open(i64, Vec<Value>),
+    /// The next element of one.
+    Next(i64),
+    /// One that is not needed any more.
+    Close(i64),
+}
+
 /// The program of a pack, for one run.
 #[derive(Debug)]
 pub(crate) struct PackProgram {
@@ -81,9 +98,8 @@ pub(crate) struct PackProgram {
     says: Option<Says>,
     /// Until when its `hello` may come, while it has not.
     hello_by: Option<Instant>,
-    /// The calls that are said once the `hello` has come, each with its arguments: whether
-    /// bytes among them go as they are is known then.
-    held: Vec<(i64, Record)>,
+    /// What is said once the `hello` has come, in its order.
+    held: Vec<Held>,
     /// What the program writes, as messages.
     messages: Messages,
     /// Whether both said that bytes go behind a line as they are.
@@ -92,6 +108,9 @@ pub(crate) struct PackProgram {
     calls: HashMap<i64, Called>,
     /// How many calls there were.
     called: i64,
+    /// The streams that the run goes through. Who waits for an element of one is the number
+    /// of what the run asked.
+    streams: AskedStreams<u32>,
     /// Why the program does nothing more in this run.
     over: Option<Box<Failure>>,
     /// What was said of its lines that were passed over.
@@ -115,6 +134,7 @@ impl PackProgram {
             bytes: false,
             calls: HashMap::default(),
             called: 0,
+            streams: AskedStreams::default(),
             over: None,
             said: Seldom::default(),
             term_at: None,
@@ -138,15 +158,7 @@ impl PackProgram {
         limits: Limits,
         folder: &Path,
     ) -> Fallible<()> {
-        if self.program.is_none()
-            && self.over.is_none()
-            && let Err(failure) = self.start(limits, folder)
-        {
-            self.over = Some(failure);
-        }
-        if let Some(over) = &self.over {
-            return Err(over.clone());
-        }
+        self.is_there(limits, folder)?;
         self.called += 1;
         let mut call = Called {
             ask: id,
@@ -154,7 +166,7 @@ impl PackProgram {
             upto: u64::MAX,
         };
         if self.hello_by.is_some() {
-            self.held.push((self.called, args.clone()));
+            self.held.push(Held::Call(self.called, args.clone()));
         } else {
             let line = self.line_of(self.called, action, args, limits)?;
             if !self.tell(&line) {
@@ -164,6 +176,99 @@ impl PackProgram {
         }
         self.calls.insert(self.called, call);
         Ok(())
+    }
+
+    /// Starts the program where this is the first use of it. A failure is why it does nothing
+    /// more in this run.
+    fn is_there(&mut self, limits: Limits, folder: &Path) -> Fallible<()> {
+        if self.program.is_none()
+            && self.over.is_none()
+            && let Err(failure) = self.start(limits, folder)
+        {
+            self.over = Some(failure);
+        }
+        self.over.clone().map_or(Ok(()), Err)
+    }
+
+    /// Opens a stream of the pack, and starts the program where this is the first use of it.
+    /// What is given is the number by which the program knows the stream.
+    pub(crate) fn open(
+        &mut self,
+        fact: &str,
+        args: &[Value],
+        limits: Limits,
+        folder: &Path,
+    ) -> Fallible<i64> {
+        self.is_there(limits, folder)?;
+        let stream = self.streams.opens(fact);
+        if self.hello_by.is_some() {
+            self.held.push(Held::Open(stream, args.to_vec()));
+            return Ok(stream);
+        }
+        let line = self.open_line(stream, fact, args, limits);
+        let told = line.and_then(|line| match self.tell(&line) {
+            true => Ok(stream),
+            false => Err(self.reads_no_more()),
+        });
+        if told.is_err() {
+            self.streams.closes(stream);
+        }
+        told
+    }
+
+    /// The line that opens a stream, and the bytes behind it.
+    fn open_line(
+        &self,
+        stream: i64,
+        fact: &str,
+        args: &[Value],
+        limits: Limits,
+    ) -> Fallible<Vec<u8>> {
+        let of = (
+            fact,
+            tools::fact_of(&self.pack, fact).and_then(|(params, _)| params),
+        );
+        protocol::open(stream, of, args, None, self.bytes, limits)
+    }
+
+    /// Asks the program for the next element of a stream, which the run knows by a number. It
+    /// comes with [`Self::turn`], unless it is known here how the stream ended.
+    pub(crate) fn next(&mut self, id: u32, stream: i64, limits: Limits) -> Option<Reply> {
+        if let Some(ended) = self.streams.has_ended(stream) {
+            return Some(ended);
+        }
+        if let Some(over) = &self.over {
+            return Some(Reply::Failed(over.clone()));
+        }
+        if self.hello_by.is_some() {
+            self.streams.waits(stream, id, u64::MAX);
+            self.held.push(Held::Next(stream));
+            return None;
+        }
+        let failure = match protocol::next(stream, limits) {
+            Ok(line) if self.tell(&line) => {
+                let upto = self.says.as_ref().map_or(0, Says::said);
+                self.streams.waits(stream, id, upto);
+                return None;
+            }
+            Ok(_) => self.reads_no_more(),
+            Err(failure) => failure,
+        };
+        self.streams.closes(stream);
+        Some(Reply::Failed(failure))
+    }
+
+    /// The run goes through a stream no further, and the program is told so, unless the
+    /// stream has ended.
+    pub(crate) fn close(&mut self, stream: i64, limits: Limits) {
+        if !self.streams.closes(stream) || self.over.is_some() {
+            return;
+        }
+        if self.hello_by.is_some() {
+            self.held.push(Held::Close(stream));
+        } else if let Ok(line) = protocol::close(stream, limits) {
+            self.tell(&line);
+        }
     }
 
     /// The line that asks the program for a use, and the bytes behind it.
@@ -259,10 +364,25 @@ impl PackProgram {
                 // it may be about any of the calls.
                 Next::Lost { head, failure } => {
                     let about = protocol::about(&head, limits);
-                    let lost: Vec<Called> = match about {
-                        About::Call(call) => self.calls.remove(&call).into_iter().collect(),
-                        About::Any => self.calls.drain().map(|(_, call)| call).collect(),
-                        About::NoCall => Vec::new(),
+                    let lost: Vec<u32> = match about {
+                        About::Number(Number::Call(call)) => {
+                            let call = self.calls.remove(&call);
+                            call.into_iter().map(|call| call.ask).collect()
+                        }
+                        About::Number(Number::Stream(stream)) => match self.streams.heard(stream) {
+                            Heard::For(ask, _) => {
+                                self.close(stream, limits);
+                                vec![ask]
+                            }
+                            _ => Vec::new(),
+                        },
+                        About::Any => {
+                            let calls = self.calls.drain().map(|(_, call)| call.ask);
+                            let mut lost: Vec<u32> = calls.collect();
+                            lost.extend(self.loses_streams(|_| true, limits));
+                            lost
+                        }
+                        About::Nothing => Vec::new(),
                     };
                     if lost.is_empty() {
                         self.passes_over("line", &failure.message, now);
@@ -270,7 +390,7 @@ impl PackProgram {
                     }
                     let of = format!("the program of the pack `{}`", self.pack());
                     let failure = protocol::lost(&of, &failure);
-                    let failed = |call: Called| (call.ask, Reply::Failed(failure.clone()));
+                    let failed = |ask| (ask, Reply::Failed(failure.clone()));
                     answers.extend(lost.into_iter().map(failed));
                 }
                 // What stands behind that line would be taken for what the program says.
@@ -281,7 +401,7 @@ impl PackProgram {
                     self.gone("its output ended before its `hello`", &mut answers);
                 }
                 Next::Ended { .. } => self.gone(
-                    "its output has ended, and it can say of no call what became of it",
+                    "its output has ended, and it can say no more of a call or of a stream",
                     &mut answers,
                 ),
             }
@@ -306,7 +426,14 @@ impl PackProgram {
         if let Ok(line) = protocol::watches(std::iter::empty(), bytes, limits) {
             self.tell(&line);
         }
-        for (number, args) in std::mem::take(&mut self.held) {
+        for held in std::mem::take(&mut self.held) {
+            let (number, args) = match held {
+                Held::Call(number, args) => (number, args),
+                of_stream => {
+                    self.says_of_a_stream(of_stream, limits, answers);
+                    continue;
+                }
+            };
             let Some(call) = self.calls.get(&number) else {
                 continue;
             };
@@ -327,6 +454,49 @@ impl PackProgram {
         }
     }
 
+    /// Says what was held back of a stream.
+    fn says_of_a_stream(&mut self, held: Held, limits: Limits, answers: &mut Vec<(u32, Reply)>) {
+        let (stream, line) = match held {
+            Held::Open(stream, args) => {
+                let Some(fact) = self.streams.fact(stream) else {
+                    return;
+                };
+                (stream, self.open_line(stream, fact, &args, limits))
+            }
+            Held::Next(stream) => (stream, protocol::next(stream, limits)),
+            Held::Close(stream) => (stream, protocol::close(stream, limits)),
+            Held::Call(..) => return,
+        };
+        match line {
+            // One that cannot be told fails with the others that were not.
+            Ok(line) => {
+                self.tell(&line);
+                let upto = self.says.as_ref().map_or(0, Says::said);
+                self.streams.was_told(stream, upto);
+            }
+            Err(failure) => {
+                if let Heard::For(ask, _) = self.streams.heard(stream) {
+                    answers.push((ask, Reply::Failed(failure)));
+                }
+                self.streams.closes(stream);
+            }
+        }
+    }
+
+    /// Gives up the streams of which an element is waited for and this holds, by where the
+    /// line ends that asked for it, and says so to the program. What is given is who waited.
+    fn loses_streams(&mut self, is_lost: impl Fn(u64) -> bool, limits: Limits) -> Vec<u32> {
+        let lost = self.streams.lost(is_lost);
+        let mut waited = Vec::with_capacity(lost.len());
+        for (stream, ask) in lost {
+            if let Ok(line) = protocol::close(stream, limits) {
+                self.tell(&line);
+            }
+            waited.push(ask);
+        }
+        waited
+    }
+
     /// The program does nothing more in this run: each use that waits fails, and each
     /// that comes. It is ended with the run, and reads the end of its input from here
     /// on. What it still writes is let go.
@@ -335,6 +505,8 @@ impl PackProgram {
         let waited = std::mem::take(&mut self.calls);
         let failed = |call: Called| (call.ask, Reply::Failed(failure.clone()));
         answers.extend(waited.into_values().map(failed));
+        let waited = self.streams.lost(|_| true).into_iter();
+        answers.extend(waited.map(|(_, ask)| (ask, Reply::Failed(failure.clone()))));
         self.over = Some(failure);
         self.hello_by = None;
         self.held.clear();
@@ -346,15 +518,19 @@ impl PackProgram {
     }
 
     /// The program closed its input: a call whose line it had not taken as a whole
-    /// never came to it, and fails. One that it took is waited for.
+    /// never came to it, and fails, and so does a stream that it was not asked for. One that
+    /// it took is waited for.
     fn fail_what_was_not_told(&mut self, answers: &mut Vec<(u32, Reply)>) {
         let Some(says) = &self.says else {
             return;
         };
-        if says.is_open() || self.calls.is_empty() {
+        if says.is_open() || self.calls.is_empty() && !self.streams.is_waited_for() {
             return;
         }
         let taken = says.taken();
+        for (_, ask) in self.streams.lost(|upto| upto > taken) {
+            answers.push((ask, Reply::Failed(self.reads_no_more())));
+        }
         let lost: Vec<i64> = self
             .calls
             .iter()
@@ -392,6 +568,28 @@ impl PackProgram {
             Ok(Said::Failed { call, failure }) => {
                 self.call_is_over(call, Reply::Failed(failure), now, answers);
             }
+            Ok(Said::Element {
+                stream,
+                gives,
+                pieces,
+            }) => match self.streams.heard(stream) {
+                Heard::For(ask, fact) => {
+                    let of = tools::fact_of(&self.pack, &fact).map(|(_, gives)| gives);
+                    let element = protocol::element(&fact, of, gives, pieces.as_deref());
+                    if element.is_err() {
+                        self.close(stream, limits);
+                    }
+                    answers.push((ask, element.map_or_else(Reply::Failed, Reply::Gave)));
+                }
+                heard => self.is_for_nobody(&heard, now),
+            },
+            Ok(Said::NoMore { stream, failure }) => {
+                match self.streams.ends(stream, asked_streams::end(failure)) {
+                    (Heard::For(ask, _), Some(how)) => answers.push((ask, how)),
+                    (Heard::Unasked, _) => {}
+                    (heard, _) => self.is_for_nobody(&heard, now),
+                }
+            }
             Ok(Said::Event(event)) => {
                 self.passes_over("event", "a script takes no events", now);
                 self.answer_nothing(event.id.as_ref(), limits);
@@ -402,18 +600,38 @@ impl PackProgram {
                 self.passes_over("hello", "a `hello` is its first line alone", now);
             }
             Err(passed) => {
-                if let Some(call) = passed.call {
-                    // What became of the call is more than a value may be here.
+                if let Some(number) = passed.of_number {
+                    // What became of the call, or the element, is more than a value may be
+                    // here.
                     let failure = Failure::new(
                         FailureCode::Limit,
                         format!("the program of the pack `{}`: {}", self.pack(), passed.why),
                     );
-                    self.call_is_over(call, Reply::Failed(failure), now, answers);
+                    match number {
+                        Number::Call(call) => {
+                            self.call_is_over(call, Reply::Failed(failure), now, answers);
+                        }
+                        Number::Stream(stream) => match self.streams.heard(stream) {
+                            Heard::For(ask, _) => {
+                                self.close(stream, limits);
+                                answers.push((ask, Reply::Failed(failure)));
+                            }
+                            heard => self.is_for_nobody(&heard, now),
+                        },
+                    }
                     return;
                 }
                 self.passes_over(passed.of, &passed.why, now);
                 self.answer_nothing(passed.event.as_ref().map(|(id, _)| id), limits);
             }
+        }
+    }
+
+    /// The program said something of a stream for which nobody waits. The end of a stream and
+    /// what the program says of it may cross on their way, so nothing is told of that.
+    fn is_for_nobody(&mut self, heard: &Heard<u32>, now: Instant) {
+        if let Some(why) = heard.why_it_is_passed_over() {
+            self.passes_over("stream", why, now);
         }
     }
 
@@ -490,6 +708,7 @@ impl PackProgram {
         self.term_at.get_or_insert_with(|| Instant::now() + GRACE);
         self.hello_by = None;
         self.calls.clear();
+        self.streams.clear();
         self.held.clear();
         if let Some(program) = &mut self.program {
             program.drop_written();

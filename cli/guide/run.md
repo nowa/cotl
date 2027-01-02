@@ -435,6 +435,8 @@ action main(customer) {
 - It speaks the protocol of `cotl guide serve`: it says `hello`, is told each use as a `call`,
   and says `done` or `failed` with the number of the call. What it says with `failed` is the
   failure of the step. It is told that no event is watched, and says none.
+- A fact of the pack with `"stream": true` gives its elements one at a time to a `for`, as
+  `proc.lines` does, which suits a result of many rows. No other fact of the pack is there.
 - A program that is not found fails the use with `no_program`, and one that ends or says no
   `hello` within 5 s with `refused`. It is not started again in that run.
 - An element of `program` that begins with `./` or `../` is a path from the folder of the

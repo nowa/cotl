@@ -46,7 +46,7 @@ pub struct Effect {
     /// pack does not say it: nobody knows then what the use does, and a host that asks its
     /// user for permission has to say so, or to refuse the file.
     pub effect: Option<Vec<String>>,
-    /// For an action of a pack whose program the host starts, the command of that
+    /// For an action or a stream of a pack whose program the host starts, the command of that
     /// program, as the file of the pack writes it. Empty for every other use.
     pub program: Vec<String>,
     /// The arguments that are written, by their names.
@@ -592,7 +592,12 @@ impl Walk<'_, '_> {
             within: "".into(),
             name: name.to_owned(),
             effect: Some(effect),
-            program: Vec::new(),
+            program: self
+                .host
+                .pack_of_program(name)
+                .and_then(crate::Pack::program)
+                .unwrap_or_default()
+                .to_vec(),
             with,
             computed,
             shapes: shapes.into(),

@@ -20,7 +20,7 @@ Write a pack for the events and actions of your program, and start `cotl serve -
 - `cotl effects` and `cotl try`, to see what a rule may do and what it would do;
 - runs that outlast a restart, with `--state`.
 
-Your program gives no facts this way, since a value never waits for another program. What a rule has to know comes with the event, in its fields, or from an action of yours that reads: see [A fact or an action](../reference/packs.md#a-fact-or-an-action).
+Of its facts, your program gives only streams this way, since a value never waits for another program. What a rule has to know comes with the event, in its fields, or from an action of yours that reads: see [A fact or an action](../reference/packs.md#a-fact-or-an-action).
 
 After each change of the pack, run `cotl check --pack pack.json` without a file: it lists the words of your schemas that the language does not hold, as `pattern`. Your program has to look at those itself. It lists the fields that are not read, among which may be a name that is written wrongly. It also names each action that has no `effect`: the list of what a file may do shows a use of it as unknown.
 

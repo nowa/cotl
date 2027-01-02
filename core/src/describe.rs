@@ -103,7 +103,7 @@ impl Host {
                         continue;
                     };
                     let mounted = matches!(entry.get("name"), Some(Json::Text(name)) if match of {
-                        Of::Fact => self.place().mounts_fact(&pack.name, name),
+                        Of::Fact => self.place().mounts_fact(&pack.name, name, is_stream(entry)),
                         Of::Event => self.place().mounts_event(&pack.name, name),
                         Of::Action => self.place().mounts(name),
                     } && only.is_none_or(|only| only == name));
@@ -121,10 +121,20 @@ impl Host {
                     }
                     // The host starts a program for the action: what that adds to the
                     // entry is no word of the pack's.
-                    if matches!(of, Of::Action) && self.place().has_program(&pack.name) {
-                        let of_name = |action: &&Action| matches!(entry.get("name"), Some(Json::Text(name)) if *name == action.name);
-                        let action = pack.actions.iter().find(of_name);
-                        let effect = action.map_or(&[][..], |action| &action.effect.every);
+                    if !matches!(of, Of::Event) && self.place().has_program(&pack.name) {
+                        let is_it = |one: &str| matches!(entry.get("name"), Some(Json::Text(name)) if name == one);
+                        let effect = match of {
+                            Of::Fact => {
+                                let fact = pack.facts.iter().find(|fact| is_it(&fact.name));
+                                fact.map(|fact| &fact.effect)
+                            }
+                            _ => {
+                                let mut actions = pack.actions.iter();
+                                let action = actions.find(|action| is_it(&action.name));
+                                action.map(|action| &action.effect)
+                            }
+                        };
+                        let effect = effect.map_or(&[][..], |effect| &effect.every);
                         let effect = effect.iter().map(|word| Json::Text(word.clone()));
                         line.retain(|(name, _)| name != "effect" && name != "of_run");
                         line.push(("effect".to_owned(), Json::List(effect.collect())));
@@ -220,7 +230,8 @@ impl Host {
         say("limits", held);
         for pack in self.in_order() {
             let facts = pack.facts.iter();
-            for fact in facts.filter(|fact| place.mounts_fact(&pack.name, &fact.name)) {
+            for fact in facts.filter(|fact| place.mounts_fact(&pack.name, &fact.name, fact.stream))
+            {
                 lines.push(String::new());
                 lines.extend(fact_told(fact));
             }
@@ -237,6 +248,11 @@ impl Host {
         }
         lines
     }
+}
+
+/// Whether an entry of the facts of a pack is a stream.
+fn is_stream(entry: &Json) -> bool {
+    matches!(entry.get("stream"), Some(Json::Bool(true)))
 }
 
 /// What a place mounts under a name.
@@ -332,7 +348,7 @@ impl Host {
                     continue;
                 };
                 let mounted = match entry {
-                    Entry::Fact => place.mounts_fact(&pack.name, name),
+                    Entry::Fact => place.mounts_fact(&pack.name, name, is_stream(found)),
                     Entry::Action => place.mounts(name),
                     Entry::Event => place.mounts_event(&pack.name, name),
                 };
@@ -355,7 +371,7 @@ impl Host {
         let mut names = Vec::new();
         for pack in self.in_order() {
             let facts = pack.facts.iter();
-            let facts = facts.filter(|fact| place.mounts_fact(&pack.name, &fact.name));
+            let facts = facts.filter(|fact| place.mounts_fact(&pack.name, &fact.name, fact.stream));
             names.extend(facts.map(|fact| (Entry::Fact, fact.name.as_str())));
             let actions = pack.actions.iter();
             let actions = actions.filter(|action| place.mounts(&action.name));
@@ -698,6 +714,34 @@ mod tests {
         )
         .unwrap();
         Host::new(place, vec![Pack::from_json(PACK).unwrap()]).unwrap()
+    }
+
+    /// Of the facts of a source, and of those of the program of a pack, the streams alone.
+    #[test]
+    fn of_the_facts_that_are_asked_for_the_streams_are_told() {
+        let pack = || Pack::from_json(PACK).unwrap();
+        let own = r#"{"place": "own", "level": 3, "packs": []}"#;
+        let place = || Place::from_json(own).unwrap();
+        for place in [place().with_source(&pack()), place().with_program(&pack())] {
+            let host = Host::new(place, vec![pack()]).unwrap();
+            let lines = host.described_json();
+            let facts = lines
+                .iter()
+                .filter(|line| line.contains(r#""kind": "fact""#));
+            let facts: Vec<&String> = facts.collect();
+            assert!(
+                matches!(facts[..], [fact] if fact.contains(r#""log.lines""#)),
+                "{facts:?}"
+            );
+            assert_eq!(host.told_json(Entry::Fact, None).len(), 1);
+            let told = host.written_entries(Entry::Fact);
+            let names = told.iter().map(|fact| fact.get(&"name".into()));
+            let names: Vec<String> = names.map(|name| name.unwrap().written()).collect();
+            assert_eq!(names, [r#""log.lines""#]);
+            let mut names = host.names();
+            names.retain(|(of, _)| *of == Entry::Fact);
+            assert_eq!(names, [(Entry::Fact, "log.lines")]);
+        }
     }
 
     #[test]

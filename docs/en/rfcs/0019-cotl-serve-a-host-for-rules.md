@@ -36,7 +36,7 @@ Non-goals:
 
 - **A listener.** HTTP, TLS, a WebSocket, a queue: each is a source, and none is part of the host. No source for HTTP comes with version 0.
 - **Several sources.** Version 0 starts one program.
-- **Facts of a source.** Version 0 mounts the events and the actions of a source's pack, and no fact of it.
+- **Facts of a source.** Version 0 mounts the events and the actions of a source's pack, and those of its facts that are streams. Any other fact of it is not mounted.
 - **Runs on many cores.** The runs of rules take turns on one thread. What computes much is an action that a rule uses with `parallel`, and those uses are done on other threads ([The place](#the-place)).
 - **Reading a changed file again.** The host is started again; with a folder for its state, what it kept is there.
 - **Starting the host with the machine,** and starting it again after a fault. That is the work of systemd or launchd.
@@ -250,7 +250,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 - The time of day of `clock.at` is of the zone of the system. On a day whose clock passes over that time, the event comes at the time that the system puts in its place.
 - A time is shown in the zone of the system as well: its fields, and its text, as `2026-12-02T09:00:00+08:00`. What is worked out, by an example and by `cotl try`, shows a time in UTC, so that it is the same on every machine.
 - What a rule asks the clock for is looked at before anything is started: `clock.tick` a duration of more than nothing, and `clock.at` a time of day as `"08:30"`. Another value is an error of the file, and the status is 2. The first event of `clock.tick` comes one such duration after the host began.
-- The pack of the source is mounted beside them: its events and its actions, and none of its facts. A name of it that meets a name of the host's packs is an error, and nothing is started. A pack that the host gained after 0.1.0 gives way to it instead, as [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md#packs-from-a-program) has it.
+- The pack of the source is mounted beside them: its events, its actions and those of its facts that are streams, and no other fact of it. A name of it that meets a name of the host's packs is an error, and nothing is started. A pack that the host gained after 0.1.0 gives way to it instead, as [RFC 0018](0018-cotl-run-a-host-for-everyday-scripts.md#packs-from-a-program) has it.
 - With `--lines NAME`, the pack of the source is one event of that name, with any fields, that is asked for nothing and takes no answer. The name is words of small letters, digits and `_`, each beginning with a letter, with dots between them.
 - With `--state`, `keeps` is true.
 - `script.path` and `script.dir` are of the file in which the rule stands, and `script.here` is the folder of the file in which it is written.
@@ -284,6 +284,8 @@ From the source:
 | `cancel` | `event` | The answer to this event is not needed any more, as where the client that asked has gone. `event` is what the source called it. |
 | `done` | `call`, `gives`, `bytes` | The call was done, and gives this value; without `gives`, `none`. |
 | `failed` | `call`, `code`, `message`, `final` | The call failed, as a failure of RFC 0017: a code, a message, and whether the same call would fail again. |
+| `element` | `stream`, `gives`, `bytes` | The next element of a stream. |
+| `no_more` | `stream`, `code`, `message` | The stream has no more elements. With `code` it ends with that failure. |
 
 From the host:
 
@@ -292,8 +294,11 @@ From the host:
 | `watches` | `watches`, `bytes` | The first line after `hello`. Each watch has `watch`, its number, `name`, the event, and `asked`, what a rule asks the event for, where it asks. `"bytes": true` says the same of the host. |
 | `answer` | `event`, `answer`, `with`, `busy`, `failed`, `late`, `refused`, `bytes` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. The other fields say which rules gave no judgement ([Events and rules](#events-and-rules)). |
 | `call` | `call`, `do`, `with`, `event`, `bytes` | A use of an action of the pack. `call` is a whole number of the host's choosing. `event` is the event that set off the run which makes the call, where one of this source did. |
+| `open` | `stream`, `fact`, `with`, `event`, `bytes` | A rule begins to go through a fact of the pack that is a stream. `stream` is a whole number of the host's choosing, and `with` has the arguments. `event` is as in `call`. |
+| `next` | `stream` | The next element is wanted. |
+| `close` | `stream` | The stream is not needed any more. |
 
-In an `event`, a `done`, an `answer` and a `call`, `bytes` is the lengths of the bytes that follow the line.
+In an `event`, a `done`, an `element`, an `answer`, a `call` and an `open`, `bytes` is the lengths of the bytes that follow the line.
 
 - The source must write `hello` first. The host waits 5 s for it. Where it does not come, or where its protocol, its pack or its version is not that of the pack's file, the host closes the source's input, sends TERM to its process group, and KILL after 5 s to what still runs, and ends with status 2.
 - The host writes one watch for each event and asked value that the rules of its files name. A source should send an event with the watches that it is for, and need not send one that no watch is for. What an asked value means is the pack's: the source decides which watches an event is for.
@@ -316,6 +321,8 @@ In an `event`, a `done`, an `answer` and a `call`, `bytes` is the lengths of the
 - In `failed`, the code is `failed` where none is written, and the message is empty where none is. The failure is the one that a `fail` makes of such a record: without `final`, it is final where its code says so, and a record of which `fail` makes no failure, as one with the code `limit`, fails the call with `wrong_kind`.
 - A `done` or a `failed` whose call no run waits for is passed over. The host says so where it never made that call.
 - A `done` or a `failed` that holds more than a value may hold here fails its call with `limit`. One whose line is longer than a text may be, or is not UTF-8, fails the call whose number stands in the first 4,096 bytes of the line, with `limit` or `not_text`. Where these bytes do not say what the line is about, each call that a run waits for fails so.
+- **Streams.** The pack of a source may have facts that are streams, and a rule goes through one with a `for`. For each `next` the host waits for one `element` or `no_more`, and asks for no other before. A source sends no element that was not asked for. Where the loop is left early, and where the run ends or is stopped, the host writes `close`, and it writes none for a stream that ended with `no_more`. What comes for a stream after its `close` is passed over without a word, since the two may cross on their way. An element that is not of the type that the pack says fails the stream with `bad_input`. When the output of the source has ended, each stream that a run goes through fails with `refused`, and so does each that is opened after. Any other fact of the pack is not mounted, as before.
+- An `element` that was not asked for is passed over, and the host says so. A `no_more` that comes before the next element is asked for ends the stream where it is asked for. An `element` that holds more than a value may hold here, and one in a line that is lost, fails its stream as a `done` fails its call, and the host writes `close`.
 - The host writes its lines without waiting for the source. What the source has not read yet waits in the host, up to what a text of the place may be. Where nothing waits, a line is taken with the bytes behind it, however long they are. Past that limit the host says so, closes the source's input and tells it nothing more: an answer that was to be written is lost, and a call of the source fails with `refused` from then on. A call whose line the input had not taken as a whole when it was closed, by the host or by the source, fails with `refused` as well. One that the input took is waited for.
 - While the host ends at a signal it goes on reading the lines of the source, for what they say of calls: a deferred step may use an action of the source. An event that comes then is refused, and is answered with nothing where it takes an answer.
 
@@ -665,6 +672,17 @@ host    89 50 4e 47
 source  {"kind": "done", "call": 1}
 ```
 
+A rule goes through a stream of the source. Each element is asked for, and the stream ends by itself:
+
+```text
+source  {"kind": "event", "event": 1, "name": "http.post", "fields": {"body": "r1"}}
+host    {"kind": "open", "stream": 1, "fact": "http.rows", "with": {"of": "r1"}, "event": 1}
+host    {"kind": "next", "stream": 1}
+source  {"kind": "element", "stream": 1, "gives": ["a", "b"]}
+host    {"kind": "next", "stream": 1}
+source  {"kind": "no_more", "stream": 1}
+```
+
 ### Known implementations
 
 The crate `cotl-run` of this repository has the host, with all five steps of [Implementation](#implementation), and the tool has `cotl serve`.
@@ -724,7 +742,7 @@ The first five stand together: they are the shape of the host. They, the elevent
 3. **A plain source.** Decided on 2026-12-02: in version 0, with the option `--lines NAME`, so that a program which exists is a source as it is. Without it, every source would speak the protocol.
 4. **The level.** Decided on 2026-12-02: 2 with limits, and level 3 by `--place`.
 5. **The status at a signal.** Decided on 2026-12-02: 0, since a host that was asked to end has done what was asked. `cotl run` gives 128 and the signal's number, for a script that did not finish. A host that a second signal ended at once did not finish its end, and gives 128 and the signal's number as well.
-6. **Facts of a source.** Decided on 2026-12-04: none in version 0. A value never waits, and a fact that a program gives would be asked for in the middle of one. What a rule needs of its source comes with the event, in its fields.
+6. **Facts of a source.** Decided on 2026-12-04: none in version 0. A value never waits, and a fact that a program gives would be asked for in the middle of one. What a rule needs of its source comes with the event, in its fields. Since 2027-01-02 the facts that are streams are mounted: a stream is the one kind of fact for which a run waits, in a `for` among its steps and never in the middle of a value.
 7. **An element of a command that begins with `-`.** Decided on 2026-12-04: this host refuses none in version 0, as `cotl run` refuses none, and `cotl check` says nothing of one. The question was whether the host refuses an element that was not written in the file and stands before no `--`, and how it knows which were written. A value does not say where it came from, and one that did would be a change of the values of the language, for every host and for what a host keeps. Without that the host has only how an element is written. Were every element refused that is not a written text, an action that is handed its options as a list would be refused with it. Were an element refused that is written as a field of `event`, a `let` before the command would take the refusal away, and two files that say the same would not do the same. So the one who writes the rule says it: `"--"` before such an element, or a `when` that looks at the text where the program takes no `--`, as the guide has both; and `cotl effects` lists each command of a file with the elements that are computed. RFC 0018 asks the same of `cotl run`, and counts it in the forty programs when they are written again: what the count gives is for both hosts.
 8. **A source for HTTP.** Decided on 2026-12-04: none in version 0. Whether one is written here, and how it meets a web server, as a program behind a proxy, by FastCGI or by SCGI, is decided after version 0, in an RFC of its own with the comparison.
 9. **cotty's runner.** Decided on 2026-12-04: `cotty rules run` does not become this host with a program of cotty as the source. Its rules read cotty's facts, and a source gives none. It is a host of its own that is built on the crate of this one, so that the turns of the runs, their waits and what is kept are written once. How much of the two is one is settled when the runner is built, at its step of RFC 0017.
@@ -780,3 +798,4 @@ In this order, each step with its tests:
 - 2027-01-01: The fact `script.here` (see [The place](#the-place)). A file that was taken with `use` could not tell its own folder, so it could not read what lies beside it unless the script that used it handed it the path. The maintainer confirmed this revision on 2027-01-01.
 - 2027-01-02: The uses of a call with `parallel` are done by other threads of the host ([The place](#the-place)). They took turns in the run, and a rule that computes much held up every other. A host that records, works its runs out or replays them keeps them in turns. To run the rules themselves on several threads was not chosen: what a recording says of the order of events and of kept values would hold no longer. The maintainer confirmed this revision on 2027-01-02.
 - 2027-01-02: Bytes can follow the line of a message as they are, where the source and the host both say so ([The protocol](#the-protocol)). In base64 they take a third more, and each side works them over once. Where a pack says nothing of bytes, and where one side does not say that it can have them, nothing changes. The maintainer confirmed this revision on 2027-01-02.
+- 2027-01-02: the pack of a source may have facts that are streams, and a rule goes through them ([The protocol](#the-protocol)). Until now no fact of a source was mounted, so a rule had what its source knows only with an event or as the one value of a call, and a large result could not come part by part. The other facts stay out: a value never waits for another program. The version of the protocol stays. The maintainer confirmed this revision on 2027-01-02.

@@ -57,7 +57,7 @@ What a rule writes with `out.error`, and what a program that it starts writes on
 - The time of day of `clock.at` is of the zone of the system. On a day whose clock passes over that time, the event comes at the time that the system puts in its place.
 - A time is shown in the zone of the system as well: its fields, and its text, as `2026-12-02T09:00:00+08:00`. What is worked out, by an example and by `cotl try`, shows a time in UTC, so that it is the same on every machine.
 - What a rule asks the clock for is looked at before anything is started: `clock.tick` a duration of more than nothing, and `clock.at` a time of day as `"08:30"`. Another value is an error of the file, and the status is 2. The first event of `clock.tick` comes one such duration after the host began.
-- The pack of the source is mounted beside them: its events and its actions, and none of its facts. A name of it that meets a name of the host's packs is an error, and nothing is started. A pack that the host gained after 0.1.0 gives way to it instead, as for [the packs of a script](run.md#packs-from-a-program).
+- The pack of the source is mounted beside them: its events, its actions and those of its facts that are streams, and no other fact of it. A name of it that meets a name of the host's packs is an error, and nothing is started. A pack that the host gained after 0.1.0 gives way to it instead, as for [the packs of a script](run.md#packs-from-a-program).
 - With `--lines NAME`, the pack of the source is one event of that name, with any fields, that is asked for nothing and takes no answer. The name is words of small letters, digits and `_`, each beginning with a letter, with dots between them.
 - With `--state`, `keeps` is true.
 - `script.path` and `script.dir` are of the file in which the rule stands, and `script.here` is the folder of the file in which it is written.
@@ -92,6 +92,8 @@ From the source:
 | `cancel` | `event` | The answer to this event is not needed any more, as where the client that asked has gone. `event` is what the source called it. |
 | `done` | `call`, `gives`, `bytes` | The call was done, and gives this value; without `gives`, `none`. |
 | `failed` | `call`, `code`, `message`, `final` | The call failed: a code, a message, and whether the same call would fail again. |
+| `element` | `stream`, `gives`, `bytes` | The next element of a stream. |
+| `no_more` | `stream`, `code`, `message` | The stream has no more elements. With `code` it ends with that failure. |
 
 From the host:
 
@@ -100,8 +102,11 @@ From the host:
 | `watches` | `watches`, `bytes` | The first line after `hello`. Each watch has `watch`, its number, `name`, the event, and `asked`, what a rule asks the event for, where it asks. `"bytes": true` says the same of the host. |
 | `answer` | `event`, `answer`, `with`, `busy`, `failed`, `late`, `refused`, `bytes` | What the rules answered to the event: the name of the answer and its arguments. Without `answer`, nothing was answered. The other fields say which rules gave no judgement ([Events and rules](#events-and-rules)). |
 | `call` | `call`, `do`, `with`, `event`, `bytes` | A use of an action of the pack. `call` is a whole number of the host's choosing. `event` is the event that set off the run which makes the call, where one of this source did. |
+| `open` | `stream`, `fact`, `with`, `event`, `bytes` | A rule begins to go through a fact of the pack that is a stream. `stream` is a whole number of the host's choosing, and `with` has the arguments. `event` is as in `call`. |
+| `next` | `stream` | The next element is wanted. |
+| `close` | `stream` | The stream is not needed any more. |
 
-In an `event`, a `done`, an `answer` and a `call`, `bytes` is the lengths of the bytes that follow the line.
+In an `event`, a `done`, an `element`, an `answer`, a `call` and an `open`, `bytes` is the lengths of the bytes that follow the line.
 
 - The source must write `hello` first. The host waits 5 s for it. Where it does not come, where its protocol is not the host's own, 0, or where its pack or its version is not that of the pack's file, the host closes the source's input, sends TERM to its process group, and KILL after 5 s to what still runs, and ends with status 2.
 - The host writes one watch for each event and asked value that the rules of its files name. A source should send an event with the watches that it is for, and need not send one that no watch is for. What an asked value means is the pack's: the source decides which watches an event is for.
@@ -123,6 +128,8 @@ In an `event`, a `done`, an `answer` and a `call`, `bytes` is the lengths of the
 - In `failed`, the code is `failed` where none is written, and the message is empty where none is. The failure is the one that a `fail` makes of such a record: without `final`, it is final where its code says so, and a record of which `fail` makes no failure, as one with the code `limit`, fails the call with `wrong_kind`.
 - A `done` or a `failed` whose call no run waits for is passed over. The host says so where it never made that call.
 - A `done` or a `failed` that holds more than a value may hold here fails its call with `limit`. One whose line is longer than a text may be, or is not UTF-8, fails the call whose number stands in the first 4,096 bytes of the line, with `limit` or `not_text`. Where these bytes do not say what the line is about, each call that a run waits for fails so.
+- **Streams.** The pack of a source may have facts that are streams, and a rule goes through one with a `for`. For each `next` the host waits for one `element` or `no_more`, and asks for no other before. A source sends no element that was not asked for. Where the loop is left early, and where the run ends or is stopped, the host writes `close`, and it writes none for a stream that ended with `no_more`. What comes for a stream after its `close` is passed over without a word, since the two may cross on their way. An element that is not of the type that the pack says fails the stream with `bad_input`. When the output of the source has ended, each stream that a run goes through fails with `refused`, and so does each that is opened after. Any other fact of the pack is not mounted, as before.
+- An `element` that was not asked for is passed over, and the host says so. A `no_more` that comes before the next element is asked for ends the stream where it is asked for. An `element` that holds more than a value may hold here, and one in a line that is lost, fails its stream as a `done` fails its call, and the host writes `close`.
 - The host writes its lines without waiting for the source. What the source has not read yet waits in the host, up to what a text of the place may be. Where nothing waits, a line is taken with the bytes behind it, however long they are. Past that limit the host says so, closes the source's input and tells it nothing more: an answer that was to be written is lost, and a call of the source fails with `refused` from then on. A call whose line the input had not taken as a whole when it was closed, by the host or by the source, fails with `refused` as well. One that the input took is waited for.
 - While the host ends at a signal it goes on reading the lines of the source, for what they say of calls: a deferred step may use an action of the source. An event that comes then is refused, and is answered with nothing where it takes an answer.
 

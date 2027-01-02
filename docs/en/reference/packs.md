@@ -89,7 +89,7 @@ What a host only reads can be a fact, or an action with `"effect": ["reads"]`. W
 
 No action stands in a condition. Where the `when` of a rule needs such data, there are three ways: the event brings it in a field; the host keeps a copy, refreshes it beside the runs, and gives the copy as a fact; or the steps use the action first, and an `if` decides.
 
-For the same reason a pack whose actions another program does has no facts for a file: [`cotl run`](run.md#packs-from-a-program) mounts its actions alone, and [`cotl serve`](serve.md#the-place) its events and its actions. A value never waits for another program.
+For the same reason a pack whose actions another program does gives a file no facts but streams: [`cotl run`](run.md#packs-from-a-program) mounts its actions and its streams, and [`cotl serve`](serve.md#the-place) its events as well. A value never waits for another program, and a `for` over a stream is a step, which may.
 
 ## Places
 

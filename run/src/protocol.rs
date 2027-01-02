@@ -71,6 +71,27 @@ pub(crate) enum Said {
         call: i64,
         failure: Box<Failure>,
     },
+    /// The next element of a stream.
+    Element {
+        stream: i64,
+        gives: Value,
+        /// As those of [`Said::Done`].
+        pieces: Option<Vec<Value>>,
+    },
+    /// A stream has no more elements: it has ended, or it ends with this failure.
+    NoMore {
+        stream: i64,
+        failure: Option<Box<Failure>>,
+    },
+}
+
+/// What the host waits for, by the number that it gave it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Number {
+    /// The end of a call.
+    Call(i64),
+    /// The next element of a stream.
+    Stream(i64),
 }
 
 /// An event that came at the source.
@@ -96,9 +117,9 @@ pub(crate) struct Passed {
     /// Of a line that says `event` and could be read so far: what the source calls
     /// the event, which an answer carries, and its name where it has one.
     pub(crate) event: Option<(Value, Option<String>)>,
-    /// Of a line that says what became of a call and passes a limit: the number of
-    /// the call, where that could be read.
-    pub(crate) call: Option<i64>,
+    /// Of a line that says what became of a call, or what the next element of a stream is,
+    /// and passes a limit: the number of that, where it could be read.
+    pub(crate) of_number: Option<Number>,
 }
 
 fn passed(of: &'static str, why: impl Into<String>) -> Passed {
@@ -106,7 +127,7 @@ fn passed(of: &'static str, why: impl Into<String>) -> Passed {
         of,
         why: why.into(),
         event: None,
-        call: None,
+        of_number: None,
     }
 }
 
@@ -119,16 +140,16 @@ pub(crate) fn object_of(line: &str, limits: Limits) -> Result<Record, Passed> {
         // the line is an event, it is refused with what the source calls it.
         Err(failure) if failure.code == FailureCode::Limit => {
             let glimpse = glimpse(line, limits);
-            let (event, call) = match glimpse {
+            let (event, of_number) = match glimpse {
                 Some(Glimpse::Event(id, name)) => (Some((id, name)), None),
-                Some(Glimpse::Call(call)) => (None, Some(call)),
+                Some(Glimpse::Number(number)) => (None, Some(number)),
                 None => (None, None),
             };
             Err(Passed {
                 of: "limit",
                 why: format!("the line passes a limit of the place: {}", failure.message),
                 event,
-                call,
+                of_number,
             })
         }
         Err(failure) => Err(passed(
@@ -184,18 +205,19 @@ pub(crate) fn said(message: Message, limits: Limits) -> Result<Said, Passed> {
         Pieces::Never => return Ok(said),
         Pieces::Here(pieces) => pieces,
         Pieces::Over(all) => {
-            let over = |event, call| Passed {
+            let over = |event, of_number| Passed {
                 of: "limit",
                 why: format!(
                     "the bytes behind the line are {all}, and a text of the place has at most {}",
                     limits.text
                 ),
                 event,
-                call,
+                of_number,
             };
             return match said {
                 Said::Event(event) => Err(over(event.id.map(|id| (id, Some(event.name))), None)),
-                Said::Done { call, .. } => Err(over(None, Some(call))),
+                Said::Done { call, .. } => Err(over(None, Some(Number::Call(call)))),
+                Said::Element { stream, .. } => Err(over(None, Some(Number::Stream(stream)))),
                 // The others have no place for bytes, and say what they say.
                 said => Ok(said),
             };
@@ -211,6 +233,11 @@ pub(crate) fn said(message: Message, limits: Limits) -> Result<Said, Passed> {
             gives,
             pieces: Some(pieces),
         },
+        Said::Element { stream, gives, .. } => Said::Element {
+            stream,
+            gives,
+            pieces: Some(pieces),
+        },
         said => said,
     })
 }
@@ -222,11 +249,11 @@ fn said_in(object: Record) -> Result<Said, Passed> {
         _ => return Err(passed("line", "the object has no `kind` that is a text")),
     };
     let field = |name: &str| object.get_str(name).cloned().unwrap_or(Value::None);
-    let call = |of: &'static str| match object.get_str("call") {
-        Some(Value::Int(call)) => Ok(*call),
+    let number = |of: &'static str, name: &str| match object.get_str(name) {
+        Some(Value::Int(number)) => Ok(*number),
         _ => Err(passed(
             of,
-            format!("`{of}` has no `call` that is a whole number"),
+            format!("`{of}` has no `{name}` that is a whole number"),
         )),
     };
     match kind.as_str() {
@@ -253,7 +280,7 @@ fn said_in(object: Record) -> Result<Said, Passed> {
                 of: "event",
                 why,
                 event: id.clone().map(|id| (id, name)),
-                call: None,
+                of_number: None,
             };
             let name = match object.get_str("name") {
                 Some(Value::Text(name)) => name.as_str().to_owned(),
@@ -318,33 +345,26 @@ fn said_in(object: Record) -> Result<Said, Passed> {
             )),
         },
         "done" => Ok(Said::Done {
-            call: call("done")?,
+            call: number("done", "call")?,
             gives: field("gives"),
             pieces: None,
         }),
-        "failed" => {
-            let call = call("failed")?;
-            // The failure is one that a `fail` with a record makes: a code that is a
-            // word, a message, and whether the same call would fail again.
-            let mut failed = Record::default();
-            let code = match object.get_str("code") {
-                None | Some(Value::None) => Value::text("failed"),
-                Some(code) => code.clone(),
-            };
-            failed.set("code".into(), code);
-            let message = match object.get_str("message") {
-                None | Some(Value::None) => Value::text(""),
-                Some(message) => message.clone(),
-            };
-            failed.set("message".into(), message);
-            if let Some(last) = object.get_str("final") {
-                failed.set("final".into(), last.clone());
-            }
-            // It is what the host answers for the call, whoever wrote it.
-            let mut failure = tools::failure_of(&Value::Record(failed));
-            failure.by = By::Host;
-            Ok(Said::Failed { call, failure })
-        }
+        "failed" => Ok(Said::Failed {
+            call: number("failed", "call")?,
+            failure: failure_in(&object, object.get_str("final")),
+        }),
+        "element" => Ok(Said::Element {
+            stream: number("element", "stream")?,
+            gives: field("gives"),
+            pieces: None,
+        }),
+        "no_more" => Ok(Said::NoMore {
+            stream: number("no_more", "stream")?,
+            failure: match object.get_str("code") {
+                None | Some(Value::None) => None,
+                Some(_) => Some(failure_in(&object, None)),
+            },
+        }),
         other => Err(passed(
             "kind",
             format!(
@@ -355,43 +375,56 @@ fn said_in(object: Record) -> Result<Said, Passed> {
     }
 }
 
+/// The failure that an object says, with its `code` and its `message`. It is one that a `fail`
+/// with a record makes: a code that is a word, a message, and whether the same call would fail
+/// again.
+fn failure_in(object: &Record, is_final: Option<&Value>) -> Box<Failure> {
+    let mut failed = Record::default();
+    let code = match object.get_str("code") {
+        None | Some(Value::None) => Value::text("failed"),
+        Some(code) => code.clone(),
+    };
+    failed.set("code".into(), code);
+    let message = match object.get_str("message") {
+        None | Some(Value::None) => Value::text(""),
+        Some(message) => message.clone(),
+    };
+    failed.set("message".into(), message);
+    if let Some(last) = is_final {
+        failed.set("final".into(), last.clone());
+    }
+    // It is what the host answers, whoever wrote it.
+    let mut failure = tools::failure_of(&Value::Record(failed));
+    failure.by = By::Host;
+    failure
+}
+
 /// What a line that could not be read as a whole says of itself.
 #[derive(Debug)]
 enum Glimpse {
     /// It is an event: what the source calls it, and its name where it has one.
     Event(Value, Option<String>),
-    /// It says what became of a call: the number of the call.
-    Call(i64),
+    /// It says what became of something that the host waits for.
+    Number(Number),
 }
 
 /// What a line that could not be read as a whole says of itself, where it is an
-/// object of the kind `event`, `done` or `failed` and names its event or its call. The
+/// object of the kind `event`, `done`, `failed`, `element` or `no_more` and names its event,
+/// its call or its stream. The
 /// line is gone through at its first level alone. A
 /// list or an object in it is passed over by its brackets, and nothing of it is
 /// made, so no limit of the place stands in the way. What the fields `kind`,
-/// `event`, `name` and `call` hold is read as a line is, where it is a text or a
+/// `event`, `name`, `call` and `stream` hold is read as a line is, where it is a text or a
 /// number.
 fn glimpse(line: &str, limits: Limits) -> Option<Glimpse> {
-    let Fields {
-        kind,
-        id,
-        name,
-        call,
-        ..
-    } = walk(line, limits)?;
-    let Some(Value::Text(kind)) = &kind else {
+    let fields = walk(line, limits)?;
+    let Some(Value::Text(kind)) = &fields.kind else {
         return None;
     };
-    match kind.as_str() {
-        "event" => {}
-        "done" | "failed" => {
-            return match call {
-                Some(Value::Int(call)) => Some(Glimpse::Call(call)),
-                _ => None,
-            };
-        }
-        _ => return None,
+    if kind.as_str() != "event" {
+        return fields.number().flatten().map(Glimpse::Number);
     }
+    let Fields { id, name, .. } = fields;
     let id = id.filter(|id| matches!(id, Value::Text(_) | Value::Int(_)))?;
     let name = match name {
         Some(Value::Text(name)) => Some(name.as_str().to_owned()),
@@ -406,9 +439,29 @@ struct Fields {
     id: Option<Value>,
     name: Option<Value>,
     call: Option<Value>,
+    stream: Option<Value>,
     bytes: Option<Value>,
     /// Whether the walk came to the end of the object, and nothing stood behind it.
     whole: bool,
+}
+
+impl Fields {
+    /// Of a line that says what became of something that the host waits for, which that is,
+    /// where it was found. `None` for a line that says no such thing.
+    fn number(&self) -> Option<Option<Number>> {
+        let Some(Value::Text(kind)) = &self.kind else {
+            return None;
+        };
+        let (number, of): (_, fn(i64) -> Number) = match kind.as_str() {
+            "done" | "failed" => (&self.call, Number::Call),
+            "element" | "no_more" => (&self.stream, Number::Stream),
+            _ => return None,
+        };
+        Some(match number {
+            Some(Value::Int(number)) => Some(of(*number)),
+            _ => None,
+        })
+    }
 }
 
 /// Goes through a line at its first level. Nothing is given for a line that is no
@@ -417,7 +470,7 @@ fn walk(line: &str, limits: Limits) -> Option<Fields> {
     let bytes = line.as_bytes();
     let read = |written: &str| Value::from_json(written, limits).ok();
     let (mut kind, mut id, mut name, mut call) = (None, None, None, None);
-    let mut lengths = None;
+    let (mut stream, mut lengths) = (None, None);
     let mut whole = false;
     // A name that is written with a backslash may be one of these, and is not read here.
     let mut plain = true;
@@ -453,6 +506,7 @@ fn walk(line: &str, limits: Limits) -> Option<Fields> {
             "\"event\"" => Some(&mut id),
             "\"name\"" => Some(&mut name),
             "\"call\"" => Some(&mut call),
+            "\"stream\"" => Some(&mut stream),
             "\"bytes\"" => Some(&mut lengths),
             _ => None,
         };
@@ -483,25 +537,26 @@ fn walk(line: &str, limits: Limits) -> Option<Fields> {
         id,
         name,
         call,
+        stream,
         bytes: lengths,
         whole,
     })
 }
 
 /// What the beginning of a line that is longer than a text may be, or that is no text,
-/// says of the calls that are waited for.
+/// says of what the host waits for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum About {
-    /// It says what became of this call.
-    Call(i64),
-    /// It is about no call.
-    NoCall,
+    /// It says what became of this.
+    Number(Number),
+    /// It is about nothing of it.
+    Nothing,
     /// It does not say, so it may be about any.
     Any,
 }
 
-/// The failure of a call whose answer stood in a line that was longer than a text may be,
-/// or no text.
+/// The failure of a call, or of a stream, whose answer stood in a line that was longer than a
+/// text may be, or no text.
 pub(crate) fn lost(of: &str, failure: &Failure) -> Box<Failure> {
     let why = format!("{of}: {}, and what it says is lost", failure.message);
     let mut told = Failure::new(failure.code.clone(), why);
@@ -514,20 +569,16 @@ pub(crate) fn lost(of: &str, failure: &Failure) -> Box<Failure> {
     told
 }
 
-/// Reads from the beginning of a line which call the line is about.
+/// Reads from the beginning of a line what the line is about of all that the host waits for.
 pub(crate) fn about(head: &str, limits: Limits) -> About {
-    let Some(Fields {
-        kind: Some(Value::Text(kind)),
-        call,
-        ..
-    }) = walk(head, limits)
-    else {
+    let fields = walk(head, limits);
+    let Some(fields) = fields.filter(|fields| matches!(fields.kind, Some(Value::Text(_)))) else {
         return About::Any;
     };
-    match (kind.as_str(), call) {
-        ("done" | "failed", Some(Value::Int(call))) => About::Call(call),
-        ("done" | "failed", _) => About::Any,
-        _ => About::NoCall,
+    match fields.number() {
+        Some(Some(number)) => About::Number(number),
+        Some(None) => About::Any,
+        None => About::Nothing,
     }
 }
 
@@ -785,6 +836,70 @@ pub(crate) fn call(
     line_with(said, &pieces, limits)
 }
 
+/// The line that asks for a stream of the pack, which says what its arguments are: each that
+/// was given, by its name. With `bytes` the bytes among them go behind the line.
+pub(crate) fn open(
+    stream: i64,
+    (fact, params): (&str, Option<&Schema>),
+    args: &[Value],
+    event: Option<&Value>,
+    bytes: bool,
+    limits: Limits,
+) -> Fallible<Vec<u8>> {
+    let mut said = object("open");
+    said.set("stream".into(), Value::Int(stream));
+    said.set("fact".into(), Value::text(fact));
+    let mut pieces = Vec::new();
+    let with = match params {
+        Some(params) => {
+            let with = Value::Record(tools::by_name(params, args));
+            match bytes {
+                true => tools::to_wire_with(params, &with, &mut pieces),
+                false => params.to_wire(&with),
+            }
+        }
+        None => Value::Record(Record::default()),
+    };
+    said.set("with".into(), with);
+    if let Some(event) = event {
+        said.set("event".into(), event.clone());
+    }
+    line_with(said, &pieces, limits)
+}
+
+/// The line that asks for the next element of a stream.
+pub(crate) fn next(stream: i64, limits: Limits) -> Fallible<Vec<u8>> {
+    of_stream("next", stream, limits)
+}
+
+/// The line that says that a stream is not needed any more.
+pub(crate) fn close(stream: i64, limits: Limits) -> Fallible<Vec<u8>> {
+    of_stream("close", stream, limits)
+}
+
+fn of_stream(kind: &str, stream: i64, limits: Limits) -> Fallible<Vec<u8>> {
+    let mut said = object(kind);
+    said.set("stream".into(), Value::Int(stream));
+    line(said, limits)
+}
+
+/// An element of a stream that came in a line as JSON, by what the pack says of it, with the
+/// bytes that stood behind the line. One that is not of that type is no element.
+pub(crate) fn element(
+    fact: &str,
+    schema: Option<&Schema>,
+    value: Value,
+    pieces: Option<&[Value]>,
+) -> Fallible<Value> {
+    let element = came(schema, value, pieces)?;
+    match schema {
+        Some(schema) => {
+            tools::held_to(schema, &element, &format!("what `{fact}` gives")).map(|()| element)
+        }
+        None => Ok(element),
+    }
+}
+
 /// A value that came in a line as JSON, by what the pack says of it, with the bytes that
 /// stood behind the line.
 pub(crate) fn came(
@@ -1009,6 +1124,48 @@ mod tests {
     }
 
     #[test]
+    fn a_source_says_what_the_next_element_of_a_stream_is_and_how_the_stream_ends() {
+        let Ok(Said::Element { stream, gives, .. }) = read(
+            r#"{"kind": "element", "stream": 2, "gives": {"id": 7}}"#,
+            limits(),
+        ) else {
+            panic!("an element")
+        };
+        assert_eq!((stream, gives.written().as_str()), (2, "{id: 7}"));
+        // What gives nothing gives `none`.
+        let none = read(r#"{"kind": "element", "stream": 2}"#, limits());
+        assert!(matches!(
+            none,
+            Ok(Said::Element {
+                gives: Value::None,
+                ..
+            })
+        ));
+        let ends = |line: &str| match read(line, limits()) {
+            Ok(Said::NoMore { stream: 2, failure }) => {
+                failure.map(|of| (of.code.as_str().to_owned(), of.message, of.by, of.is_final))
+            }
+            other => panic!("{line}: {other:?}"),
+        };
+        for end in [
+            r#"{"kind": "no_more", "stream": 2}"#,
+            r#"{"kind": "no_more", "stream": 2, "code": null}"#,
+            // A message alone is no failure.
+            r#"{"kind": "no_more", "stream": 2, "message": "all there was"}"#,
+        ] {
+            assert_eq!(ends(end), None, "{end}");
+        }
+        let failed =
+            ends(r#"{"kind": "no_more", "stream": 2, "code": "busy", "message": "later"}"#);
+        let (code, message, by, is_final) = failed.expect("a failure");
+        assert_eq!((code.as_str(), message.as_str()), ("busy", "later"));
+        assert!(by == By::Host && !is_final);
+        // What `fail` makes no failure of ends the stream as `fail` would fail.
+        let no_word = ends(r#"{"kind": "no_more", "stream": 2, "code": "limit"}"#);
+        assert_eq!(no_word.expect("a failure").0, "wrong_kind");
+    }
+
+    #[test]
     fn a_line_that_is_none_of_them_is_passed_over() {
         for (line, why) in [
             ("hello", "passed line: the line is no object of JSON"),
@@ -1024,6 +1181,14 @@ mod tests {
             (
                 r#"{"kind": "done"}"#,
                 "passed done: `done` has no `call` that is a whole number",
+            ),
+            (
+                r#"{"kind": "element", "call": 1}"#,
+                "passed element: `element` has no `stream` that is a whole number",
+            ),
+            (
+                r#"{"kind": "no_more", "stream": "1"}"#,
+                "passed no_more: `no_more` has no `stream` that is a whole number",
             ),
             (
                 r#"{"kind": "event", "event": 1.5, "name": "x"}"#,
@@ -1060,9 +1225,12 @@ mod tests {
         let refused = |line: &str| match read(line, short) {
             Err(Passed {
                 of: "limit",
-                call: Some(call),
+                of_number: Some(number),
                 ..
-            }) => Some(format!("call {call}")),
+            }) => Some(match number {
+                Number::Call(call) => format!("call {call}"),
+                Number::Stream(stream) => format!("stream {stream}"),
+            }),
             Err(Passed {
                 of: "limit", event, ..
             }) => event.map(|(id, name)| {
@@ -1098,6 +1266,19 @@ mod tests {
             (
                 r#"{"code": "x", "more": [1, 2, 3, 4, 5], "call": 12, "kind": "failed"}"#,
                 Some("call 12"),
+            ),
+            // And what the next element of a stream is, of that stream.
+            (
+                r#"{"kind": "element", "stream": 3, "gives": [1, 2, 3, 4, 5]}"#,
+                Some("stream 3"),
+            ),
+            (
+                r#"{"more": [1, 2, 3, 4, 5], "call": 4, "stream": 12, "kind": "no_more"}"#,
+                Some("stream 12"),
+            ),
+            (
+                r#"{"kind": "element", "call": 3, "gives": [1, 2, 3, 4, 5]}"#,
+                None,
             ),
             // A line of another kind, a call that is no number, and an event that is
             // called by nothing that an answer could carry, are refused without it.
@@ -1159,22 +1340,31 @@ mod tests {
     }
 
     #[test]
-    fn the_beginning_of_a_line_says_which_call_it_is_about() {
+    fn the_beginning_of_a_line_says_what_it_is_about() {
         let limits = Limits::default();
         for (head, says) in [
             (
                 r#"{"kind": "done", "call": 7, "gives": "aaaa"#,
-                About::Call(7),
+                About::Number(Number::Call(7)),
             ),
             (
                 r#"{"call": 8, "kind": "failed", "code": "a"#,
-                About::Call(8),
+                About::Number(Number::Call(8)),
             ),
             (
-                r#"{"kind": "event", "name": "tick", "fields": {"a"#,
-                About::NoCall,
+                r#"{"kind": "element", "stream": 7, "gives": "aaaa"#,
+                About::Number(Number::Stream(7)),
             ),
-            (r#"{"kind": "hello", "protocol": 0"#, About::NoCall),
+            (
+                r#"{"kind": "no_more", "call": 1, "stream": 8, "message": "a"#,
+                About::Number(Number::Stream(8)),
+            ),
+            (r#"{"kind": "element", "gives": "aaaa"#, About::Any),
+            (
+                r#"{"kind": "event", "name": "tick", "fields": {"a"#,
+                About::Nothing,
+            ),
+            (r#"{"kind": "hello", "protocol": 0"#, About::Nothing),
             // The call stands past what is kept, or is no number, or stands twice.
             (r#"{"kind": "done", "gives": "aaaa"#, About::Any),
             (r#"{"kind": "done", "call": "7", "gives": "a"#, About::Any),

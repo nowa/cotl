@@ -672,6 +672,7 @@ pub fn fact(
         stream,
         of_run,
         of_file: false,
+        is_asked_for: false,
     }
 }
 

@@ -88,7 +88,8 @@ impl Given {
             .filter_map(|name| name.split('.').next())
             .map(str::to_owned)
             .collect();
-        let index = |entries: &dyn Fn(&Pack) -> Vec<&str>, mounts: &dyn Fn(&str, &str) -> bool| {
+        let index = |entries: &dyn Fn(&Pack) -> Vec<&str>,
+                     mounts: &dyn Fn(&Pack, usize) -> bool| {
             let named: Vec<Vec<&str>> = packs.iter().map(entries).collect();
             let mut found: HashMap<String, Entry> = HashMap::default();
             found.reserve(named.iter().map(Vec::len).sum());
@@ -98,7 +99,7 @@ impl Given {
                     let entry = Entry {
                         pack: pack_at,
                         at,
-                        mounted: of_place && mounts(&pack.name, name),
+                        mounted: of_place && mounts(pack, at),
                     };
                     // Where several packs have a name, the one that is mounted is it.
                     if entry.mounted || !found.contains_key(name) {
@@ -110,7 +111,10 @@ impl Given {
         };
         let facts = index(
             &|pack| pack.facts.iter().map(|fact| fact.name.as_str()).collect(),
-            &|pack, name| place.mounts_fact(pack, name),
+            &|pack, at| {
+                let fact = &pack.facts[at];
+                place.mounts_fact(&pack.name, &fact.name, fact.stream)
+            },
         );
         let actions = index(
             &|pack| {
@@ -119,7 +123,7 @@ impl Given {
                     .map(|action| action.name.as_str())
                     .collect()
             },
-            &|_, name| place.mounts(name),
+            &|pack, at| place.mounts(&pack.actions[at].name),
         );
         let events = index(
             &|pack| {
@@ -128,7 +132,7 @@ impl Given {
                     .map(|event| event.name.as_str())
                     .collect()
             },
-            &|pack, name| place.mounts_event(pack, name),
+            &|pack, at| place.mounts_event(&pack.name, &pack.events[at].name),
         );
         let longest_fact = facts
             .keys()

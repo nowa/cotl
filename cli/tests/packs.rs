@@ -491,7 +491,7 @@ fn a_program_that_does_wrong_fails_the_use_and_is_not_started_again() {
         (
             "ends-later",
             "hello; hear; hear; exit 0\n",
-            "its output has ended, and it can say of no call what became of it",
+            "its output has ended, and it can say no more of a call or of a stream",
         ),
     ] {
         let (one, two, errors) = of_two(name, &db(steps));
@@ -1066,7 +1066,7 @@ fn a_pack_that_has_the_name_of_a_later_one_stands_in_its_place() {
 fn the_events_and_the_facts_of_a_program_are_not_there() {
     let scratch = Scratch::new("facts");
     scratch.file("db.json", &pack("db", &["x"]));
-    let hint = "hint: a script takes the actions of a pack that comes from a program, and none of its facts and its events";
+    let hint = "hint: a script takes the actions and the streams of a pack that comes from a program, and none of its other facts and its events";
     for (name, text, at) in [
         ("fact.cotl", script("  out.print db.size\n"), ":4:13:"),
         (
@@ -1404,4 +1404,174 @@ fn a_program_that_goes_astray_is_gone() {
         }
         assert!(scratch.heard().ends_with("ended\n"), "{}", scratch.heard());
     }
+}
+
+/// A pack whose program is a shell that does the steps, with a stream of texts and one of bytes,
+/// and a fact that is no stream.
+fn rows(steps: &str) -> String {
+    let program = ["sh", "-c", &format!("{PROGRAM}{steps}"), "sh", "./heard"];
+    format!(
+        r#"{{"pack": "db", "version": 1, "program": {program:?},
+ "facts": [
+  {{"name": "db.rows", "stream": true, "type": {{"type": "string"}}, "effect": ["reads"],
+    "params": {{"type": "object", "properties": {{"of": {{"type": "string"}}, "from": {{"type": "integer"}}}}, "required": ["of"]}}}},
+  {{"name": "db.size", "type": {{"type": "integer"}}}}],
+ "actions": [{{"name": "db.query", "main": "sql", "effect": ["reads"],
+   "params": {{"type": "object", "required": ["sql"], "properties": {{"sql": {{"type": "string"}}}}}}}}]}}"#
+    )
+}
+
+/// The first opening of a stream of a pack starts the program, and what the script asks before
+/// the program has said its `hello` is held back. A stream that is left early is closed, and
+/// one that ended by itself is not.
+#[test]
+fn a_script_goes_through_a_stream_of_a_pack() {
+    let scratch = Scratch::new("rows");
+    let steps = r#"sleep 0.1; hello; hear; hear; hear
+say '{"kind": "element", "stream": 1, "gives": "a"}'; hear
+say '{"kind": "element", "stream": 1, "gives": "b"}'; hear
+say '{"kind": "no_more", "stream": 1}'; hear
+say '{"kind": "done", "call": 1}'; hear; hear
+say '{"kind": "element", "stream": 2, "gives": "c"}'; rest"#;
+    scratch.file("db.json", &rows(steps));
+    let asks = script(
+        r#"  out.print "begins"
+  for row in db.rows("all", from=2) { out.print row }
+  db.query "between"
+  for row in db.rows("first") take 1 { out.print row }
+"#,
+    );
+    scratch.file("rows.cotl", &asks);
+    let ran = cotl(&scratch, &["run", "--record", "made.jsonl", "rows.cotl"]);
+    assert_eq!(
+        (ran.status.code(), out(&ran).as_str(), err(&ran).as_str()),
+        (Some(0), "begins\na\nb\nc\n", "")
+    );
+    assert_eq!(
+        scratch.heard(),
+        r#"started
+{"kind": "watches", "watches": []}
+{"kind": "open", "stream": 1, "fact": "db.rows", "with": {"of": "all", "from": 2}}
+{"kind": "next", "stream": 1}
+{"kind": "next", "stream": 1}
+{"kind": "next", "stream": 1}
+{"kind": "call", "call": 1, "do": "db.query", "with": {"sql": "between"}}
+{"kind": "open", "stream": 2, "fact": "db.rows", "with": {"of": "first"}}
+{"kind": "next", "stream": 2}
+{"kind": "close", "stream": 2}
+ended
+"#
+    );
+    // What was written down is played again without the program.
+    scratch.file("heard", "");
+    let played = cotl(&scratch, &["run", "--replay", "made.jsonl", "rows.cotl"]);
+    assert_eq!(played.status.code(), Some(0), "{}", err(&played));
+    assert_eq!(out(&played), out(&ran));
+    assert_eq!(scratch.heard(), "");
+
+    // No program is started in a dry run: the stream is empty, or what is assumed for it.
+    let dry = cotl(&scratch, &["run", "--dry-run", "rows.cotl"]);
+    assert_eq!(dry.status.code(), Some(0), "{}", err(&dry));
+    assert!(!out(&dry).contains("out.print \"a\""), "{}", out(&dry));
+    let assume = "db.rows=[\"given\", \"more\"]";
+    let dry = cotl(
+        &scratch,
+        &["run", "--dry-run", "--assume", assume, "rows.cotl"],
+    );
+    assert_eq!(out(&dry).matches("out.print \"given\"").count(), 2);
+    assert_eq!(out(&dry).matches("out.print \"more\"").count(), 1);
+    assert_eq!(scratch.heard(), "");
+
+    // The effect of the use says what the pack says, and that it starts the program.
+    let effects = cotl(&scratch, &["effects", "rows.cotl"]);
+    let shown = out(&effects);
+    let of = shown.lines().find(|line| line.contains("db.rows"));
+    let of = of.unwrap_or_else(|| panic!("{shown}"));
+    assert!(of.contains("starts") && of.contains("reads"), "{of}");
+    let effects = cotl(&scratch, &["effects", "--json", "rows.cotl"]);
+    let shown = out(&effects);
+    let of = shown.lines().find(|line| line.contains("db.rows"));
+    let of = of.unwrap_or_else(|| panic!("{shown}"));
+    assert!(of.contains("\"program\": [\"sh\""), "{of}");
+
+    // The program is of the run, and so is each of its streams.
+    scratch.file(
+        "apart.cotl",
+        "place run pack \"db.json\"\n\naction all(of) {\n  for row in db.rows(of) { out.print row }\n}\n\naction main() {\n  all of each of in [\"a\"] parallel 2\n}\n",
+    );
+    let apart = cotl(&scratch, &["check", "apart.cotl"]);
+    assert!(
+        out(&apart).contains("apart.cotl:8:") && out(&apart).contains("error not_here: "),
+        "{}",
+        out(&apart)
+    );
+}
+
+/// How a stream of such a pack fails, and what of its facts a script may read.
+#[test]
+fn a_stream_of_a_pack_fails_its_for() {
+    let asks = script(
+        r#"  for row in db.rows("x") { out.print row }
+"#,
+    );
+    for (name, steps, printed, told) in [
+        (
+            "midway",
+            r#"hello; hear; hear; hear
+say '{"kind": "element", "stream": 1, "gives": "a"}'; hear
+say '{"kind": "no_more", "stream": 1, "code": "busy", "message": "the table is locked"}'; rest"#,
+            "a\n",
+            "busy: the table is locked",
+        ),
+        (
+            "kind",
+            r#"hello; hear; hear; hear
+say '{"kind": "element", "stream": 1, "gives": 7}'; rest"#,
+            "",
+            "bad_input: what `db.rows` gives takes a text, and this is an int",
+        ),
+        (
+            "gone",
+            r#"hello; hear; hear; hear
+say '{"kind": "element", "stream": 1, "gives": "a"}'; exit 0"#,
+            "a\n",
+            "refused: the program of the pack `db`: ",
+        ),
+        (
+            "no-hello",
+            "exit 3",
+            "",
+            "refused: the program of the pack `db`: ",
+        ),
+    ] {
+        let scratch = Scratch::new(&format!("rows-{name}"));
+        scratch.file("db.json", &rows(steps));
+        scratch.file("rows.cotl", &asks);
+        let ran = cotl(&scratch, &["run", "rows.cotl"]);
+        assert_eq!(
+            (ran.status.code(), out(&ran).as_str()),
+            (Some(1), printed),
+            "{name}: {}",
+            err(&ran)
+        );
+        let said = err(&ran);
+        assert!(
+            said.contains("rows.cotl:4") && said.contains(told),
+            "{name}: {said}"
+        );
+        let is_closed = scratch
+            .heard()
+            .contains(r#"{"kind": "close", "stream": 1}"#);
+        assert_eq!(is_closed, name == "kind", "{name}: {}", scratch.heard());
+    }
+    let scratch = Scratch::new("rows-size");
+    scratch.file("db.json", &rows("hello; rest"));
+    scratch.file("rows.cotl", &script("  out.print db.size\n"));
+    let ran = cotl(&scratch, &["run", "rows.cotl"]);
+    assert_eq!(ran.status.code(), Some(2));
+    assert!(
+        err(&ran).contains("a script takes the actions and the streams of a pack that comes from a program, and none of its other facts and its events"),
+        "{}",
+        err(&ran)
+    );
 }
