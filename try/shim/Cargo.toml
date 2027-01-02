@@ -1,0 +1,17 @@
+[package]
+name = "shim"
+version = "0.0.0"
+edition = "2024"
+[lints]
+workspace = true
+[workspace]
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(cotl_fault)"] }
+unreachable_pub = "warn"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+
