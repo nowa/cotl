@@ -28,6 +28,7 @@ Nothing translates a script mechanically: read the old script or plugin, write t
 | `trap 'rm -rf "$tmp"' EXIT`, `mktemp -d` | `file.temp dir=true as tmp` (removed automatically); `defer { … }` for custom cleanup |
 | `cmd &`, `wait`, `kill` | `proc.start cmd as p`, `proc.wait p`, `proc.stop p` |
 | `kill "$(cat app.pid)"`, and a wait for its end | `proc.stop_pid int(file.read("app.pid"))` |
+| `tail --pid="$(cat app.pid)" -f /dev/null` | `proc.wait_pid int(file.read("app.pid"))` |
 | Retry loop with `sleep` | `retry 5 wait 2s` on the call |
 | `timeout 30 cmd` | `within=30s` on the call |
 | `$1`, `getopts`, `shift` | Typed parameters on `action main(…)` |

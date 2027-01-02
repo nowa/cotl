@@ -3607,6 +3607,73 @@ action _defers(pid: int) {
     assert_eq!(running(&format!("sleep ({sleeper}|{under})")), "");
 }
 
+/// `proc.wait_pid` waits for a process that the run did not start, by its number, and does
+/// nothing to it.
+#[test]
+fn a_process_is_waited_for_by_its_number() {
+    let scratch = Scratch::new("wait-pid");
+    let long = own_time(94);
+    let script = scratch.file(
+        "wait.cotl",
+        &r#"action main() {
+  # A program of its own, which ends once its file is there.
+  proc.read ["sh", "-c", "(while ! [ -e end ]; do sleep 0.02; done; : > ended) >/dev/null 2>&1 & echo $!"] folder=script.dir as told
+  let pid = int(told)
+  # It runs on past `within`, and a time of nothing asks whether it runs.
+  let from = clock.now
+  proc.wait_pid pid within=200ms else { out.print f"{failed.code} {clock.now - from >= 200ms}" }
+  proc.wait_pid pid within=0s else {
+    out.print f"{failed.code}: {replace(failed.message, text(pid), "PID")}"
+  }
+  let ended = path.join(script.dir, "ended")
+  out.print file.exists(ended)
+  file.write path.join(script.dir, "end") text=""
+  proc.wait_pid pid as gave
+  out.print f"{json.text(gave)} {file.exists(ended)}"
+  # It has ended, which is no failure.
+  proc.wait_pid pid within=0s as gave
+  out.print json.text(gave)
+
+  # One of this run is waited for so as well, and its status is there.
+  proc.start ["sh", "-c", "exit 3"] as mine
+  proc.wait_pid mine.pid
+  proc.wait mine else { out.print json.text(failed.result) }
+
+  # Several at once, and in a deferred step.
+  proc.read ["sh", "-c", "for n in 1 2; do sleep 0.3 >/dev/null 2>&1 & echo $!; done"] as both
+  defer {
+    _ends int(n) each n in lines(both) parallel 2
+    out.print "both have ended"
+  }
+  out.print "the steps"
+
+  # It was sent no signal, and runs when the script has ended.
+  proc.read ["sh", "-c", "sleep LONG >/dev/null 2>&1 & echo $!"] as other
+  proc.wait_pid int(other) within=100ms else { out.print failed.code }
+}
+
+action _ends(pid: int) {
+  proc.wait_pid pid within=20s
+  proc.wait_pid pid within=0s
+}
+"#
+        .replace("LONG", &long),
+    );
+    let ended = run(&script, &[]);
+    assert_eq!(
+        out(&ended),
+        "late true\nlate: process PID took longer than the step waits\nfalse\n{} true\n{}\n\
+         {\"exit_status\": 3}\nthe steps\nlate\nboth have ended\n",
+        "{}",
+        err(&ended)
+    );
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    let on = running(&format!("sleep {long}"));
+    let pid = on.split(' ').next().unwrap_or_default();
+    let stop = scratch.script(&format!("proc.stop_pid {pid} signal=\"KILL\""));
+    assert_eq!(run(&stop, &[]).status.code(), Some(0), "it runs on: {on:?}");
+}
+
 #[test]
 fn a_number_that_is_no_process_of_another_is_bad_arguments() {
     let scratch = Scratch::new("stop-pid-wrong");
@@ -3623,6 +3690,9 @@ fn a_number_that_is_no_process_of_another_is_bad_arguments() {
     }
   }
   proc.stop_pid int(host) signal="NONE" else { out.print failed.code }
+  for pid in [zero + 1, int(host)] {
+    proc.wait_pid pid else { out.print f"{failed.code}: {replace(failed.message, trim(host), "HOST")}" }
+  }
 }
 "#,
     );
@@ -3632,7 +3702,9 @@ fn a_number_that_is_no_process_of_another_is_bad_arguments() {
         out(&ended),
         format!(
             "{of} -5\n{of} 0\n{of} 1\n{of} 2147483648\n\
-             bad_arguments: process HOST is this host itself\nbad_arguments\n"
+             bad_arguments: process HOST is this host itself\nbad_arguments\n\
+             bad_arguments: `pid` of `proc.wait_pid` is from 2 to 2147483647, and this is 1\n\
+             bad_arguments: process HOST is this host itself\n"
         ),
         "{}",
         err(&ended)
@@ -3658,10 +3730,15 @@ fn a_program_and_its_number_are_told_apart() {
   proc.stop_pid {pid: 12}
   proc.stop_pid "12"
   proc.stop_pid 1
+  proc.wait 12
 }
 "#,
     );
     let said = out(&check(&script));
+    assert!(
+        said.contains("\n    hint: `proc.wait_pid` takes an int as `pid`\n"),
+        "{said}"
+    );
     let (by_number, by_program) = (
         "takes a record, and this is an int\n    hint: `proc.stop_pid` takes an int as `pid`\n",
         "\n    hint: `proc.stop` takes a record as `program`\n",
@@ -3729,6 +3806,37 @@ fn a_process_is_held_by_what_the_system_has_for_it() {
     let not_built = 38;
     for (more, says) in [
         ("--proc /proc", "{\"signal\": \"KILL\"} true\n"),
+        (
+            "",
+            "io: process PID: the system does not say which process has the number\n",
+        ),
+    ] {
+        let calls = [(OPEN_PROCESS, not_built)];
+        let ended = run_without_calls(&scratch, &script, &calls, more).expect("as before");
+        assert_eq!(out(&ended), says, "{}", err(&ended));
+    }
+    // One that is waited for by its number is looked at there, as long as it runs. It is no
+    // child of the host: the system tells the host of the end of those.
+    let script = scratch.file(
+        "waited.cotl",
+        r#"action main() {
+  let from = clock.now
+  proc.read ["sh", "-c", "sleep 0.5 > /dev/null 2>&1 & echo $!"] as told
+  let pid = int(told)
+  proc.wait_pid pid within=100ms else {
+    out.print f"{failed.code}: {replace(failed.message, text(pid), "PID")}"
+    if failed.code == "io" { stop }
+  }
+  proc.wait_pid pid
+  out.print f"ended {clock.now - from >= 500ms}"
+}
+"#,
+    );
+    for (more, says) in [
+        (
+            "--proc /proc",
+            "late: process PID took longer than the step waits\nended true\n",
+        ),
         (
             "",
             "io: process PID: the system does not say which process has the number\n",

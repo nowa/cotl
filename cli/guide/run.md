@@ -226,6 +226,7 @@ action proc.write program [text=] [close=] [within=]
 action proc.wait program [ok=] [within=] [output=] [raw=]
 action proc.stop program [within=] [signal=] [output=] [raw=]
 action proc.stop_pid pid [within=] [signal=]
+action proc.wait_pid pid [within=]
 action file.write path text= [append=] [mode=]
 action file.copy from to=
 action file.move from to=
@@ -325,6 +326,9 @@ action ask.text title [initial=] [lines=]
   not start: `proc.stop_pid int(file.read("app.pid"))`. It ends that process alone, neither its
   group nor what it started, and gives `{}`. Where no such process runs it is done at once. It
   may stand in a `defer`.
+- `proc.wait_pid` waits for the end of such a process and does nothing to it. Past `within` it
+  fails with `late`, and the process runs on: `proc.wait_pid pid within=0s` asks whether it
+  still runs.
 
 A step of a program fails with one of these codes, which `failed.code` is in its `else`:
 

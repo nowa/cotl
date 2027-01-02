@@ -27,6 +27,13 @@ pub(crate) const GRACE: Duration = Duration::from_secs(5);
 /// How long the host waits before it looks again whether what a program started has ended.
 pub(crate) const LOOK: Duration = Duration::from_millis(20);
 
+/// How long the host waits before it looks again at a process that it did not start, where
+/// the system does not wake it at the end: a tenth of the time that it has waited so far, from
+/// [`LOOK`] up to 200 ms. Such a process may run for days.
+pub(crate) fn looks_after(waited: Duration) -> Duration {
+    (waited / 10).clamp(LOOK, Duration::from_millis(200))
+}
+
 /// The `exit_status` of the failure for a program that is not there, which a script
 /// that does not handle the failure ends with: what a shell ends with there.
 pub(crate) const NOT_THERE: i64 = 127;
@@ -1018,6 +1025,13 @@ mod tests {
     /// pipe hands them over, and the same as another reader gives: one U+FFFD for each
     /// character that is not completed and for each other byte that is no UTF-8, and a
     /// character that comes in pieces is that character.
+    #[test]
+    fn a_process_that_runs_for_long_is_looked_at_less_often() {
+        let after = |waited| looks_after(Duration::from_millis(waited)).as_millis();
+        let all = [0, 100, 200, 500, 2000, 3_600_000].map(after);
+        assert_eq!(all, [20, 20, 20, 50, 200, 200]);
+    }
+
     #[test]
     fn a_text_with_what_is_replaced_is_the_same_in_any_pieces() {
         let bytes: &[u8] =

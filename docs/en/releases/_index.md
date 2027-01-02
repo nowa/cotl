@@ -7,6 +7,15 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.6-alpha.4
+
+2 January 2027.
+
+### New in the tool
+
+- **`proc.wait_pid`** waits for the end of a process by its number, for a program that the run did not start ([The pack proc](../reference/standard-packs.md#the-pack-proc)). It sends no signal. Past `within` it fails with `late` and the process runs on, so `within=0s` asks whether it still runs.
+- **A hint for a program and its number.** Where `proc.wait` is given a number, or `proc.wait_pid` a started program, `cotl check` names the other action.
+
 ## 0.2.6-alpha.3
 
 2 January 2027.

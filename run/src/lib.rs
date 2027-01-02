@@ -77,12 +77,13 @@ pub fn packs() -> Vec<Pack> {
 /// The packs of this host that came after 0.1.0.
 const LATER: [&str; 1] = ["ask"];
 /// The names that packs of 0.1.0 gained after it.
-const LATER_NAMES: [&str; 8] = [
+const LATER_NAMES: [&str; 9] = [
     "env.names",
     changes::CHANGED,
     "file.bytes",
     "file.hmac_sha256",
     "proc.bytes",
+    "proc.wait_pid",
     "out.write",
     "script.bytes",
     "script.here",
@@ -355,6 +356,7 @@ mod tests {
                 "proc.wait",
                 "proc.stop",
                 "proc.stop_pid",
+                "proc.wait_pid",
                 "out.print",
                 "out.error",
                 "out.write",

@@ -112,6 +112,7 @@ proc.write program [text=] [close=] [within=]
 proc.wait program [ok=] [within=] [output=] [raw=]
 proc.stop program [within=] [signal=] [output=] [raw=]
 proc.stop_pid pid [within=] [signal=]
+proc.wait_pid pid [within=]
 file.write path text= [append=] [mode=]
 file.copy from to=
 file.move from to=

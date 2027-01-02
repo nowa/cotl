@@ -944,6 +944,14 @@ enum Waits {
         kill_at: Instant,
         killed: bool,
     },
+    /// `proc.wait_pid`: the end of a process that this run did not start, which goes on past
+    /// `late_at`. It is waited for `since` then.
+    EndPid {
+        process: Hold,
+        pid: u32,
+        since: Instant,
+        late_at: Option<Instant>,
+    },
     /// The next line of a stream. One with a time gives `none` at `idle_at`, where no
     /// line has come by then.
     Line {
@@ -1308,9 +1316,9 @@ fn gives_the_rest(args: &Record, started: &Started) -> Fallible<Option<bool>> {
     Ok(Some(flag(args, "raw")))
 }
 
-/// `proc.stop_pid`: takes hold of the process and sends it the first signal. It gives what
-/// the step waits for then, or nothing where no such process runs.
-fn stops_pid(args: &Record) -> Fallible<Option<Waits>> {
+/// The number that a `proc.stop_pid` or a `proc.wait_pid` names a process by, which is not
+/// this host itself.
+fn number_of_process(args: &Record) -> Fallible<u32> {
     let pid = match args.get_str("pid") {
         Some(Value::Int(pid)) => u32::try_from(*pid).ok(),
         _ => None,
@@ -1320,10 +1328,20 @@ fn stops_pid(args: &Record) -> Fallible<Option<Waits>> {
     if sys::is_the_host(pid) {
         return Err(bad(format!("process {pid} is this host itself")));
     }
+    Ok(pid)
+}
+
+/// Takes hold of the process with a number, where one runs that has it.
+fn holds(pid: u32) -> Fallible<Option<Hold>> {
+    Hold::of(pid).map_err(|error| files::io_failure(format!("process {pid}: {error}")))
+}
+
+/// `proc.stop_pid`: takes hold of the process and sends it the first signal. It gives what
+/// the step waits for then, or nothing where no such process runs.
+fn stops_pid(args: &Record) -> Fallible<Option<Waits>> {
+    let pid = number_of_process(args)?;
     let (signal, kill_at) = stops_by(args)?;
-    let held = Hold::of(pid);
-    let process = held.map_err(|error| files::io_failure(format!("process {pid}: {error}")))?;
-    let Some(process) = process else {
+    let Some(process) = holds(pid)? else {
         return Ok(None);
     };
     match process.signal(signal) {
@@ -1336,6 +1354,20 @@ fn stops_pid(args: &Record) -> Fallible<Option<Waits>> {
         sys::Sent::Gone => Ok(None),
         sys::Sent::Refused => Err(programs::refused(&format!("process {pid}"))),
     }
+}
+
+/// `proc.wait_pid`: takes hold of the process. It gives what the step waits for then, or
+/// nothing where no such process runs.
+fn waits_for_pid(args: &Record) -> Fallible<Option<Waits>> {
+    let pid = number_of_process(args)?;
+    let within = duration(args.get_str("within"), "within")?;
+    let since = Instant::now();
+    Ok(holds(pid)?.map(|process| Waits::EndPid {
+        process,
+        pid,
+        since,
+        late_at: within.map(|within| since + within),
+    }))
 }
 
 /// The seconds of a duration that is as long as any: a hundred years. A clock may hold
@@ -2306,6 +2338,7 @@ impl<'a> Script<'a> {
                 Waits::End { .. }
                 | Waits::Stop { .. }
                 | Waits::StopPid { .. }
+                | Waits::EndPid { .. }
                 | Waits::Write { .. }
                 | Waits::Files { .. }
                 | Waits::Answer(_)
@@ -2787,14 +2820,8 @@ impl<'a> Script<'a> {
                     Err(failure) => Did::Gave(Reply::Failed(failure)),
                 }
             }
-            "proc.stop_pid" => match stops_pid(args) {
-                Ok(Some(waits)) => {
-                    self.asks.push(Ask { id, waits });
-                    Did::Waits
-                }
-                Ok(None) => Did::Gave(Reply::Gave(Value::Record(Record::default()))),
-                Err(failure) => Did::Gave(Reply::Failed(failure)),
-            },
+            "proc.stop_pid" => self.waits_for(id, stops_pid(args)),
+            "proc.wait_pid" => self.waits_for(id, waits_for_pid(args)),
             // A given pack may have had this name before the host had it.
             "ask.confirm" | "ask.text" if !self.is_given(action) => {
                 match Question::new(action, args, self.limits.text) {
@@ -2842,6 +2869,18 @@ impl<'a> Script<'a> {
                 FailureCode::Refused,
                 format!("{other} is not built in this host yet"),
             ))),
+        }
+    }
+
+    /// The step waits for the process that it took hold of, or is done where none ran.
+    fn waits_for(&mut self, id: u32, held: Fallible<Option<Waits>>) -> Did {
+        match held {
+            Ok(Some(waits)) => {
+                self.asks.push(Ask { id, waits });
+                Did::Waits
+            }
+            Ok(None) => Did::Gave(Reply::Gave(Value::Record(Record::default()))),
+            Err(failure) => Did::Gave(Reply::Failed(failure)),
         }
     }
 
@@ -3293,6 +3332,19 @@ impl<'a> Script<'a> {
                     let looks = process.file().is_none().then(|| now + programs::LOOK);
                     looks.into_iter().chain((!killed).then_some(*kill_at)).min()
                 }
+                Waits::EndPid {
+                    process,
+                    since,
+                    late_at,
+                    ..
+                } => {
+                    let waited = now.saturating_duration_since(*since);
+                    let looks = process
+                        .file()
+                        .is_none()
+                        .then(|| now + programs::looks_after(waited));
+                    looks.into_iter().chain(*late_at).min()
+                }
                 Waits::Line { idle_at, .. } => *idle_at,
                 Waits::Write { late_at, .. } | Waits::Files { late_at, .. } => *late_at,
                 Waits::Answer(question) => question.file().is_none().then(|| now + asks::LOOK),
@@ -3327,7 +3379,7 @@ impl<'a> Script<'a> {
                     reads.push(Reads::Files(ask.id));
                     continue;
                 }
-                Waits::StopPid { .. } => {
+                Waits::StopPid { .. } | Waits::EndPid { .. } => {
                     reads.push(Reads::End(ask.id));
                     continue;
                 }
@@ -3392,7 +3444,9 @@ impl<'a> Script<'a> {
                 _ => None,
             }),
             Reads::End(id) => self.asks.iter().find_map(|ask| match &ask.waits {
-                Waits::StopPid { process, .. } if ask.id == id => process.file(),
+                Waits::StopPid { process, .. } | Waits::EndPid { process, .. } if ask.id == id => {
+                    process.file()
+                }
                 _ => None,
             }),
             Reads::Terminal(id) => self.asks.iter().find_map(|ask| match &ask.waits {
@@ -3512,6 +3566,18 @@ impl<'a> Script<'a> {
                     }
                 }
                 None
+            }
+            Waits::EndPid {
+                process,
+                pid,
+                late_at,
+                ..
+            } => {
+                if process.has_ended() {
+                    return Some(Reply::Gave(Value::Record(Record::default())));
+                }
+                let late = late_at.is_some_and(|late_at| now >= late_at);
+                late.then(|| Reply::Failed(programs::late(&format!("process {pid}"))))
             }
             Waits::Line { stream, idle_at } => {
                 let (stream, idle_at) = (*stream, *idle_at);

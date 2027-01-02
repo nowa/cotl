@@ -54,6 +54,7 @@ by side.
 | `trap 'rm -rf "$tmp"' EXIT`, `mktemp -d` | `file.temp dir=true as tmp`, which is removed with the run; `defer { }` for the rest |
 | `cmd &`, `wait`, `kill` | `proc.start cmd as p`, `proc.wait p`, `proc.stop p` |
 | `kill "$(cat app.pid)"`, and a wait for its end | `proc.stop_pid int(file.read("app.pid"))` |
+| `tail --pid="$(cat app.pid)" -f /dev/null` | `proc.wait_pid int(file.read("app.pid"))` |
 | `nohup cmd &` | `proc.start ["nohup"] + cmd stay=true to=log errors="output"`: `stay=true` keeps the host from ending the program with the run and no more, so nohup is still the program that passes over the signal HUP, and `to=log` says where the output goes |
 | A loop that tries again with `sleep` | `retry 5 wait 2s` on the call |
 | `timeout 30 cmd` | `within=30s` |
