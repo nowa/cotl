@@ -367,6 +367,11 @@ host    {"kind": "answer", "event": 9, "failed": 1}
   answer: those with `=>` or with a `return` of something. A rule that works for itself goes on.
 - A `call` is a use of an action of the pack. The source says `done`, with `gives` where the
   action gives something, or `failed`, with `code`, `message` and `final`.
+- A fact of the pack with `"stream": true` is read by a rule as `for row in http.rows("r1")`.
+  The host writes `open`, with `stream`, its number, `fact` and the arguments in `with`, and
+  then one `next` for each element. The source answers each with an `element` and its `gives`,
+  or with `no_more`, which has a `code` and a `message` where the stream fails. At `close` the
+  source lets the stream go. No other fact of the pack is there for a rule.
 - A value is written as JSON: `none` as `null`, a duration as its seconds, a time as its text.
   Where the pack says `"format": "date-time"` of a text in an event or in what an action gives,
   the rule has a time: `event.at.hour`. Bytes are a text in base64: where the pack says

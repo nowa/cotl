@@ -402,6 +402,8 @@ pub(crate) enum Step {
     ForStream {
         slot: u32,
         fact: u32,
+        /// Whether the host asks a program or the source of its events for the elements.
+        asks_outside: bool,
         args: Vec<At>,
         filter: Option<At>,
         take: Option<At>,
@@ -1011,9 +1013,11 @@ impl Form {
                 uses.waits = true;
                 uses.rests = true;
             }
-            Step::Keep { .. } | Step::ForStream { .. } | Step::Defer(_) | Step::Stop => {
-                uses.waits = true
+            Step::ForStream { asks_outside, .. } => {
+                uses.waits = true;
+                uses.asks_outside |= asks_outside;
             }
+            Step::Keep { .. } | Step::Defer(_) | Step::Stop => uses.waits = true,
             Step::Let { .. }
             | Step::Set { .. }
             | Step::Free(_)

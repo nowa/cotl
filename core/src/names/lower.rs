@@ -921,9 +921,12 @@ impl<'a> Lower<'a> {
                 let block = self.block(block);
                 self.finder.close();
                 if let Some((fact, args)) = stream {
+                    let host: &Host = self.finder.host;
+                    let of = host.fact(&self.form.facts[fact as usize]);
                     return Step::ForStream {
                         slot,
                         fact,
+                        asks_outside: matches!(of, Mounted::Here(fact) if fact.is_asked_for),
                         args,
                         filter,
                         take,

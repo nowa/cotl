@@ -142,12 +142,22 @@ impl Host {
                 action.effect.every.insert(0, STARTS.to_owned());
                 action.effect.is_said = true;
             }
+            // So is each stream, whose first opening starts the program as an action does.
+            for fact in pack.facts.iter_mut().filter(|fact| fact.stream) {
+                fact.of_run = true;
+                fact.effect.every.retain(|word| word != STARTS);
+                fact.effect.every.insert(0, STARTS.to_owned());
+                fact.effect.is_said = true;
+            }
         }
         // What a program or a source does is asked for over a pipe, whatever its pack says.
         for pack in packs.iter_mut().filter(|pack| place.asks_for(&pack.name)) {
             for action in &mut pack.actions {
                 action.waits = true;
                 action.is_asked_for = true;
+            }
+            for fact in pack.facts.iter_mut().filter(|fact| fact.stream) {
+                fact.is_asked_for = true;
             }
         }
         // Each name that is mounted, with the pack that has it.
@@ -200,7 +210,7 @@ impl Host {
                     pack.facts.iter().any(|fact| {
                         fact.params.is_some()
                             && fact.name == answer.name
-                            && place.mounts_fact(&pack.name, &fact.name)
+                            && place.mounts_fact(&pack.name, &fact.name, fact.stream)
                     })
                 });
                 if let Some(other) = asked {
@@ -670,24 +680,30 @@ impl Host {
         }
     }
 
-    /// Whether an action or an event of this name is of a pack that the place has as
-    /// a source: the host of the place does not do such an action itself, it asks the
-    /// source for it.
+    /// Whether an action, an event or a stream of this name is of a pack that the place has
+    /// as a source: the host of the place does not do such an action itself, it asks the
+    /// source for it, and so for each element of the stream.
     pub(crate) fn of_source(&self, name: &str) -> bool {
         if self.place.sources.is_empty() {
             return false;
         }
-        let entry = self.names.action(name).or_else(|| self.names.event(name));
-        entry.is_some_and(|entry| {
+        let of_source = |entry: Entry| {
             let pack = self.names.pack_name(entry);
             entry.mounted && self.place.sources.iter().any(|source| source == pack)
-        })
+        };
+        let entry = self.names.action(name).or_else(|| self.names.event(name));
+        entry.is_some_and(of_source) || self.fact_entry(name).is_some_and(of_source)
     }
 
-    /// The pack that has an action of this name, where a program does its actions which
-    /// the host starts for a run: the host asks that program for the action.
-    pub(crate) fn pack_of_program(&self, action: &str) -> Option<&Pack> {
-        let entry = self.names.action(action).filter(|entry| entry.mounted)?;
+    /// The pack that has an action or a stream of this name, where a program does its actions
+    /// which the host starts for a run: the host asks that program for it.
+    pub(crate) fn pack_of_program(&self, name: &str) -> Option<&Pack> {
+        if self.place.programs.is_empty() {
+            return None;
+        }
+        let action = self.names.action(name).filter(|entry| entry.mounted);
+        let fact = || self.fact_entry(name).filter(|entry| entry.mounted);
+        let entry = action.or_else(fact)?;
         let pack = self.names.pack_name(entry);
         let has_program = self.place.has_program(pack);
         has_program.then(|| &self.packs()[entry.pack])
@@ -709,7 +725,7 @@ impl Host {
         } else if self.place.sources.iter().any(|of| of == pack) && self.is_a_fact(name) {
             let why = self.place.taken_for_source.as_deref().unwrap_or_default();
             Some(format!(
-                "it is of the pack `{pack}`, which is read as the source of `cotl serve`, and a source gives no facts{why}"
+                "it is of the pack `{pack}`, which is read as the source of `cotl serve`, and of its facts a source gives streams alone{why}"
             ))
         } else if self.place.packs.has(pack) {
             Some(format!(
@@ -727,7 +743,7 @@ impl Host {
     pub(crate) fn left_out_of_a_program(&self, name: &str) -> Option<&'static str> {
         let entry = self.fact_or_event(name)?;
         let is_left = !entry.mounted && self.place.has_program(self.names.pack_name(entry));
-        is_left.then_some("a script takes the actions of a pack that comes from a program, and none of its facts and its events: an action gives a value to `as`")
+        is_left.then_some("a script takes the actions and the streams of a pack that comes from a program, and none of its other facts and its events: an action gives a value to `as`")
     }
 
     /// Where a fact of this name is, one of its family, or an event.
@@ -782,7 +798,8 @@ impl Host {
     /// The facts that the place mounts.
     pub(crate) fn facts(&self) -> impl Iterator<Item = &Fact> {
         self.mounted().flat_map(|pack| {
-            let mounted = |fact: &&Fact| self.place.mounts_fact(&pack.name, &fact.name);
+            let mounted =
+                |fact: &&Fact| self.place.mounts_fact(&pack.name, &fact.name, fact.stream);
             pack.facts.iter().filter(mounted)
         })
     }
@@ -847,11 +864,12 @@ impl Host {
 
 /// Every name of a pack that a place mounts.
 fn mounted_names<'a>(place: &'a Place, pack: &'a Pack) -> impl Iterator<Item = &'a str> {
-    let facts = pack.facts.iter().map(|fact| fact.name.as_str());
+    let facts = pack.facts.iter();
     let actions = pack.actions.iter().map(|action| action.name.as_str());
     let events = pack.events.iter().map(|event| event.name.as_str());
     facts
-        .filter(|name| place.mounts_fact(&pack.name, name))
+        .filter(|fact| place.mounts_fact(&pack.name, &fact.name, fact.stream))
+        .map(|fact| fact.name.as_str())
         .chain(actions.filter(|name| place.mounts(name)))
         .chain(events.filter(|name| place.mounts_event(&pack.name, name)))
 }
@@ -1099,7 +1117,7 @@ mod tests {
         assert_eq!(count(crate::Entry::Action), 2);
         assert_eq!(count(crate::Entry::Event), 1);
         // Why such a fact is missing is said, with what the host adds.
-        let says = "it is of the pack `hooks`, which is read as the source of `cotl serve`, and a source gives no facts";
+        let says = "it is of the pack `hooks`, which is read as the source of `cotl serve`, and of its facts a source gives streams alone";
         assert_eq!(host.left_out("environment").as_deref(), Some(says));
         let mut added = host.clone();
         added.say_why_a_source(": so it is".to_owned());

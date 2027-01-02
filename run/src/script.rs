@@ -1033,6 +1033,9 @@ enum Source {
     /// What a run that is worked out assumes for a stream: its elements, of which
     /// the next is always there.
     Given(VecDeque<Value>),
+    /// A stream of a pack that comes from a program: the program, by its place among those of
+    /// the packs, and the number under which it knows the stream.
+    Asked { program: usize, of: i64 },
 }
 
 /// Reads the next piece of a file into its lines, and says whether there was one, which may be
@@ -1695,7 +1698,17 @@ impl<'a> Script<'a> {
 
     /// A stream is not gone through any further.
     pub(crate) fn close(&mut self, stream: u32) {
-        self.streams.retain(|(number, _)| *number != stream);
+        let at = self.streams.iter().position(|(of, _)| *of == stream);
+        if let Some((_, Source::Asked { program, of })) = at.map(|at| self.streams.remove(at)) {
+            self.programs[program].close(of, self.limits);
+        }
+    }
+
+    /// No stream is gone through any further.
+    fn close_all(&mut self) {
+        while let Some((stream, _)) = self.streams.last() {
+            self.close(*stream);
+        }
     }
 
     /// Under such a loop: the run waits no longer for what it asked under this number.
@@ -1757,7 +1770,7 @@ impl<'a> Script<'a> {
         self.asks.clear();
         self.answers.clear();
         self.put_off.clear();
-        self.streams.clear();
+        self.close_all();
         let _ = io::stdout().flush();
         let mut left = Left {
             going: Vec::new(),
@@ -1858,7 +1871,7 @@ impl<'a> Script<'a> {
         self.asks.clear();
         self.answers.clear();
         self.put_off.clear();
-        self.streams.clear();
+        self.close_all();
         self.looking_until = None;
         let _ = io::stdout().flush();
     }
@@ -2093,7 +2106,11 @@ impl<'a> Script<'a> {
                     // where the host is to look at what else the run waits for.
                     let looks = self.in_a_row >= IN_A_ROW;
                     self.in_a_row += u32::from(!looks);
-                    match opened.map(|()| if looks { None } else { self.line(stream) }) {
+                    match opened.map(|()| match self.asks_for_an_element(id, stream) {
+                        Some(ended) => Some(ended),
+                        None if looks => None,
+                        None => self.line(stream),
+                    }) {
                         Err(failure) => self.answers_run(run, id, Reply::Failed(failure), false),
                         Ok(Some(reply)) => self.answers_run(run, id, reply, false),
                         Ok(None) => {
@@ -2110,7 +2127,7 @@ impl<'a> Script<'a> {
                     if let Some(recorder) = &mut self.recorder {
                         recorder.closed(stream);
                     }
-                    self.streams.retain(|(number, _)| *number != stream);
+                    self.close(stream);
                     run.go(Some((id, Reply::Go)), self, &zone)
                 }
                 // A thread does the use, and its answer comes with the others.
@@ -2332,7 +2349,7 @@ impl<'a> Script<'a> {
             let reply = match ask.waits {
                 // The stream is over, for the run and for the host.
                 Waits::Line { stream, .. } => {
-                    self.streams.retain(|(number, _)| *number != stream);
+                    self.close(stream);
                     Reply::Ended
                 }
                 Waits::End { .. }
@@ -2498,14 +2515,18 @@ impl<'a> Script<'a> {
         self.options.is_dry() && io::stdin().is_terminal()
     }
 
-    /// Begins a stream: the fact that gives it, with its arguments.
-    pub(crate) fn open(&mut self, stream: u32, fact: &str, args: &[Value]) -> Fallible<()> {
-        if self.apart && tools::of_run(self.host, fact) {
-            return Err(of_run(fact));
-        }
+    /// Begins a stream of which a run that is worked out assumes the elements. Whether it did.
+    pub(crate) fn opens_as_assumed(
+        &mut self,
+        stream: u32,
+        fact: &str,
+        args: &[Value],
+    ) -> Fallible<bool> {
+        let host = self.host;
+        let of_program = |fact: &str| tools::from_program(host, fact).is_some();
         // In a run that is worked out, a stream that is assumed gives the elements
-        // of the list that is assumed for it, and the lines of a program are none,
-        // since no program is started.
+        // of the list that is assumed for it, and the lines of a program are none, as the
+        // elements of a pack that comes from a program, since no program is started.
         let given = match self.assumed_of_fact(fact, args)? {
             Some(Value::List(list)) => {
                 Some((0..list.len()).filter_map(|at| list.get(at)).collect())
@@ -2519,15 +2540,41 @@ impl<'a> Script<'a> {
                     ),
                 ));
             }
-            None if self.options.is_dry() && fact == "proc.lines" => Some(VecDeque::new()),
+            None if self.options.is_dry() && (fact == "proc.lines" || of_program(fact)) => {
+                Some(VecDeque::new())
+            }
             None if fact == "script.lines" && self.no_input() => Some(VecDeque::new()),
             None => None,
         };
-        if let Some(given) = given {
-            self.streams.push((stream, Source::Given(given)));
+        let is_given = given.is_some();
+        self.streams
+            .extend(given.map(|given| (stream, Source::Given(given))));
+        Ok(is_given)
+    }
+
+    /// Begins a stream: the fact that gives it, with its arguments.
+    pub(crate) fn open(&mut self, stream: u32, fact: &str, args: &[Value]) -> Fallible<()> {
+        if self.apart && tools::of_run(self.host, fact) {
+            return Err(of_run(fact));
+        }
+        if self.opens_as_assumed(stream, fact, args)? {
             return Ok(());
         }
+        let of_program = tools::from_program(self.host, fact).is_some();
         let source = match (fact, args) {
+            _ if of_program => {
+                let pack = tools::from_program(self.host, fact).map_or("", Pack::name);
+                let Some(program) = self.programs.iter().position(|of| of.pack() == pack) else {
+                    return Err(Failure::new(
+                        FailureCode::Refused,
+                        format!("this host has no program for {fact}"),
+                    ));
+                };
+                // As for a use of an action: what the script has written stands first.
+                let _ = io::stdout().flush();
+                let of = self.programs[program].open(fact, args, self.limits, &self.cwd)?;
+                Source::Asked { program, of }
+            }
             ("file.lines", [Value::Text(path), more @ ..]) => Source::File {
                 file: self.to_read(path)?.file,
                 lines: Lines::new(self.limits.text, replaces(more.first())),
@@ -2561,6 +2608,19 @@ impl<'a> Script<'a> {
         };
         self.streams.push((stream, source));
         Ok(())
+    }
+
+    /// Asks the program of a pack for the next element of a stream, where the stream is one of
+    /// that pack. What is given is how the stream has ended, where that is known without the
+    /// program.
+    fn asks_for_an_element(&mut self, id: u32, stream: u32) -> Option<Reply> {
+        let at = self.streams.iter().position(|(of, _)| *of == stream)?;
+        let Source::Asked { program, of } = self.streams[at].1 else {
+            return None;
+        };
+        let ended = self.programs[program].next(id, of, self.limits)?;
+        self.streams.remove(at);
+        Some(ended)
     }
 
     /// The next line of a stream; that it has ended; a failure; or nothing, where
@@ -2597,6 +2657,8 @@ impl<'a> Script<'a> {
             Source::Input { raw, .. } => self.stdin.next("the standard input", *raw),
             Source::Program { program, raw, .. } => self.started[*program].line_of(*raw),
             Source::Given(given) => Some(given.pop_front().map_or(Reply::Ended, Reply::Gave)),
+            // The program says it, and then it is the answer to what the run asked.
+            Source::Asked { .. } => None,
         };
         // A stream whose end or whose failure was told is over.
         if matches!(reply, Some(Reply::Ended | Reply::Failed(_))) {
@@ -2980,9 +3042,16 @@ impl<'a> Script<'a> {
     /// The loop answers such an action. Nothing where the run awaits it no longer:
     /// it was ended, and the action was given up.
     pub(crate) fn answer_outside(&mut self, id: u32, reply: Reply) {
-        let asked = |ask: &Ask| ask.id == id && matches!(ask.waits, Waits::Outside);
+        let asked =
+            |ask: &Ask| ask.id == id && matches!(ask.waits, Waits::Outside | Waits::Line { .. });
         if let Some(at) = self.asks.iter().position(asked) {
-            self.asks.remove(at);
+            let ask = self.asks.remove(at);
+            // A stream whose end or whose failure is told is over.
+            if let Waits::Line { stream, .. } = ask.waits
+                && !matches!(reply, Reply::Gave(_))
+            {
+                self.streams.retain(|(of, _)| *of != stream);
+            }
             self.answers.push_back((id, reply));
         }
     }
@@ -3394,8 +3463,9 @@ impl<'a> Script<'a> {
                 Some((_, Source::Input { .. })) => Reads::Input,
                 Some((_, Source::Program { program, .. })) => Reads::Program(*program),
                 Some((_, Source::File { .. })) => Reads::File(stream),
-                // What is given is never waited for.
-                Some((_, Source::Given(_))) | None => continue,
+                // What is given is never waited for, and the program of a pack is read all
+                // the while.
+                Some((_, Source::Given(_) | Source::Asked { .. })) | None => continue,
             };
             if !reads.contains(&from) {
                 reads.push(from);
@@ -3778,7 +3848,7 @@ impl<'a> Script<'a> {
             job.kill();
         }
         self.asks.clear();
-        self.streams.clear();
+        self.close_all();
         // The programs of packs end by the end of their input, and have a while for
         // it from here on, in which the rest is ended.
         pack_programs::begin_to_end(&mut self.programs);

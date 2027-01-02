@@ -227,7 +227,7 @@ mod tests {
                 Ok(other) => format!("{other:?}"),
                 Err(passed) => {
                     let event = passed.event.map(|(id, name)| (id.written(), name));
-                    format!("passed: {} {event:?} {:?}", passed.why, passed.call)
+                    format!("passed: {} {event:?} {:?}", passed.why, passed.of_number)
                 }
             });
         }
@@ -359,9 +359,9 @@ mod tests {
         assert!(told[1].starts_with("a [x\"0a0a"), "{told:?}");
         assert_eq!(
             told[2],
-            format!("{over} 300, and a text of the place has at most 200 None Some(3)")
+            format!("{over} 300, and a text of the place has at most 200 None Some(Call(3))")
         );
-        assert!(told[3].ends_with("None Some(4)"), "{told:?}");
+        assert!(told[3].ends_with("None Some(Call(4))"), "{told:?}");
         assert!(told[4].starts_with("Cancel"), "{told:?}");
         assert_eq!(told[5..], ["end"]);
         // The lengths are added up without a wrap, which would make these few.

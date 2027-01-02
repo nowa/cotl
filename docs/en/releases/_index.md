@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.6-alpha.7
+
+2 January 2027.
+
+### New in the tool
+
+- **A source can give streams** ([The protocol](../reference/serve.md#the-protocol)). A fact of its pack with `"stream": true` stands after the `in` of a `for` in a rule, and the host asks the source for one element after the other, so that neither holds more than it needs. `cotl run` does the same with the program of a pack ([Packs from a program](../reference/run.md#packs-from-a-program)). The other facts of such a pack are not there, as before.
+
 ## 0.2.6-alpha.6
 
 2 January 2027.

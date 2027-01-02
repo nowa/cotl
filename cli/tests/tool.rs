@@ -883,7 +883,7 @@ fn a_fact_of_a_pack_that_is_taken_for_a_source_is_told_with_the_reason() {
             ("env.json", &out(&cotl(&["describe", "pack", "env"]))),
         ],
     );
-    let source = "hint: it is of the pack `door`, which is read as the source of `cotl serve`, and a source gives no facts";
+    let source = "hint: it is of the pack `door`, which is read as the source of `cotl serve`, and of its facts a source gives streams alone";
     let house = format!(
         "{source}: the place `house` lists packs that were not given, and with `--pack clock.json` as well it is read as that of a host of its own (`cotl describe pack clock` prints such a file)\n"
     );
