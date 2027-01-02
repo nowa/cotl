@@ -85,7 +85,8 @@ flat([[[x, y] for y in b] for x in a])  # the pairs of two lists: there is one `
 - Only `f` and `re` touch a quote: after any other word stands a space, as in `return "a"`.
   There is no `r"…"` and no `b"…"`: a text in single quotes is taken as it is.
 - A pattern is RE2's, with the flags `(?i)`, `(?m)` and `(?s)`, and with `\pL`, a letter,
-  `\pN`, a number, and `\pZ`, a space of any script, as its classes of Unicode. It is no
+  `\pN`, a number, and `\pZ`, a space of any script, as its classes of Unicode. `\s`, `\d`
+  and `\w` go by ASCII: `[\s\pZ]` takes U+3000 as well, as `split` and `trim` do. It is no
   value: it stands on the right of `matches` or as an argument of `re.find`, `re.all`,
   `re.places` and `re.replace`, written there or under the name that a `let` of the file gives it. It has no
   group that looks ahead or behind, as `(?!…)` and `(?<=…)`, and no `\1`: match more widely

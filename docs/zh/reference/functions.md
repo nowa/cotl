@@ -10,7 +10,7 @@ description: "语言自带的全部函数：接受什么、返回什么、何时
 | `kind(x)` | 以字符串形式返回值的类型名称，如 `"text"`、`"list"` 等。 |
 | `lower(t)`、`upper(t)`、`trim(t)` | 将字符串转为全小写、全大写，或去除首尾空白字符。 |
 | `strip_prefix(t, prefix)`、`strip_suffix(t, suffix)` | 去掉字符串开头的 `prefix` 或末尾的 `suffix`，只去一次；没有这个前缀或后缀时原样返回。 |
-| `split(t, sep?, max?)`、`join(list, sep?)`、`lines(t)` | `split` 按分隔符 `sep` 切分字符串（省略 `sep` 时按连续空白切分，`sep` 为空串时拆为单字符列表）。指定 `max` 时最多分成这么多段，最后一段是剩余的全部文本。`max` 计的是段数而不是切分次数，因此最小为 2：直接写出更小的数会报 `bad_arguments`，运行时算出更小的数则以 `out_of_range` 失败。`join` 将列表各元素按 `text(x)` 规则转为字符串后拼接；`lines` 按行切分字符串（空字符串返回空列表 `[]`）。用于字节序列时见下文。 |
+| `split(t, sep?, max?)`、`join(list, sep?)`、`lines(t)` | `split` 按分隔符 `sep` 切分字符串（省略 `sep` 时按连续空白切分，空白以 Unicode 为准，比正则的 `\s` 范围大，见[值与运算符](values.md)；`sep` 为空串时拆为单字符列表）。指定 `max` 时最多分成这么多段，最后一段是剩余的全部文本。`max` 计的是段数而不是切分次数，因此最小为 2：直接写出更小的数会报 `bad_arguments`，运行时算出更小的数则以 `out_of_range` 失败。`join` 将列表各元素按 `text(x)` 规则转为字符串后拼接；`lines` 按行切分字符串（空字符串返回空列表 `[]`）。用于字节序列时见下文。 |
 | `replace(t, old, new, exactly?)` | 将字符串 `t` 中所有出现的子串 `old` 替换为 `new`。指定 `exactly` 时，实际处数与它不同就以 `bad_input` 失败。 |
 | `find(x, what, from?)` | `what` 第一次出现的位置：在文本和字节序列中找一段内容，在列表中找与它相等的元素，与 `in` 的找法相同。给出 `from` 时从该位置开始找，`from` 的数法与 `slice` 相同。无论 `from` 是多少，返回的位置都从 `x` 的开头算起，可以直接交给 `slice`。找不到时以 `not_there` 失败，`find(x, what) ?? none` 则得到 `none`。在文本中找空字符串、在字节序列中找 `x""`，以 `bad_input` 失败；在列表中它们是普通的元素。 |
 | `slice(x, from, to?)` | 截取字符串、字节序列或列表在半开区间 `[from, to)` 内的片段（省略 `to` 则截取至末尾）。下标规则与 `a[2]` 相同，负数从末尾倒数；超出首尾边界的下标自动钳位到首尾端点，`from >= to` 时返回空串、空的字节序列或空列表。因此 `slice` 绝不会因越界报 `not_there`：对不足 20 项的列表调用 `slice(xs, 0, 20)` 直接返回整个列表。 |

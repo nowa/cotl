@@ -7,6 +7,15 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.5-alpha.7
+
+2027 年 1 月 2 日。
+
+### 变更
+
+- **`cotl help run` 与 `cotl help try` 给出为两次调用分别写 `--assume` 的示例，** 并说明没有给值的调用会怎样。原来的文字说每个名称只能给一次，从 0.2.3 起这已不完整。
+- **参考写明了模式中的 `\s`、`\d` 与 `\w` 只按 ASCII 判断**（见[值](../reference/values.md)），而 `split` 与 `trim` 按 Unicode 的空白字符处理：要匹配全角空格（U+3000），写 `[\s\pZ]`。文件的行为不变。
+
 ## 0.2.5-alpha.6
 
 2027 年 1 月 2 日。
