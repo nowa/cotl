@@ -40,7 +40,7 @@ use crate::sys::{self, Hold, Signals};
 use crate::told;
 use crate::wire::{self, Frames, ToProcess};
 use crate::words::{self, Words};
-use crate::{Named, Told, files, replay};
+use crate::{Named, NamedBy, Told, files, replay};
 use std::fmt::Write as _;
 
 /// The options of `cotl run` that stand before the file.
@@ -604,13 +604,15 @@ fn at_place(options: &Options, file: &str, text: &str) -> Result<At, String> {
     };
     // A file that the line names is the script's to get right, and the finding stands
     // where the script names it. What the command line names is told by its path.
-    let by_line = |part: Option<&Part>, what: &str, path: &str, why: String| match part {
+    let by_line = |part: Option<&Part>, what: &str, path: &str, why: String, hint| match part {
         Some(part) => {
             let message = format!(
                 "the file `{}` cannot be taken as a {what}: {why}",
                 part.text
             );
-            shown(file, &part.error(Code::NotHere, message))
+            let mut finding = part.error(Code::NotHere, message);
+            finding.hint = Option::map(hint, str::to_owned);
+            shown(file, &finding)
         }
         None => format!("cotl run: {path}: {why}"),
     };
@@ -622,6 +624,7 @@ fn at_place(options: &Options, file: &str, text: &str) -> Result<At, String> {
                     "place",
                     path,
                     error.to_string(),
+                    None,
                 )
             })?;
             Some((path, text))
@@ -638,19 +641,21 @@ fn at_place(options: &Options, file: &str, text: &str) -> Result<At, String> {
         let (pack, text) = pack.map_err(|why| {
             let part = said.as_ref();
             let part = part.and_then(|said| crate::part_of_pack(Path::new(file), said, path));
-            by_line(part, "pack", path, why)
+            by_line(part, "pack", path, why, None)
         })?;
         programs.push(PackProgram::new(&pack, Path::new(path)));
         packs.push(pack);
         texts.push(text);
     }
-    let host = crate::host_with(place.as_ref().map(|(_, text)| text.as_str()), &packs);
+    let written = place.as_ref().map(|(_, text)| text.as_str());
+    let host = crate::host_named(written, &packs, NamedBy::of(options.place.is_some()));
     let host = host.map_err(|why| match &place {
         Some((path, _)) => by_line(
             said.as_ref().and_then(place_file),
             "place",
             path,
             why.to_string(),
+            why.hint(),
         ),
         // The packs do not go with this host or with one another.
         None => match said.as_ref().and_then(|said| said.packs.first()) {
@@ -4068,7 +4073,9 @@ pub(crate) fn serve(
         .map(|text| crate::pack_of_program(text).map_err(|error| error.to_string()))
         .collect();
     let host = packs.and_then(|packs| {
-        crate::host_with(shared.place.as_deref(), &packs).map_err(|error| error.to_string())
+        // The host that handed this over has taken the place, by who named it.
+        crate::host_named(shared.place.as_deref(), &packs, NamedBy::Person)
+            .map_err(|error| error.to_string())
     });
     let loaded = host.and_then(|host| {
         match load(&shared.known, &shared.text, &host, &mut Again(&shared.used)) {

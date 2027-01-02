@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.9-alpha.2
+
+3 January 2027.
+
+### New in the tool
+
+- **`--place FILE` on the command line may raise the limits** of `cotl run` and `cotl serve` ([From the command line](../reference/limits.md#from-the-command-line)): how long a text and a list may be, how long a file, how deep calls go, and how much is kept. Until now it could only lower them, and who had larger data had to build a host of their own. `cotl describe place run --json | head -1` writes a place to begin with. The first line of a script or of a file of rules, `place "FILE"`, still raises none, and the message says now who does.
+
 ## 0.2.8
 
 3 January 2027.

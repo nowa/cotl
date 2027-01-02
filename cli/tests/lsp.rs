@@ -296,6 +296,38 @@ fn the_diagnostics_of_a_document_are_the_findings_of_check() {
     assert_eq!(client.end(), (Some(0), String::new()));
 }
 
+/// A document is read at the place of its own line, which raises no limit: what may is in the
+/// message that an editor shows.
+#[test]
+fn a_document_raises_no_limit_by_its_line() {
+    let scratch = Scratch::new("raised");
+    let folder = std::fs::canonicalize(&scratch.0).expect("the folder is there");
+    let folder = folder.to_str().expect("a path of UTF-8").to_owned();
+    scratch.file(
+        "raised.json",
+        r#"{"place": "raised", "level": 3, "packs": ["out"], "limits": {"list": 1000001}}"#,
+    );
+    let text = "place \"raised.json\" lines knock\n";
+    scratch.file("rules.cotl", text);
+    let mut client = Client::start(&[]);
+    client.send(&format!(
+        r#"{{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {{"capabilities": {{}}, "rootUri": {}}}}}"#,
+        quoted(&format!("file://{folder}"))
+    ));
+    client.next();
+    let uri = format!("file://{folder}/rules.cotl");
+    client.open(&uri, text);
+    let said = client.diagnostics(&uri);
+    assert_eq!(said.len(), 1);
+    assert_eq!(
+        text_at(&said[0], &["message"]),
+        "the file `raised.json` cannot be taken as a place: the place has more than the place \
+         `serve` may have: `limits.list` 1000001, past 1000000\nhint: `--place FILE` on the \
+         command line may raise `limits`, and the line of a file may not"
+    );
+    client.end();
+}
+
 /// Invariant 2: putting in the fix of each error of a document is what `cotl check
 /// --fix` does.
 #[test]

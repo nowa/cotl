@@ -1179,6 +1179,12 @@ impl Place {
         self.limits
     }
 
+    /// The place with the limits of a text, a file, a list and the like of another.
+    pub(crate) fn with_limits_of(mut self, other: &Self) -> Self {
+        self.limits = other.limits;
+        self
+    }
+
     /// The hosts that it names, or nothing where it names none and every host is reached.
     pub(crate) fn hosts(&self) -> Option<&Hosts> {
         self.rare.as_ref()?.hosts.as_ref()

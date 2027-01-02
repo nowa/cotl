@@ -7,6 +7,14 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.9-alpha.2
+
+2027 年 1 月 3 日。
+
+### 工具新增
+
+- **命令行的 `--place FILE` 可以调高资源上限，** 适用于 `cotl run` 与 `cotl serve`（见[在命令行调整](../reference/limits.md#在命令行调整)）：单个文本与列表的大小、单个文件的大小、调用嵌套的层数，以及保留值的总大小。此前只能调低，处理更大的数据就要编写自己的宿主。`cotl describe place run --json | head -1` 输出的挂载点可以作为修改的起点。脚本或规则文件首行的 `place "FILE"` 仍然不能调高上限，报错现在会说明应当怎样做。
+
 ## 0.2.8
 
 2027 年 1 月 3 日。

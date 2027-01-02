@@ -25,7 +25,7 @@ cotl run [--dry-run [--assume NAME=VALUE]…] [--trace] [--place FILE]
 - `--trace`：在每次调用宿主动作前向标准错误打印 `FILE:LINE: CALL`。
 - `--record FILE`：把本次运行向机器提出的每个请求和得到的应答写入 `FILE`，见[录制与重放](run.md#录制与重放)。
 - `--replay FILE`：根据这样的文件把运行重做一遍。重放不对外执行任何操作；脚本后面不能再写参数，参数取自录制文件。
-- `--place FILE`：使用自定义挂载点 JSON 文件收紧脚本允许访问的能力子集。
+- `--place FILE`：在自定义挂载点 JSON 文件定义的挂载点上运行脚本。它只能挂载 `run` 的一部分能力，但可以[调高资源上限](limits.md#在命令行调整)。
 - `--pack FILE`：挂载[由外部程序提供的能力包](run.md#由外部程序提供的能力包)，包文件用 `program` 字段写明程序；有几个包就写几次。
 
 ### `cotl serve`

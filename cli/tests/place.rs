@@ -234,6 +234,28 @@ fn a_line_that_says_otherwise_than_the_command_line_is_not_read() {
     );
 }
 
+/// The limits of a place that may be of another host are for that host to judge: a program
+/// that embeds cotl may give its files more than this tool does.
+#[test]
+fn the_limits_of_another_host_are_no_finding() {
+    let scratch = Scratch::new("own");
+    scratch.file("door.json", DOOR);
+    for (name, packs, line) in [
+        ("own", "door", "place \"own.json\" pack \"door.json\"\n"),
+        ("bare", "out", "place \"bare.json\"\n"),
+    ] {
+        scratch.file(
+            &format!("{name}.json"),
+            &format!(
+                r#"{{"place": "{name}", "level": 3, "packs": ["{packs}"], "limits": {{"text": 1073741824, "list": 50000000}}}}"#
+            ),
+        );
+        let file = scratch.file(&format!("{name}.cotl"), line);
+        let checked = cotl(&["check", &file]);
+        assert_eq!(out(&checked), "ok: 1 file\n");
+    }
+}
+
 #[test]
 fn a_line_that_names_what_the_tool_cannot_take_is_a_finding_of_the_file() {
     let scratch = Scratch::new("cannot");
@@ -244,6 +266,16 @@ fn a_line_that_names_what_the_tool_cannot_take_is_a_finding_of_the_file() {
     scratch.file(
         "fails.json",
         r#"{"place": "fails", "level": 3, "packs": ["out", "script"], "only": ["out.*", "script.fail"]}"#,
+    );
+    // A pack that a program does for `cotl run`, and a place with a higher limit than the
+    // tool has.
+    scratch.file(
+        "tool.json",
+        r#"{"pack": "tool", "version": 1, "program": ["x"], "actions": [{"name": "tool.go"}]}"#,
+    );
+    scratch.file(
+        "raised.json",
+        r#"{"place": "raised", "level": 3, "packs": ["out"], "limits": {"list": 1000001}}"#,
     );
     // A place whose error names a text with a line feed in it.
     scratch.file(
@@ -265,6 +297,21 @@ fn a_line_that_names_what_the_tool_cannot_take_is_a_finding_of_the_file() {
             "place \"fails.json\" pack \"door.json\"\n",
             vec![
                 "1:7 not_here the file `fails.json` cannot be taken as a place: the place has more than the place `serve` may have: it mounts `script.fail`",
+            ],
+        ),
+        // The line raises no limit of a place of `cotl run` and of `cotl serve`.
+        (
+            "raised-run.cotl",
+            "place \"raised.json\" pack \"tool.json\"\n",
+            vec![
+                "1:7 not_here the file `raised.json` cannot be taken as a place: the place has more than the place `run`: `limits.list` 1000001, past 1000000",
+            ],
+        ),
+        (
+            "raised.cotl",
+            "place \"raised.json\" lines knock\n",
+            vec![
+                "1:7 not_here the file `raised.json` cannot be taken as a place: the place has more than the place `serve` may have: `limits.list` 1000001, past 1000000",
             ],
         ),
         (

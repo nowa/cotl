@@ -25,7 +25,7 @@ Runs `FILE` as a Level 3 script. Options before `FILE` belong to `cotl run`; eve
 - `--trace`: prints `FILE:LINE: CALL` to stderr before each host call executes.
 - `--record FILE`: writes what the run asks of the machine and what it is answered to `FILE`, as [A recording and its replay](run.md#a-recording-and-its-replay) says.
 - `--replay FILE`: does the run again from such a file. Nothing is done outside, and no word stands behind the script: its arguments are in the recording.
-- `--place FILE`: restricts the script to a custom JSON place that mounts a subset of `run`.
+- `--place FILE`: runs the script at the place of a JSON file, which mounts a part of what `run` does and may [raise its limits](limits.md#from-the-command-line).
 - `--pack FILE`: mounts the actions of a pack whose file names a `program`, as [Packs from a program](run.md#packs-from-a-program) says. It is given once for each pack.
 
 ### `cotl serve`

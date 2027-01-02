@@ -52,7 +52,24 @@ description: "文件、值与运行在各级别下的资源上限。"
 | `calls` | 不限 | 10,000 |
 | `parallel` | 64 | 64 |
 
-其余各项与上文的默认值相同。`--place FILE` 可以调低其中任何一项，但不能调高；唯一的例外是 `cotl serve` 接受省略 `units` 与 `calls` 的挂载点。如果需要更高的上限，就要编写自己的宿主，见[嵌入](../design/embedding.md)。
+其余各项与上文的默认值相同。
+
+### 在命令行调整
+
+命令行的 `--place FILE` 可以调低或调高 `limits` 中的每一项，且不另设最大值。先输出完整的挂载点，再修改其中的数值：
+
+```sh
+cotl describe place run --json | head -1 > big.json
+# 把 big.json 中 limits 的 text 改为 1073741824
+cotl run --place big.json script.cotl
+```
+
+- **从完整的挂载点开始修改。** `limits` 中没有写出的项取上文的默认值，不取 `cotl run` 的值。例如只写 `{"text": 1073741824}` 时，单个列表最多只能有 100,000 个元素。
+- **规则要一并调高 `units`。** 规则使用 `cotl describe place serve --json` 输出的挂载点。规则接收和处理数据都计入步数，`units` 与 `calls` 也可以设为任意数值，第 3 级时可以省略。
+- **写在命令行，不要写在文件首行。** 首行的 `place "FILE"` 不能把 `limits` 调高到 `cotl run` 或 `cotl serve` 的值以上。首行不写，或写 `place run`、`place serve`，运行时再加上 `--place big.json`；编辑器和 `cotl check` 平时不需要这个文件。
+- **`parallel` 不能调高，** 也不能多挂载名称。需要更多时，编写自己的宿主，见[嵌入](../design/embedding.md)。
+
+工具自身的固定上限不随挂载点改变：读取单个文件最多 64 MiB，包括 cotl 文件、能力包与挂载点文件，所以 `limits.file` 调到 64 MiB 以上没有作用；[录制](run.md#录制与重放)中的一行最多 256 MiB。
 
 ## 步数单位的计量方式
 
