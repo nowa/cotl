@@ -11,7 +11,7 @@
 
 use super::Finder;
 use crate::finding::{Code, Found};
-use crate::span::{Lines, Span};
+use crate::span::Span;
 use crate::tables::HashMap;
 use crate::tree::{Action, Block, Else, File, ItemKind, Step, StepKind, Then};
 
@@ -59,7 +59,6 @@ impl<'a> Finder<'a> {
         if losers.is_empty() {
             return;
         }
-        let lines = Lines::new(self.source);
         for item in &file.items {
             let ItemKind::Action(action) = &item.kind else {
                 continue;
@@ -68,7 +67,7 @@ impl<'a> Finder<'a> {
             let Some(Loses { user, at }) = losers.get(name).copied() else {
                 continue;
             };
-            let line = lines.position(at.start).line;
+            let line = self.lines.position(at.start).line;
             let user = user.map_or_else(|| "the rule".to_owned(), |user| format!("`{user}`"));
             // An action that stands twice in the file is an error of it, and is told of
             // once here.

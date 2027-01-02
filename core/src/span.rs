@@ -4,6 +4,8 @@
 //! and an editor work with lines and columns, so a finding is given in those: [`Lines`]
 //! turns the one into the other.
 
+use std::cell::OnceCell;
+
 /// Where a step stands: its file, by the name under which the file was loaded, and its
 /// line, from 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,15 +76,31 @@ impl std::fmt::Display for Position {
     }
 }
 
-/// The starts of the lines of a text, to turn an offset into a line and a column.
+/// The starts of the lines of a text, to turn an offset into a line and a column. They are
+/// looked for when the first offset is asked for: most texts have nothing to be told of.
 #[derive(Debug)]
 pub(crate) struct Lines<'a> {
     source: &'a str,
-    starts: Vec<u32>,
+    starts: OnceCell<Vec<u32>>,
 }
 
 impl<'a> Lines<'a> {
     pub(crate) fn new(source: &'a str) -> Self {
+        let starts = OnceCell::new();
+        Self { source, starts }
+    }
+
+    /// The text whose lines they are.
+    pub(crate) fn source(&self) -> &'a str {
+        self.source
+    }
+
+    /// The offset at which each line begins.
+    pub(crate) fn starts(&self) -> &[u32] {
+        self.starts.get_or_init(|| Self::looked_for(self.source))
+    }
+
+    fn looked_for(source: &str) -> Vec<u32> {
         const ONES: u64 = u64::MAX / 0xff;
         const LOW: u64 = 0x7f * ONES;
         let mut starts = vec![0];
@@ -102,22 +120,15 @@ impl<'a> Lines<'a> {
                 starts.push((before + at) as u32 + 1);
             }
         }
-        Self { source, starts }
-    }
-
-    /// The offset at which each line begins.
-    pub(crate) fn starts(self) -> Vec<u32> {
-        self.starts
+        starts
     }
 
     /// The line and the column of an offset. An offset past the end is the end.
     pub(crate) fn position(&self, offset: u32) -> Position {
         let offset = (offset as usize).min(self.source.len());
-        let line = self
-            .starts
-            .partition_point(|&start| start as usize <= offset)
-            - 1;
-        let start = self.starts[line] as usize;
+        let starts = self.starts();
+        let line = starts.partition_point(|&start| start as usize <= offset) - 1;
+        let start = starts[line] as usize;
         // An offset inside a character counts as the character it is in.
         let column = self.source.as_bytes()[start..offset]
             .iter()
@@ -132,9 +143,8 @@ impl<'a> Lines<'a> {
     #[cfg(test)]
     pub(crate) fn line(&self, line: u32) -> &'a str {
         let at = line as usize - 1;
-        let start = self.starts[at] as usize;
-        let end = self
-            .starts
+        let start = self.starts()[at] as usize;
+        let end = (self.starts())
             .get(at + 1)
             .map_or(self.source.len(), |&next| next as usize);
         self.source[start..end].trim_end_matches(['\n', '\r'])
@@ -166,6 +176,15 @@ mod tests {
         assert_eq!(lines.line(3), "");
     }
 
+    /// A text of which nothing is told is not gone through for its lines.
+    #[test]
+    fn the_lines_are_looked_for_once_a_place_is_asked_for() {
+        let lines = Lines::new("a\nb");
+        assert!(lines.starts.get().is_none());
+        assert_eq!(lines.position(2), Position { line: 2, column: 1 });
+        assert_eq!(lines.starts.get().map(Vec::len), Some(2));
+    }
+
     /// The lines begin behind the line feeds, wherever these stand among the eight bytes
     /// that are looked at together, and behind no byte that is like one.
     #[test]
@@ -190,7 +209,7 @@ mod tests {
                 .filter(|(_, byte)| *byte == b'\n');
             let mut wanted = vec![0];
             wanted.extend(feeds.map(|(at, _)| at as u32 + 1));
-            assert_eq!(Lines::new(&source).starts, wanted, "{source:?}");
+            assert_eq!(Lines::new(&source).starts(), wanted, "{source:?}");
         }
     }
 

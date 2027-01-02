@@ -47,22 +47,20 @@ impl Untyped {
     }
 
     /// What is told of a file, in the order of its text.
-    pub(crate) fn told(self, source: &str) -> Vec<Found> {
+    pub(crate) fn told(self, lines: &Lines<'_>) -> Vec<Found> {
         let mut told = Vec::new();
-        let mut lines = None;
         for (name, Given { kind, mut refused }) in self.of {
             let (Some(kind), Some(first)) = (kind, refused.iter().map(|one| one.span.start).min())
             else {
                 told.append(&mut refused);
                 continue;
             };
-            let lines = lines.get_or_insert_with(|| Lines::new(source));
             let line = lines.position(first).line;
             let times = match refused.len() {
                 1 => format!("on line {line}"),
                 more => format!("{more} times, first on line {line}"),
             };
-            let param = name.of(source);
+            let param = name.of(lines.source());
             let message = format!(
                 "`{param}` is a text, since the head names no type for it, and is given {} {times}",
                 kind.with_article()

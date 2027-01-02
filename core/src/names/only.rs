@@ -13,7 +13,7 @@ use std::rc::Rc;
 use super::{Exports, Finder, Unit};
 use crate::finding::{Code, Found};
 use crate::host::{Mounted, nearest_within};
-use crate::span::{Lines, Span};
+use crate::span::Span;
 use crate::tables::{HashMap, HashSet};
 use crate::token::is_word;
 use crate::tree::Only;
@@ -489,10 +489,9 @@ impl<'a> Finder<'a> {
             units[of as usize].push(at as u32);
             index.insert(*unit, at as u32);
         }
-        let lines = Lines::new(self.source);
         let mut uses = Vec::new();
         for (unit, start, name) in noted.place {
-            let line = lines.position(start).line;
+            let line = self.lines.position(start).line;
             uses.push((index.get(&unit), Uses::Place { line, name }));
         }
         for (unit, file, number) in noted.others {

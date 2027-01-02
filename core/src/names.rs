@@ -34,7 +34,7 @@ use crate::head::ActionHead;
 use crate::host::{Host, Mounted, nearest_within};
 use crate::pack::{Answer, Event, Fact, Schema};
 use crate::reads::Declaration;
-use crate::span::Span;
+use crate::span::{Lines, Span};
 use crate::token::is_word;
 use crate::tree::{
     Action, Example, Field, File, Function, FunctionBody, Item, ItemKind, Key, ModifierKind, Name,
@@ -203,14 +203,14 @@ pub(crate) fn exports(file: &File, records: &Records, used: &[Used<'_>]) -> Expo
 /// uses something that is of the run, and who uses what in it.
 pub(crate) fn find<'a>(
     file: &'a File,
-    source: &'a str,
+    lines: &'a Lines<'a>,
     host: &'a Host,
     used: &'a [Used<'a>],
     records: &'a Records,
     found: Vec<Found>,
     near: &mut u64,
 ) -> (Vec<Found>, Held, OfRun, only::Reach) {
-    let mut finder = Finder::new(source, host, used, records, found);
+    let mut finder = Finder::new(lines, host, used, records, found);
     finder.near = *near;
     finder.collect(file);
     let after = stood_after(file);
@@ -220,7 +220,7 @@ pub(crate) fn find<'a>(
         }
         finder.item(file, after, item);
     }
-    for told in std::mem::take(&mut finder.untyped).told(source) {
+    for told in std::mem::take(&mut finder.untyped).told(lines) {
         finder.found.keep(told);
     }
     finder.unfit_heads(file);
@@ -326,6 +326,7 @@ enum Called<'a> {
 
 struct Finder<'a> {
     source: &'a str,
+    lines: &'a Lines<'a>,
     host: &'a Host,
     level: u8,
     found: Kept,
@@ -404,7 +405,7 @@ struct Finder<'a> {
 
 impl<'a> Finder<'a> {
     fn new(
-        source: &'a str,
+        lines: &'a Lines<'a>,
         host: &'a Host,
         used: &'a [Used<'a>],
         records: &'a Records,
@@ -413,7 +414,8 @@ impl<'a> Finder<'a> {
         Self {
             records,
             declared: HashSet::default(),
-            source,
+            source: lines.source(),
+            lines,
             host,
             used,
             level: host.place().level,
