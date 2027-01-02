@@ -129,6 +129,48 @@ fn a_block_is_its_lines_without_its_margin() {
     }
 }
 
+/// A carriage return ends a line with the line feed behind it, and is a character of its line
+/// without one: so at the end of a file as well.
+#[test]
+fn a_carriage_return_at_the_end_of_a_file_ends_no_line() {
+    let messages = |source: &str| -> Vec<(String, u32)> {
+        let told = told(source).into_iter();
+        told.map(|finding| (finding.message, finding.bytes.0))
+            .collect()
+    };
+    for quotes in ["\"\"\"", "'''", "f\"\"\"", "f'''", "re\"\"\""] {
+        for behind in ["", " ", "b", "\r", "\\"] {
+            let source = format!("let a = {quotes}{behind}");
+            let returned = messages(&format!("{source}\r"));
+            // As where any other character stands there.
+            assert_eq!(returned, messages(&format!("{source}b")), "{source:?}");
+            assert!(!returned.is_empty(), "{source:?}");
+        }
+    }
+}
+
+/// A file may end anywhere, as one that is being written does, and it is told of.
+#[test]
+fn a_file_that_ends_anywhere_is_read() {
+    let whole = "let a = f\"\"\" \n  é{1} \\\n  {{{\"b\"}\\n\n\n    c\"\"\"\"\nlet b = '''\n  x\n '''\nlet c = re\"\"\"a\"\"\"\nlet d = \"\"\"d\"\"\"\n";
+    for line_end in ["\n", "\r\n", "\r"] {
+        let whole = whole.replace('\n', line_end);
+        for (at, _) in whole.char_indices() {
+            for end in [
+                "", "\r", "\n", "\\", "\\\r", "{", "{\r", "\"\"\"\r", "'''\r",
+            ] {
+                let source = format!("{}{end}", &whole[..at]);
+                for finding in told(&source) {
+                    // It stands in the file, between two characters of it.
+                    let (start, end) = finding.bytes;
+                    let part = source.get(start as usize..end as usize);
+                    assert!(part.is_some(), "{source:?}\n{finding:?}");
+                }
+            }
+        }
+    }
+}
+
 /// What a value of several lines is where its braces stand.
 #[test]
 fn a_value_of_several_lines_stands_where_its_braces_stand() {

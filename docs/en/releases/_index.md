@@ -7,6 +7,14 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.8-alpha.4
+
+3 January 2027.
+
+### Mended
+
+- **A file may end with a carriage return on the line where a text block begins.** `let a = """` with that character behind it, as the last one of the file, ended the program of the host, and a file could do that to any host since 0.2.3. It is told of now as anything else that stands behind the first quotes ([Texts of several lines](../guide/language.md#texts-of-several-lines)).
+
 ## 0.2.8-alpha.2
 
 2 January 2027.
