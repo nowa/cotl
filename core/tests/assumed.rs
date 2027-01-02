@@ -377,6 +377,9 @@ fn a_call_before_an_equals_sign_is_taken_whole() {
         ("=1", None),
         ("n", None),
         ("", None),
+        ("n =1", Some(("n ", "1"))),
+        ("fails shop.buy=1", None),
+        ("fails shop.buy(1)=1", None),
     ] {
         assert_eq!(name_and_value(word), parts, "{word}");
     }
@@ -571,6 +574,26 @@ fn a_command_gives_a_failure_by_the_same_words() {
     assert_eq!(
         Assumed::read(&wrong, &host).expect_err("no such name"),
         "`shop.bye` cannot fail: the place `counter` has no action and no fact of that name"
+    );
+}
+
+/// Within the record of what is given a failure has a name with a space. A text that looks so, or a
+/// key that is computed, is a key as any other, which names nothing.
+#[test]
+fn a_key_that_looks_like_a_failure_is_none() {
+    holds(
+        "let price = shop.price(\"x\")
+example price given {\"shop.price\": 1, \"fails note\": 2} gives 1
+example price given {\"fails shop.price\": \"gone\", \"shop.price\": 1} gives 1
+example price given {(\"fails \" + \"shop.price\"): \"gone\", \"shop.price\": 1} gives 1
+example price given {\"fails shop.price\": 2, shop: {price: fails \"gone\"}} fails \"gone\"
+example price given {(\"shop.\" + \"price\"): 1, \"fails note\": 2} gives 1
+example price given {\"fails shop.price(\\\"x\\\")\": \"gone\", \"shop.price\": 1} gives 1
+action main() { return shop.price(\"x\") }
+example {\"shop.price\": 1, \"fails note\": 2} gives []
+on bell { shop.buy text(event.of) }
+example {event: {of: 1}, \"fails bell\": 2} gives [\"shop.buy\"]
+",
     );
 }
 

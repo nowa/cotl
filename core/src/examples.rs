@@ -15,10 +15,10 @@ use crate::tables::{HashMap, HashSet};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
-use crate::assumed::{Assumed, given_name};
+use crate::assumed::{Assumed, given_name, is_failing};
 use crate::failure::{Failure, FailureCode, Fallible, Work};
 use crate::finding::{Code, Finding, Found};
-use crate::form::{Form, Rule};
+use crate::form::{FieldKey, Form, Node, Rule};
 use crate::host::{Host, Mounted};
 use crate::names::{NEAR_WORK, listed};
 use crate::pack::{Kinds, Limits, Schema};
@@ -198,6 +198,30 @@ impl<'r> Said<'r> {
         let parts: Vec<&str> = name.split('.').collect();
         named(self.record, &parts).cloned().map(Ok)
     }
+}
+
+/// What an example is given, without the keys that only look like the name of a failure. A failure
+/// has a name that is written down for it, and any other key that looks so was computed, or is a
+/// text of the file. It names no fact and no action, as no name has a space.
+fn as_given(given: Record, loaded: &Loaded, number: u32) -> Record {
+    if !given.iter().any(|(name, _)| is_failing(name.as_str())) {
+        return given;
+    }
+    let form = loaded.main();
+    let (_, row) = &form.lets[number as usize];
+    let Node::Record(fields) = &form.nodes[row.value as usize] else {
+        return given;
+    };
+    let fails = |said: &Text| {
+        (fields.iter()).any(|(key, _)| matches!(key, FieldKey::Name(name) if name == said))
+    };
+    let mut kept = Record::default();
+    for (name, value) in given.iter() {
+        if !is_failing(name.as_str()) || fails(name) {
+            kept.set(name.clone(), value.clone());
+        }
+    }
+    kept
 }
 
 /// Works a run of an action out: no action is used. Each call gives what is given
@@ -1155,7 +1179,7 @@ fn not_held(
                 .compute_number(number as usize, units, &mut nothing, zone)
                 .value
             {
-                Ok(Value::Record(given)) => Some(given),
+                Ok(Value::Record(given)) => Some(as_given(given, loaded, number)),
                 Ok(other) => {
                     bad(format!(
                         "what the example is given is a record, and this is {}",
@@ -1240,7 +1264,7 @@ fn not_held(
         };
         let given = loaded.compute_number(example.given as usize, units, &mut nothing, zone);
         let given = match given.value {
-            Ok(Value::Record(given)) => given,
+            Ok(Value::Record(given)) => as_given(given, loaded, example.given),
             Ok(other) => {
                 bad(format!(
                     "what the example is given is a record, and this is {}",

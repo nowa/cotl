@@ -102,6 +102,11 @@ impl RuleFacts for ByRule<'_> {
     fn act(&mut self, by: Asker, act: &Act<'_>) -> Option<Fallible<Value>> {
         Facts::act(self.asked_by(by), act)
     }
+
+    /// C has no word for a call that outlasts its host.
+    fn may_outlast(&self) -> bool {
+        false
+    }
 }
 
 /// A record that is given to C, field by field.
@@ -152,7 +157,9 @@ impl Said {
 }
 
 fn answered(event: Value, name: &str, answer: Option<Record>, missed: Missed) -> Said {
-    let mut said = Said::of("answer").with("event", event).text("name", name);
+    let mut said = Said::of("answer")
+        .where_some("event", event)
+        .text("name", name);
     if let Some(answer) = answer {
         let mut with = Record::default();
         for (name, value) in answer.iter() {
@@ -272,7 +279,7 @@ impl Ruled {
             } => {
                 let said = Said::of("ended").number("run", run).rule(rule);
                 match how {
-                    Ended::Done => said.text("how", "done").with("gives", gave),
+                    Ended::Done => said.text("how", "done").where_some("gives", gave),
                     Ended::Failed(failure) => {
                         let said = said.text("how", "failed");
                         said.with("failure", value_of_failure(&failure))

@@ -840,7 +840,8 @@ pub trait RuleFacts {
 
     /// A use of an action that the host may do at once, as [`Facts::act`] says. With `None`
     /// it is told of by [`Output::Call`], as every use is at a host that does not give this
-    /// method. A call that outlasts the host is never done at once.
+    /// method. A call that outlasts the host is never done at once: [`RuleFacts::outlasts`] is
+    /// asked first, and this is not asked for one.
     ///
     /// Before an action is done the host has the state of what was set by then, and of a run
     /// that it wrote down. So where a state is to be given, it comes first, as
@@ -851,17 +852,28 @@ pub trait RuleFacts {
     }
 
     /// Whether this call outlasts the host (RFC 0017, "A call that outlasts its host").
-    /// It is asked before each call, and once more after a start for a call that a run
-    /// waits for still. A host says so only where a later one finds out, by the ticket,
+    /// It is asked before each call, once more where [`RuleFacts::act`] did not do it at once,
+    /// and after a start for a call that a run waits for still. A host says so only where a later one finds out, by the ticket,
     /// whether the call was begun and how it ended. One that does not take the question
     /// has said no.
     fn outlasts(&mut self, by: Asker, action: &str, args: &Record) -> bool {
         let _ = (by, action, args);
         false
     }
+
+    /// Whether [`RuleFacts::outlasts`] may ever say yes. Where it does not, it is not asked
+    /// before a call that may be done at once: what it is given would be made for nothing.
+    #[doc(hidden)]
+    fn may_outlast(&self) -> bool {
+        true
+    }
 }
 
 impl<T: Facts + ?Sized> RuleFacts for T {
+    fn may_outlast(&self) -> bool {
+        false
+    }
+
     fn fact(&mut self, _: Asker, name: &str, args: &[Value]) -> Fallible<Value> {
         Facts::fact(self, name, args)
     }
@@ -901,6 +913,9 @@ impl Facts for Desk<'_> {
     /// that one, and the host is asked behind the state, [`Rules::next_output`].
     fn act(&mut self, act: &Act<'_>) -> Option<Fallible<Value>> {
         if self.gives_states && state_changed(self.is_kept, self.stores) {
+            return None;
+        }
+        if self.facts.may_outlast() && self.facts.outlasts(self.by, act.action(), &act.args()) {
             return None;
         }
         self.facts.act(self.by, act)
@@ -2768,7 +2783,7 @@ impl Rules {
                 );
                 // Where a state stands before the call, the host was not asked for it, as
                 // `Desk::act` says.
-                self.asks_later = ticket.is_none() && self.out.len() > before;
+                self.asks_later = !outlasts && self.out.len() > before;
                 self.out.push_back(Output::Call {
                     number,
                     run: going.id,

@@ -175,7 +175,7 @@ fn a_rule_does_its_actions_at_once() {
             r#"{kind: "began", run: 1, rule: 1, event: 7}"#,
             "hp.add 3, why none 0",
             "show \"ace 3 3\"",
-            r#"{kind: "ended", run: 1, rule: 1, how: "done", gives: none}"#,
+            r#"{kind: "ended", run: 1, rule: 1, how: "done"}"#,
         ]
     );
 }
@@ -210,7 +210,7 @@ fn a_call_that_is_done_later_is_asked_for() {
         w.rest(),
         [
             "show \"four\"",
-            r#"{kind: "ended", run: 1, rule: 1, how: "done", gives: none}"#
+            r#"{kind: "ended", run: 1, rule: 1, how: "done"}"#
         ]
     );
     // It was answered, and what comes after that is passed over, whatever it is.
@@ -239,10 +239,7 @@ fn a_state_comes_before_the_action_behind_it() {
     assert!(w.game.said.is_empty());
     assert_eq!(
         w.rest(),
-        [
-            "show 1",
-            r#"{kind: "ended", run: 1, rule: 1, how: "done", gives: none}"#
-        ]
+        ["show 1", r#"{kind: "ended", run: 1, rule: 1, how: "done"}"#]
     );
     // A host that starts with the state goes on from it.
     let state = keep.get_str("state").expect("a state").clone();
@@ -314,6 +311,20 @@ fn an_event_that_is_awaited_is_answered() {
     assert!(
         all.iter().any(|said| said.contains("give_up"))
             && all.iter().any(|said| said.contains("stopped")),
+        "{all:?}"
+    );
+}
+
+/// An event need not have a name of its own, and the answer to one without says none.
+#[test]
+fn an_answer_has_no_field_for_what_its_event_lacks() {
+    let mut w = rules("on may => allow()\n");
+    let asked = w.event(r#"{name: "may", fields: {n: 4}, awaited: true}"#, 0);
+    assert_eq!(shown(&done(asked)), "true");
+    let all = w.rest();
+    let answer = all.iter().find(|said| said.contains(r#"kind: "answer""#));
+    assert!(
+        answer.is_some_and(|answer| !answer.contains("event")),
         "{all:?}"
     );
 }

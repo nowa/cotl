@@ -7,6 +7,17 @@ description: "What changed in cotl, version by version."
 
 Every version is a commit of the [repository](https://github.com/nowa/cotl), and `cotl version` prints the one that you have. What stays the same from version to version, and what may still change, is on the page [Compatibility](compatibility.md).
 
+## 0.2.6-alpha.8
+
+2 January 2027.
+
+### Mended
+
+- **A key that looks like a failure** ([Examples](../reference/files.md#examples)). In what an example is given, a text such as `"fails note"` is a key as any other again, as up to 0.2.3. In 0.2.4 and 0.2.5 it was taken for the failure of `note`, so that an example which had held could be told as wrong. `--assume 'fails NAME=VALUE'` is refused, and a failure is given as `--assume 'NAME=fails VALUE'`.
+- **A call that outlasts its host** is never done at once, where a host in Rust has both `RuleFacts::act` and `RuleFacts::outlasts`. The second is asked first. Before, the call could be done without the state that holds its run.
+- **What a rule gives to a program in C.** As `cotl.h` says, a field that says nothing is not there: `gives` is left out of an `ended` where the run gave nothing, and was `none` there.
+- **Several bars in a part of a `match`,** as `1 ||| 2`, are told as one mistake, and its fix puts one `|` in their place. Before, the fix of `cotl check` and of the editor left `||` where three or more stood together.
+
 ## 0.2.6-alpha.7
 
 2 January 2027.
@@ -214,7 +225,7 @@ The entries of the versions below have each change in full.
 
 ### New in the hosts
 
-- **Each release has the library for programs in C** ([cotl in a C program](../design/c.md#the-library)): an archive `cotl-c-VERSION-TARGET` for Linux and macOS, each on both processors, and for Windows on x86_64, with `cotl.h`, the shared and the static library, and a `cotl.pc` for `pkg-config`.
+- **Each release has the library for programs in C** ([cotl in a C program](../design/c.md#the-library)): an archive `cotl-c-VERSION-TARGET` for Linux and macOS, each on both processors, and for Windows on x86_64, with `cotl.h` and the shared and the static library. Those for Linux and macOS have a `cotl.pc` for `pkg-config` as well.
 
 ## 0.2.4-alpha.4
 

@@ -248,11 +248,18 @@ impl Parser<'_> {
                 Kind::Word if self.is_word(0, "or") => Some("or"),
                 _ => return Ok(Cases::These(all)),
             };
-            self.bump();
+            let mut span = self.bump().span;
             if let Some(shown) = shown {
+                // A row of bars is one `|` as well: with the first two alone replaced, the bar
+                // that stands there and the next would be `||` again.
+                while shown == "||"
+                    && matches!(self.peek().kind, Kind::Mark(Mark::OrOr | Mark::Bar))
+                {
+                    span.end = self.bump().span.end;
+                }
                 let fix = if shown == "," { " |" } else { "|" };
                 let message = format!("`{shown}` between what a part fits is `|`");
-                self.found(Found::syntax(token.span, message).fix(fix));
+                self.found(Found::syntax(span, message).fix(fix));
             }
             all.push(self.case()?);
         }

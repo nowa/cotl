@@ -1132,23 +1132,27 @@ impl AtOnce {
 
     fn rest(&mut self, rules: &mut Rules, now: Now) -> Vec<String> {
         while let Some(output) = rules.next_output(self) {
-            self.0.push(match output {
-                Output::Call {
-                    number, run, args, ..
-                } => {
-                    rules.call_ended(number, Ok(Value::None), now);
-                    format!(
-                        "{run}: call {}",
-                        args.get_str("text").expect("a text").written()
-                    )
-                }
-                Output::Began { run, .. } => format!("{run}: begins"),
-                Output::Ended { run, .. } => format!("{run}: ended"),
-                Output::Keep { .. } => "keep".to_owned(),
-                other => panic!("{other:?}"),
-            });
+            self.0.push(Self::says(rules, output, now));
         }
         std::mem::take(&mut self.0)
+    }
+
+    fn says(rules: &mut Rules, output: Output, now: Now) -> String {
+        match output {
+            Output::Call {
+                number, run, args, ..
+            } => {
+                rules.call_ended(number, Ok(Value::None), now);
+                format!(
+                    "{run}: call {}",
+                    args.get_str("text").expect("a text").written()
+                )
+            }
+            Output::Began { run, .. } => format!("{run}: begins"),
+            Output::Ended { run, .. } => format!("{run}: ended"),
+            Output::Keep { .. } => "keep".to_owned(),
+            other => panic!("{other:?}"),
+        }
     }
 }
 
@@ -1178,6 +1182,71 @@ fn an_action_that_the_host_does_at_once() {
     );
     // For the one that is done later as well it is asked once.
     assert_eq!(host.1, 6);
+}
+
+/// The same host, of which each call with the text `long` outlasts it.
+#[derive(Default)]
+struct WithLong(AtOnce);
+
+impl RuleFacts for WithLong {
+    fn fact(&mut self, _: Asker, name: &str, _: &[Value]) -> cotl_core::Fallible<Value> {
+        panic!("no fact `{name}`")
+    }
+
+    fn act(&mut self, by: Asker, act: &Act<'_>) -> Option<cotl_core::Fallible<Value>> {
+        self.0.act(by, act)
+    }
+
+    fn outlasts(&mut self, _: Asker, _: &str, args: &cotl_core::Record) -> bool {
+        matches!(args.get_str("text"), Some(Value::Text(text)) if text.as_str() == "long")
+    }
+}
+
+/// A call that outlasts the host is told of and never done at once: one that comes first, one
+/// behind a state, and one beside another, whose run is not kept.
+#[test]
+fn a_call_that_outlasts_the_host_is_not_done_at_once() {
+    for (steps, said) in [
+        (
+            "note \"a\"; note \"long\"; note \"b\"",
+            &[
+                "1: rule 0, line 3 does a",
+                "keep",
+                "1: call \"long\"",
+                "keep",
+                "1: rule 0, line 3 does b",
+            ][..],
+        ),
+        (
+            "set n += 1; note \"long\"; note \"b\"",
+            &[
+                "keep",
+                "1: call \"long\"",
+                "keep",
+                "1: rule 0, line 3 does b",
+            ],
+        ),
+        (
+            "set n += 1; note x each x in [\"long\", \"a\"] concurrent 2",
+            &["keep", "1: call \"long\"", "1: rule 0, line 3 does a"],
+        ),
+    ] {
+        let mut w = world(&format!("keep n = 0\non came {{\n  {steps}\n}}"));
+        let now = w.made.now();
+        let mut host = WithLong::default();
+        w.rules
+            .event(occurrence("came", "", None), now)
+            .expect("an event");
+        let mut told = Vec::new();
+        while let Some(output) = w.rules.next_output(&mut host) {
+            told.append(&mut host.0.0);
+            told.push(AtOnce::says(&mut w.rules, output, now));
+        }
+        let all: Vec<&str> = (["1: begins"].iter().chain(said).chain(&["1: ended"]))
+            .copied()
+            .collect();
+        assert_eq!(told, all, "{steps}");
+    }
 }
 
 /// The host has the state of what was set before an action is done, as where each action is a

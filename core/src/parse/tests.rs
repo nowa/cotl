@@ -165,6 +165,15 @@ fn a_default_beside_arithmetic_says_which_it_means() {
     }
 }
 
+/// A row of bars is one thing that is wrong, and its one fix leaves none of them.
+#[test]
+fn a_row_of_bars_between_what_a_part_fits_is_one_bar() {
+    for bars in ["||", "|||", "||||", "|| |", "|| || ||", &"|".repeat(29)] {
+        let of = |bars: &str| format!("let a = match n {{ 1 {bars} 2 => 1; else => 2 }}\n");
+        assert_eq!(fixed(&of(bars)), of("|"));
+    }
+}
+
 #[test]
 fn what_another_language_writes_is_put_right_by_its_fix() {
     // `if` where `where` stands: in a list that is built, in a search, in a loop and

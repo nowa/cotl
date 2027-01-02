@@ -374,7 +374,7 @@ fn drive(played: Played, mut desk: Desk, mut run: Run, mut needs: Needs, asked: 
         stop: Stop::PastLimit(why),
     };
     let ends = |mut desk: Desk, stop: Stop| {
-        desk.table.played += 1;
+        desk.table.played = desk.table.played.saturating_add(1);
         Ran {
             table: desk.table,
             events: desk.events,
