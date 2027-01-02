@@ -28,12 +28,14 @@ cotl version
 | Apple 芯片上的 macOS | `aarch64-apple-darwin` |
 | Intel 芯片上的 macOS | `x86_64-apple-darwin` |
 
+压缩包中还有 [`cotl-http-server`](../guide/http.md)，它把 HTTP 请求交给规则处理；需要时用同样的方法安装。
+
 各压缩包的校验和写在同一处的 `SHA256SUMS` 文件中。macOS 版的程序在 macOS 15 上试运行过，但没有注册开发者的签名：用 `curl` 下载的可以直接运行，用浏览器下载的会先被系统拦下，需要手动允许。
 
 如果装有 Rust 1.100 或更新版本，也可以用 Cargo 从 [crates.io](https://crates.io/crates/cotl) 编译安装，不使用 glibc 的 Linux 也适用。编译需要 C 编译器，例如 GCC 或 Clang，因为 TLS 库含有 C 与汇编代码：
 
 ```sh
-cargo install cotl
+cargo install cotl cotl-http-server
 ```
 
 在完全离线的环境中，随时可通过 `cotl guide` 阅读随二进制内置的四篇指南（`language`、`run`、`serve`、`moving`），或通过 `cotl describe place run` 查看某个挂载点开放的全部事实与动作。

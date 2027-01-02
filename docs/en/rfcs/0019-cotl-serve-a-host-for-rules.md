@@ -34,7 +34,7 @@ Goals:
 
 Non-goals:
 
-- **A listener.** HTTP, TLS, a WebSocket, a queue: each is a source, and none is part of the host. No source for HTTP comes with version 0.
+- **A listener.** HTTP, TLS, a WebSocket, a queue: each is a source, and none is part of the host. A source for HTTP comes with cotl and is a program of its own ([The source for HTTP](#the-source-for-http)).
 - **Several sources.** Version 0 starts one program.
 - **Facts of a source.** Version 0 mounts the events and the actions of a source's pack, and those of its facts that are streams. Any other fact of it is not mounted.
 - **Runs on many cores.** The runs of rules take turns on one thread. What computes much is an action that a rule uses with `parallel`, and those uses are done on other threads ([The place](#the-place)).
@@ -116,7 +116,7 @@ host    {"kind": "answer", "event": 8, "failed": 1}
 ```
 
 - The second request carries no token. Its rule is not set off, nothing is answered, and the line says so. What the source does then is its own: this one would answer 404.
-- `hooks-listener` is a program that is not written. What it must do is in [The protocol](#the-protocol).
+- `hooks-listener` is a program made up to show [the protocol](#the-protocol). To take requests of HTTP there is [`cotl-http-server`](#the-source-for-http).
 
 ### Every run ends, and none ends another
 
@@ -372,6 +372,124 @@ on file.changed "src/**/*.rs" mode restart {
 - In a recording and in a play it is as every event: the recording has the paths, and a play looks at no file.
 
 `cotl run` does not have the event, since a script has no rules. A script that is to stay and act at a change or a time is a file of rules, run by `cotl serve FILE`.
+
+#### The source for HTTP
+
+`cotl-http-server` is a source that comes with cotl. It takes requests of HTTP, hands each to `cotl serve` as an event, and sends the client what the rules answered. Its pack is `http_server`. The host itself still listens on no port.
+
+```text
+place serve pack "http_server.json"
+
+# Whether the body was signed with the key of this machine. The header is `x-signature: sha256=HEX`.
+# Without it, or with one that is no hexadecimal text, this is false and does not fail.
+fn signed(request) =
+  env("HOOK_KEY") != none and hash.same(
+    hash.hmac_sha256(utf8.encode(request.body), key=utf8.encode(env("HOOK_KEY"))),
+    hex.decode(strip_prefix(request.headers["x-signature"] ?? "", "sha256=")) ?? x"",
+  )
+
+on http_server.request "GET /health" => respond(200, text="ok")
+
+on http_server.request "POST /deploy/{service}" when not signed(event) => respond(401)
+
+# This rule asks for the signature itself: the one above answers, but it holds back no steps.
+on http_server.request "POST /deploy/{service}" mode queue 3 when signed(event) {
+  if event.params.service not in ["site", "docs"] { return respond(404) }
+  proc.run ["systemctl", "--user", "restart", "--", event.params.service] within=15s
+  return respond(200, json={restarted: event.params.service})
+}
+```
+
+```text
+cotl-http-server --pack > http_server.json
+cotl check hooks.cotl
+cotl serve hooks.cotl -- cotl-http-server 127.0.0.1:8080
+```
+
+- **The command line** is `cotl-http-server [OPTION …] ADDRESS:PORT`. The address is always written: an IP address and a port, as `127.0.0.1:8080` or `[::1]:8080`. With the port `0` the system chooses one. The program takes connections only once it has the address and has found nothing wrong with what the rules ask for, and then writes one line on its standard error, `cotl-http-server: listening on ADDRESS:PORT`. Where the command line does not fit, the address cannot be had or a rule asks for something that is wrong, it says why and ends with status 2, and the host ends with it.
+- **`--pack`** writes the file of the pack on the standard output and ends. With `place serve pack "http_server.json"` in the first line of a file of rules, `cotl check`, an editor and the host all read it. The `version` of the pack is raised only where something that is there changes its meaning.
+- **The version of HTTP.** The program takes requests of HTTP/1.1 and HTTP/1.0. It has no TLS, no HTTP/2 and no WebSocket. A service that others reach should stand behind a reverse proxy, which has TLS, the certificates, and HTTP/2 and HTTP/3 towards the clients. HTTP/1.0 is taken because some proxies speak it to what is behind them unless they are told otherwise, as nginx did before 1.29.7.
+- **Connections.** A connection of HTTP/1.1 is kept for the next request, and one of HTTP/1.0 is closed after its answer. The requests of one connection are done one after another: the next is read once the answer to the one before has been sent. An answer has a `content-length`, but for those with 204 and 304, and is never chunked. To a request with `expect: 100-continue` the program sends `100 Continue` once it has decided to read the body.
+
+**The events.** The two differ in the type of `body` alone:
+
+| Event | `body` |
+|---|---|
+| `http_server.request` | A text. Where the body is not UTF-8, the program answers 400 itself and there is no event. A character set in `content-type` is not looked at |
+| `http_server.bytes` | Bytes, whatever they are |
+
+| Field | Meaning |
+|---|---|
+| `method` | The method, as `"GET"`, in the letters that the request has |
+| `path` | The path, decoded. It begins with `/` and has nothing of the query |
+| `params` | A record: the text that stands for each `{name}` of what the rule asks for |
+| `query` | A record: for each name of the query a list of texts, since a name may come several times. `?a=1&a=2&b` is `{a: ["1", "2"], b: [""]}`, and a `+` is a space |
+| `headers` | A record: the headers, with names in small letters. The values of a name that comes several times are joined with `, `, those of `cookie` with `; ` |
+| `body` | The body, empty where there is none |
+| `from` | The IP address of the other side, without a port. Behind a reverse proxy it is that of the proxy |
+
+**What a rule asks for** says which requests it takes, as `"METHOD PATH"`, for example `"GET /users/{id}"`. Without a method it takes any. It cannot be left out: that is an error at the start.
+
+- A method has capital letters, digits, `-` and `_`. A path begins with `/`, and its segments stand between slashes. A segment is written decoded, as `/价格`, and has no `%`, `?`, `#` or control character. `/users` and `/users/` are two paths.
+- `{name}` is a whole segment, and stands for one that is not empty. `{name...}` is the last segment, and stands for all that is left of the path, which may be nothing: `"/files/{path...}"` takes `/files/` and `/files/a/b`, and not `/files`. The name is written as that of a variable, and stands once in what one rule asks for.
+- **A request goes to one of them alone.** Of those whose method and path fit, it is the one whose path is more specific, and of two with the same path the one that names a method. A path is more specific than another where every path that fits it fits the other, and not the other way round: `/users/me` is more specific than `/users/{id}`, and that more than `/users/{rest...}`.
+- **Where nothing decides, it is an error.** Where two may take the same request and the rule above does not say which does, the program ends at its start and shows a request that fits both. `"GET /posts/{id}"` and `"GET /{kind}/latest"` both fit `GET /posts/latest`. So it is where the same is asked of `http_server.request` and of `http_server.bytes`, since a body has one of the two types.
+- **Several rules may ask for the same, letter for letter.** They have the same event, and the first answer in the order of the files and the lines counts (`combine` is `"first"`). The answer of one rule does not hold back the steps of another ([Events and rules](#events-and-rules)). So where the first answers 401, the second still says the same condition in its own `when`, as above.
+- **A wide path is no check in front of the others.** `"/api/{rest...}"` has only the requests that nothing more specific takes, and does not see those of the others first. What every request is held to is a `fn` that the `when` of each rule uses.
+- **`HEAD`** is looked for among what names `HEAD`, and where none of it fits, as a `GET` would be. The rule still has `"HEAD"` in `event.method`. The program writes the `content-length` as ever and sends no body.
+
+**How a path is decoded.** It is split at each `/`, and each segment is decoded then. These requests are answered with 400 and go to no rule: one with a `%` without two hexadecimal digits behind it; one that is not UTF-8 once it is decoded, or has a NUL; one with a `%2F` in its path, in capital or small letters; one with a segment that is `.` or `..` once it is decoded; and one where a value of `params` begins with `/`. The first two hold for the query as well, where a `%2F` is decoded as ever. So the value of a `{name}` has no `/`, and a value of `params` behind the name of a folder leads nowhere outside that folder, but for symbolic links. Where the value of a `{name}` goes into an address, it goes through `url.encode`, since it may still have a `?`, a `#` or a `%`.
+
+**The answer** is `respond(status, text=, json=, bytes=, headers=)`:
+
+- `status` is a whole number from 200 to 599. At most one of `text`, `json` and `bytes` is given, and without any the body is empty. 204, 205 and 304 have no body.
+- Without a `content-type`, it is `text/plain; charset=utf-8` for `text`, `application/json` for `json` and `application/octet-stream` for `bytes`.
+- A value of `headers` is a text, or a list of texts for a name that has several lines, as `{"set-cookie": ["a=1", "b=2"]}`. The program writes `connection`, `content-length`, `date` and `transfer-encoding`, and they cannot be given.
+- Where an answer does not hold to this, or a header has a name or a value that may not stand there, as one with a line break, the client is answered with 500, and the program says why on its standard error.
+- A run has ended once it has answered. To answer first and work afterwards takes two rules that ask for the same: the one that answers stands first, and the one that works does not answer. Neither the time of the answer nor a client that goes away ends the second.
+
+**The status where nothing was answered:**
+
+| What happened | Status |
+|---|---|
+| No path that a rule asks for fits | 404 |
+| A path fits and the method does not | 405, with the methods that do in `allow`, and `HEAD` among them where `GET` is |
+| The host handed the event to no rule (`refused`), as where it is ending | 503 |
+| The `when` or the run of a rule failed (`failed`) | 500 |
+| The time of the answer is over, or the host ended before the rule did (`late`) | 504 |
+| A rule did not run because of its `mode` (`busy`), as where `mode queue 3` is full | 503 |
+| None of these: a rule saw the event and gave no answer | 404 |
+
+- Of several, the one that stands first counts. Where a rule answered, its answer does.
+- The body is the phrase of the status and nothing of what failed. The host says that on its standard error.
+- A `when` that reads a header which is not there fails, and the client is answered with 500 and not with 401 or 404. What a request may lack has a `??`, as `request.headers["x-signature"] ?? ""` above.
+
+**The time of the answer** is counted by the program, from when it hands the event to the host, with the time in a `queue`. The events of the pack have no `within`. When it is over, the client is answered with 504 and the program sends the host a `cancel`. It sends one as well where the client closes the connection before it was answered, also where it closes its sending side alone.
+
+**Limits.** Each has an option. A size is a number of bytes, or has `KiB` or `MiB` behind it. A time is written as a duration of cotl:
+
+| Limit | Option | Default | Past it |
+|---|---|---|---|
+| The line of the request and its headers | `--max-head` | 32 KiB | 431, and the connection is closed |
+| The body of one request | `--max-body` | 8 MiB | 413, and the connection is closed without the rest being read |
+| All bodies that the program holds, with the answers that are not sent | `--max-held` | 256 MiB | A new request is answered with 503 |
+| Open connections | `--max-connections` | 1,000 | No further one is taken, and the system lets them wait |
+| The time to read a head | `--head-within` | `10s` | The connection is closed |
+| The time to read a body | `--body-within` | `60s` | 408, and the connection is closed |
+| The time of the answer | `--answer-within` | `30s` | 504 |
+| The time in which a client reads nothing | `--write-within` | `60s` | The connection is closed |
+| The time between two requests | `--idle` | `75s` | The connection is closed |
+
+**The length of an event.** The whole line of an `event`, and the bytes that go with it, are each within what the host says under `limits` in its `watches` ([The protocol](#the-protocol)). A request that would be longer is answered with 413, the connection is closed, and nothing of it goes to the host. That bound holds beside `--max-body`, so the program follows a `--place` that lowers or raises `limits.text`. Where the host names no bound, it is 64 MiB.
+
+**Requests that are not well formed.** Where two programs read two different requests in the same bytes, one may get past what the proxy checks. So these are answered with 400, the connection is closed, and nothing is guessed: one with a `content-length` and a `transfer-encoding`; one with several `content-length`, or with one that is no decimal number; one whose `transfer-encoding` is not `chunked`, or that has one in HTTP/1.0; one of HTTP/1.1 without a `host`, or with several; one with white space between the name of a header and the colon; one with a header that goes on in the next line; one with a line that does not end with CRLF; and one with a control character in the line of the request or in a header. `CONNECT` and `OPTIONS *` have no path and are answered with 400 as well.
+
+**The end.** When its standard input is closed, or at `TERM` or `INT`, the program takes no more connections, answers 503 to the requests that still wait, sends the answers that it has for 3 s at the most, and ends with status 0.
+
+**Several processes.** The rules of one host run on one thread, and calls with `parallel` use the other processors. Where one host is not enough, several are started:
+
+- With `--share-port` several `cotl-http-server` of one user have the same address and port, and the system shares new connections among them. It is there on Linux and FreeBSD. macOS does not promise to share them so, and the option ends the program with status 2 there.
+- Each host has its own kept values and its own `mode`, and knows nothing of the others: `mode single` holds for the runs of one host. Where a key should always go to the same host, give each host a port of its own and let the reverse proxy choose by the key.
 
 #### The run
 
@@ -684,13 +802,24 @@ host    {"kind": "next", "stream": 1}
 source  {"kind": "no_more", "stream": 1}
 ```
 
+What `cotl-http-server` and the host say:
+
+```text
+source  {"kind": "hello", "protocol": 0, "pack": "http_server", "version": 1, "bytes": true}
+host    {"kind": "watches", "watches": [{"watch": 1, "name": "http_server.request", "asked": "GET /health"}, {"watch": 2, "name": "http_server.request", "asked": "POST /deploy/{service}"}], "bytes": true, "limits": {"text": 67108864}}
+source  {"kind": "event", "event": 1, "name": "http_server.request", "watches": [1], "fields": {"method": "GET", "path": "/health", "params": {}, "query": {}, "headers": {"host": "127.0.0.1:8080"}, "body": "", "from": "127.0.0.1"}}
+host    {"kind": "answer", "event": 1, "answer": "respond", "with": {"status": 200, "text": "ok"}}
+source  {"kind": "event", "event": 2, "name": "http_server.request", "watches": [2], "fields": {"method": "POST", "path": "/deploy/site", "params": {"service": "site"}, "query": {}, "headers": {"host": "127.0.0.1:8080"}, "body": "{}", "from": "127.0.0.1"}}
+host    {"kind": "answer", "event": 2, "answer": "respond", "with": {"status": 401}}
+```
+
 ### Known implementations
 
-The crate `cotl-run` of this repository has the host, with all five steps of [Implementation](#implementation), and the tool has `cotl serve`.
+The crate `cotl-run` of this repository has the host, with all five steps of [Implementation](#implementation), and the tool has `cotl serve`. The source for HTTP is the crate `cotl-http-server`, and its program is in the same archive of a release as `cotl`.
 
 ## Alternatives considered
 
-- **A listener in the host,** as `cotl serve --listen 127.0.0.1:8080`. Not chosen: it brings a reader of HTTP that faces strangers, and with TLS a dependency. What a listener must hold a connection to is the same for every program behind it, and web servers do it.
+- **A listener in the host,** as `cotl serve --listen 127.0.0.1:8080`. Not chosen: it brings a reader of HTTP that faces strangers, and with TLS a dependency. What a listener must hold a connection to is the same for every program behind it, and web servers do it. `cotl-http-server` is a source, a program of its own, and the host still has no listener.
 - **The host as a filter,** with events on its standard input and answers on its standard output. Not chosen: `out.print` then has nowhere to write, a source that takes answers needs both ends joined by hand, and the host cannot end what it did not start.
 - **A socket that sources connect to.** Not chosen for version 0: it adds an address, the rights to it, and sources that come and go while runs wait for them.
 - **A script of level 3 as the service.** It needs nothing new, and is what `cotl run` gives today. Not chosen as the answer: it has no `mode`, no `held`, no answer with a time, and one failure ends it.
@@ -698,6 +827,10 @@ The crate `cotl-run` of this repository has the host, with all five steps of [Im
 - **A rule that refuses holds the others back,** so that a guard is written once, as a rule of its own. Not chosen: the order of rules would decide what runs, across files, and a guard whose condition fails would let through.
 - **JSON-RPC 2.0** for the lines. Its form is a call and its result. Here most lines are events, an event is for several watches at once, and its answer may be nothing; and cotty's other lines of JSON carry `kind`.
 - **Runs of rules on several cores.** Not chosen for version 0: a rule's work is mostly waiting, and kept values are whole between turns only on one thread.
+- **FastCGI or SCGI in place of HTTP/1.1.** The server in front reads the request, and the program is smaller. Not chosen: each needs such a server before anything works, so a request cannot be sent to it on one's own machine, and every reverse proxy speaks HTTP/1.1.
+- **HTTP/2.** Not chosen: many requests on one connection and shorter headers help mostly where a connection crosses a network with a long way, and the reverse proxy has HTTP/2 towards the clients. It is usually on the same machine or the same network as the program, and can keep its connections. A rule does not see the version, so support that comes later changes no file of rules.
+- **An event for each method,** as `http_server.get "/users/{id}"`. Not chosen: each method is declared again, and nothing says "any method" by itself.
+- **From the left, written text first.** It would decide between `"/posts/{id}"` and `"/{kind}/latest"` too. Not chosen: which rule has a request would hang on a convention that is easily missed. It is an error at the start, and whoever writes the rules decides.
 
 ## Compatibility and migration
 
@@ -714,11 +847,14 @@ The crate `cotl-run` of this repository has the host, with all five steps of [Im
 - **What is written down.** With `--state`, kept values and waiting runs hold fields of events. The folder is the user's alone. What the host says on the standard error holds the messages of failures, which may hold such fields, and `--trace` prints every argument of every call.
 - **What a recording holds.** It has the fields of the events, the facts that were read, the values of environment variables among them, and the arguments and results of the calls. Its mode is 0600, which a copy or a commit does not keep, so look through a recording before you pass it on.
 - **The host sends nothing of itself.** It asks over the network only where a rule uses the pack `http`, and it listens on no port.
+- **Whoever can reach the port can send a request.** `127.0.0.1` keeps out other machines alone: the other users of the machine can send one, and so can any page that is open in a browser. So a rule that does something asks for a signature or a token, and may look at the headers `host` and `origin`.
+- **`from` is who is connected.** Behind a reverse proxy the address of the client is in a header that the proxy writes, as `x-forwarded-for`. A client can write that header too, so only what the proxy put there itself is to be relied on.
+- **Every text of a request is a stranger's.** A value of `params` has no `..`, and may begin with `-`: where it is an argument of a program, `--` stands before it.
+- **A signature is compared with `hash.same`.** `==` stops at the first byte that differs, and `cotl check` warns of it with `compared_signature`.
 
 ## Drawbacks and risks
 
 - **A second host to keep,** with a protocol that sources come to rely on.
-- **No source for HTTP comes with it.** Until one is written, a service that answers requests needs a program of the person's.
 - **One thread.** A run that computes for long holds the others up, within the units of the place.
 - **A rule is not the place to follow a stream without an end.** The units of a run are not counted anew while it goes through a stream, so it comes to its limit at some time. What has no end comes as events of a source: each has limits of its own, the `mode` of the rule says what happens when two meet, and a failure ends one of them alone.
 - **A call that the source does not answer** holds its run, and by the `mode` of the rule the events that come after. Nothing ends such a call but the end of its run: a call has no time of its own.
@@ -745,7 +881,7 @@ The first five stand together: they are the shape of the host. They, the elevent
 5. **The status at a signal.** Decided on 2026-12-02: 0, since a host that was asked to end has done what was asked. `cotl run` gives 128 and the signal's number, for a script that did not finish. A host that a second signal ended at once did not finish its end, and gives 128 and the signal's number as well.
 6. **Facts of a source.** Decided on 2026-12-04: none in version 0. A value never waits, and a fact that a program gives would be asked for in the middle of one. What a rule needs of its source comes with the event, in its fields. Since 2027-01-02 the facts that are streams are mounted: a stream is the one kind of fact for which a run waits, in a `for` among its steps and never in the middle of a value.
 7. **An element of a command that begins with `-`.** Decided on 2026-12-04: this host refuses none in version 0, as `cotl run` refuses none, and `cotl check` says nothing of one. The question was whether the host refuses an element that was not written in the file and stands before no `--`, and how it knows which were written. A value does not say where it came from, and one that did would be a change of the values of the language, for every host and for what a host keeps. Without that the host has only how an element is written. Were every element refused that is not a written text, an action that is handed its options as a list would be refused with it. Were an element refused that is written as a field of `event`, a `let` before the command would take the refusal away, and two files that say the same would not do the same. So the one who writes the rule says it: `"--"` before such an element, or a `when` that looks at the text where the program takes no `--`, as the guide has both; and `cotl effects` lists each command of a file with the elements that are computed. RFC 0018 asks the same of `cotl run`, and counts it in the forty programs when they are written again: what the count gives is for both hosts.
-8. **A source for HTTP.** Decided on 2026-12-04: none in version 0. Whether one is written here, and how it meets a web server, as a program behind a proxy, by FastCGI or by SCGI, is decided after version 0, in an RFC of its own with the comparison.
+8. **A source for HTTP.** Decided on 2026-12-04: none in version 0. Decided on 2027-01-02: it is `cotl-http-server`, which speaks HTTP/1.1 and stands behind a reverse proxy. The comparison with FastCGI and SCGI is in [Alternatives considered](#alternatives-considered).
 9. **cotty's runner.** Decided on 2026-12-04: `cotty rules run` does not become this host with a program of cotty as the source. Its rules read cotty's facts, and a source gives none. It is a host of its own that is built on the crate of this one, so that the turns of the runs, their waits and what is kept are written once. How much of the two is one is settled when the runner is built, at its step of RFC 0017.
 10. **Several sources,** and events of the host's own beside the clock's, as a change of a file. Decided on 2026-12-04: one source in version 0, and no event of the host's own but the clock's. A program that watches is a source: one that watches files gives its lines with `--lines`. Two sources are two hosts. Changed on 2026-12-29: `file.changed` is an event of the host's own as well, since the program that watches files is another on each system and has to be installed, and most uses want no more than that. One source stays.
 11. **The zone of `clock.at`, and of a time that is shown.** Decided on 2026-12-02: the system's for both, since a person writes the time of the wall and reads it. The host reads the system's table of zones for it, which `cotl run` does not: it writes a time in UTC. What is worked out, by an example and by `cotl try`, stays in UTC, so that it is the same on every machine.
@@ -801,3 +937,4 @@ In this order, each step with its tests:
 - 2027-01-02: Bytes can follow the line of a message as they are, where the source and the host both say so ([The protocol](#the-protocol)). In base64 they take a third more, and each side works them over once. Where a pack says nothing of bytes, and where one side does not say that it can have them, nothing changes. The maintainer confirmed this revision on 2027-01-02.
 - 2027-01-02: the pack of a source may have facts that are streams, and a rule goes through them ([The protocol](#the-protocol)). Until now no fact of a source was mounted, so a rule had what its source knows only with an event or as the one value of a call, and a large result could not come part by part. The other facts stay out: a value never waits for another program. The version of the protocol stays. The maintainer confirmed this revision on 2027-01-02.
 - 2027-01-02: The pack `http` of RFC 0018 is mounted here as well ([The place](#the-place)), so a rule asks over the network without another program. The text said of the host that it opens no socket. It says now that it listens on no port, and asks only where a rule does. The maintainer confirmed this revision on 2027-01-02.
+- 2027-01-02: A source for HTTP comes with cotl, `cotl-http-server` with its pack `http_server` ([The source for HTTP](#the-source-for-http)). Until now whoever wanted rules for requests of HTTP had to write a listener first. It speaks HTTP/1.1 and stands behind a reverse proxy. The host still listens on no port. The protocol gains one thing: in `watches` the host says how long a text of its place may be ([The protocol](#the-protocol)), since a source that said `bytes` and writes a longer line is taken as ended. The maintainer confirmed this revision on 2027-01-02.

@@ -97,19 +97,21 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUST" --profile minimal
 
-      - name: Build the program
-        run: rustup run "$RUST" cargo build --release --locked -p cotl --target "$TARGET"
+      - name: Build the programs
+        run: rustup run "$RUST" cargo build --release --locked -p cotl -p cotl-http-server --target "$TARGET"
 
-      - name: Try it on this machine
+      - name: Try them on this machine
         run: |
           program=target/$TARGET/release/cotl
           "$program" run tools/dist.cotl check "$program" --target "$TARGET"
 
-      - name: Keep it with the run
+      - name: Keep them with the run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/cotl
+          path: |
+            target/${{ matrix.target }}/release/cotl
+            target/${{ matrix.target }}/release/cotl-http-server
           if-no-files-found: error
 
       - name: Build the library for programs in C

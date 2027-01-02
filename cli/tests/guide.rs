@@ -120,6 +120,9 @@ fn blocks(page: &str) -> Vec<Block> {
 /// `pack=`. Gives the files of cotl, each with its block.
 fn written<'a>(scratch: &Scratch, blocks: &'a [Block]) -> Vec<(String, &'a Block)> {
     let mut files = Vec::new();
+    // What `cotl-http-server --pack` writes.
+    let served = include_str!("../../http-server/pack.json");
+    scratch.write("http_server.json", served);
     for (number, block) in blocks.iter().enumerate() {
         if block.is("json") {
             if let Some(pack) = block.option("pack") {

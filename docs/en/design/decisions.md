@@ -30,7 +30,7 @@ Each entry says what was chosen, what else was weighed, and what the choice cost
 
 ## Rules
 
-- **The host starts the source.** `cotl serve` starts the program after `--` and reads its lines, in place of listening on a port. It needs no reader of HTTP that faces strangers, and it can end what it began.
+- **The host starts the source.** `cotl serve` starts the program after `--` and reads its lines, in place of listening on a port. It needs no reader of HTTP that faces strangers, and it can end what it began. [`cotl-http-server`](../reference/http-server.md) takes requests of HTTP, and is such a program.
 - **A failure ends one run.** Another run of the same rule, the other rules and the host go on.
 - **Rules run on one core.** Their work is mostly waiting, and kept values are whole between steps for that reason.
 

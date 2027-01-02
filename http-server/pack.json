@@ -1,0 +1,78 @@
+{
+  "pack": "http_server",
+  "version": 1,
+  "events": [
+    {
+      "name": "http_server.request",
+      "description": "A request came whose body is a text. One whose body is none is answered with 400 and is no event.",
+      "asked_for": {"type": "string", "description": "Which requests, as \"GET /users/{id}\": a method, and a path whose {name} is one part and whose {name...} at the end is the rest. Without a method it is any."},
+      "fields": {
+        "type": "object",
+        "properties": {
+          "method": {"type": "string", "description": "The method, as \"GET\"."},
+          "path": {"type": "string", "description": "The path without what follows a `?`, with its %XX read."},
+          "params": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The text that stood for each {name} of what the rule asks for."},
+          "query": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}, "description": "What follows the `?`: of each name the list of its texts, since it may be there more than once."},
+          "headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The headers, their names in small letters. One that the request does not have is not there: `event.headers[\"x-token\"] ?? \"\"`."},
+          "body": {"type": "string", "description": "The body, empty where there is none."},
+          "from": {"type": "string", "description": "The IP address of whoever is connected. Behind a reverse proxy it is that of the proxy."}
+        },
+        "required": ["method", "path", "params", "query", "headers", "body", "from"]
+      },
+      "answers": [
+        {
+          "name": "respond",
+          "main": "status",
+          "params": {
+            "type": "object",
+            "properties": {
+              "status": {"type": "integer", "minimum": 200, "maximum": 599, "description": "The status, as 200."},
+              "text": {"type": "string", "description": "The body, as text/plain in UTF-8. At most one of text, json and bytes is given."},
+              "json": {"description": "The body, a value as JSON."},
+              "bytes": {"type": "string", "contentEncoding": "base64", "description": "The body, as application/octet-stream."},
+              "headers": {"type": "object", "additionalProperties": {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}, "description": "Headers by their names. A list is a line for each of its texts, as of set-cookie. content-type goes before the one of the body."}
+            },
+            "required": ["status"]
+          }
+        }
+      ],
+      "combine": "first"
+    },
+    {
+      "name": "http_server.bytes",
+      "description": "A request came, and its body is bytes.",
+      "asked_for": {"type": "string", "description": "Which requests, as \"PUT /files/{name}\": a method, and a path whose {name} is one part and whose {name...} at the end is the rest. Without a method it is any."},
+      "fields": {
+        "type": "object",
+        "properties": {
+          "method": {"type": "string", "description": "The method, as \"PUT\"."},
+          "path": {"type": "string", "description": "The path without what follows a `?`, with its %XX read."},
+          "params": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The text that stood for each {name} of what the rule asks for."},
+          "query": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}, "description": "What follows the `?`: of each name the list of its texts, since it may be there more than once."},
+          "headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "The headers, their names in small letters. One that the request does not have is not there: `event.headers[\"x-token\"] ?? \"\"`."},
+          "body": {"type": "string", "contentEncoding": "base64", "description": "The body, empty where there is none."},
+          "from": {"type": "string", "description": "The IP address of whoever is connected. Behind a reverse proxy it is that of the proxy."}
+        },
+        "required": ["method", "path", "params", "query", "headers", "body", "from"]
+      },
+      "answers": [
+        {
+          "name": "respond",
+          "main": "status",
+          "params": {
+            "type": "object",
+            "properties": {
+              "status": {"type": "integer", "minimum": 200, "maximum": 599, "description": "The status, as 200."},
+              "text": {"type": "string", "description": "The body, as text/plain in UTF-8. At most one of text, json and bytes is given."},
+              "json": {"description": "The body, a value as JSON."},
+              "bytes": {"type": "string", "contentEncoding": "base64", "description": "The body, as application/octet-stream."},
+              "headers": {"type": "object", "additionalProperties": {"anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}, "description": "Headers by their names. A list is a line for each of its texts, as of set-cookie. content-type goes before the one of the body."}
+            },
+            "required": ["status"]
+          }
+        }
+      ],
+      "combine": "first"
+    }
+  ]
+}

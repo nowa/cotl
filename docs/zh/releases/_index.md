@@ -7,6 +7,19 @@ description: "cotl 各版本的变化。"
 
 每个版本对应[仓库](https://github.com/nowa/cotl)中的一次提交，`cotl version` 会打印当前安装的版本。各版本之间哪些内容保持不变、哪些仍可能变化，见[兼容性](compatibility.md)。
 
+## 0.2.8-alpha.2
+
+2027 年 1 月 2 日。
+
+### 工具新增
+
+- **用规则答复 HTTP 请求**（见[编写 HTTP 服务](../guide/http.md)与[参考](../reference/http-server.md)）。`cotl-http-server` 随 cotl 提供，在同一个压缩包中：`cotl serve hooks.cotl -- cotl-http-server 127.0.0.1:8080` 接收 HTTP/1.1 请求，把每个请求作为能力包 `http_server` 的一个事件交给规则。此前写这样的服务，要先自己写一个监听程序。规则写明它接收哪些请求，例如 `on http_server.request "GET /users/{id}"`，启动之前 `cotl check` 就能检查。两条规则能接收同一个请求、又不能决定交给哪一条时，程序在启动时报错，并写出这样的一个请求。
+- **宿主仍不监听端口。** 这个程序放在反向代理之后运行，由代理负责 TLS。一个连接能发送的内容与能占用的时间都有上限。
+
+### 宿主新增
+
+- **Rust：** `cotl_http::server` 随字节到达逐步读取客户端的请求，并写出应答头。
+
 ## 0.2.8-alpha.1
 
 2027 年 1 月 2 日。

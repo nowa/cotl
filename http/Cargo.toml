@@ -1,6 +1,6 @@
 [package]
 name = "cotl-http"
-description = "HTTP/1.1 as bytes, without a socket: writes the head of a request and reads an answer as it comes. Part of the tool of the language cotl."
+description = "HTTP/1.1 as bytes, without a socket, for a client and a server: writes the heads, and reads what comes. Part of the tool of the language cotl."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

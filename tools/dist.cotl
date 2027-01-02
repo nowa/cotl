@@ -1,7 +1,7 @@
 #!/usr/bin/env -S cotl run
-# The archives of a release: one for each system and processor, with the program `cotl`, its two
-# licenses, and the licenses of the work of others that is in it. Beside each, and for Windows,
-# stands one with the library for programs in C.
+# The archives of a release: one for each system and processor, with the programs `cotl` and
+# `cotl-http-server`, the two licenses, and the licenses of the work of others that is in them.
+# Beside each, and for Windows, stands one with the library for programs in C.
 #
 #   cotl run tools/dist.cotl begins TAG --at OWNER/REPOSITORY
 #   cotl run tools/dist.cotl check PROGRAM --target TARGET
@@ -18,14 +18,15 @@
 #
 # `check` runs on a machine of TARGET. It fails where the program does not say the version of the
 # workspace, does not check a file or run one, or asks the machine for more than every machine of
-# that target has.
+# that target has. It holds the `cotl-http-server` beside it to the same, and has it answer a
+# request.
 #
 # `library` builds the library for programs in C on a machine of TARGET, under the names that a
 # system looks for, and puts it into FOLDER. It fails where the library asks the machine for more
 # than every machine of that target has. For Windows `cargo` builds it, and nothing here runs there.
 #
 # `pack` runs on Linux. PROGRAMS is a folder with a folder for each target that a release has,
-# named as the target and with the program in it, and `--libraries` names the one of the libraries.
+# named as the target and with the programs in it, and `--libraries` names the one of the libraries.
 # It writes `cotl-VERSION-TARGET.tar.gz` for each, `cotl-c-VERSION-TARGET.tar.gz` for each library,
 # which is a `.zip` for Windows, and the file SHA256SUMS into FOLDER. An archive is the same for the
 # same programs: its files are in one order, belong to nobody and have the time of the commit.
@@ -78,6 +79,13 @@ let TRIED = "action main() {
   out.print upper(said)
 }
 "
+
+# What the source for HTTP is tried with.
+let SERVED = """
+  place serve pack "http_server.json"
+
+  on http_server.request "GET /tried/{name}" => respond(200, text=event.params.name)
+  """
 
 # The version of the workspace, from its manifest.
 fn version(manifest) = toml.parse(manifest).workspace.package.version
@@ -226,7 +234,29 @@ action check(program: text, target: text) {
   proc.read [at, "run", tried] as ran
   if ran != "IT RUNS" { script.fail f"{program} does not run a script as it should: it printed `{ran}`" }
   _asks_for_little at name=program own=""
+  _serves at own=own
   out.print f"ok: {program} is cotl {own} for {target}"
+}
+
+# Holds the source for HTTP that stands beside `cotl` to what one of a release is.
+action _serves(cotl, own) {
+  let server = path.join([path.parent(cotl), "cotl-http-server"])
+  proc.read [server, "--version"] as says
+  if says != f"cotl-http-server {own}" { script.fail f"cotl-http-server says `{says}`, and the workspace is of the version {own}" }
+  _asks_for_little server name="cotl-http-server" own=""
+  file.temp dir=true as there
+  let rules = path.join([there, "tried.cotl"])
+  file.write rules text=SERVED + "\n"
+  proc.run [server, "--pack"] to=path.join([there, "http_server.json"])
+  proc.start [cotl, "serve", rules, "--", server, "127.0.0.1:0"] output="read" errors="output" as served
+  defer { proc.stop served }
+  for line in proc.lines(served) take 1 {
+    let address = strip_prefix(line, "cotl-http-server: listening on ")
+    http.get f"http://{address}/tried/ok" as got
+    if got.status != 200 or got.body != "ok" { script.fail f"cotl-http-server answered {got.status}, `{got.body}`" }
+    return none
+  }
+  script.fail "cotl-http-server did not begin"
 }
 
 # Fails where a program or a library asks for more than every machine of its target has. `own` is the
@@ -287,8 +317,10 @@ action pack(programs: text, libraries: text, to: text) {
   for target in TARGETS {
     let folder = path.join([beside, archive(own, target)])
     file.mkdir folder
-    file.copy path.join([from, target, "cotl"]) to=path.join([folder, "cotl"])
-    proc.run ["chmod", "755", path.join([folder, "cotl"])]
+    for name in ["cotl", "cotl-http-server"] {
+      file.copy path.join([from, target, name]) to=path.join([folder, name])
+      proc.run ["chmod", "755", path.join([folder, name])]
+    }
     file.copy path.join([repo, "cli", "README.md"]) to=path.join([folder, "README.md"])
   }
   for target in OF_C {
@@ -347,7 +379,7 @@ action _licenses(folders: list) {
   proc.read cargo + ["metadata", "--format-version", "1", "--locked"] folder=repo as told
   # Of these the ones that are in what is built: others are for the build, for tests or for a system
   # that has no archive.
-  let built = ["tree", "--locked", "-p", "cotl", "-p", "cotl-c", "-e", "normal", "--prefix", "none", "-f", "{p}"] + flat([["--target", target] for target in TARGETS])
+  let built = ["tree", "--locked", "-p", "cotl", "-p", "cotl-http-server", "-p", "cotl-c", "-e", "normal", "--prefix", "none", "-f", "{p}"] + flat([["--target", target] for target in TARGETS])
   proc.read cargo + built folder=repo as tree
   let names = unique([split(line, " ")[0] for line in lines(tree) where line != ""])
   let others = [p for p in json.parse(told).packages where p.source != none and p.name in names]

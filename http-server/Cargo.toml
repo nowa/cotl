@@ -1,0 +1,29 @@
+[package]
+name = "cotl-http-server"
+description = "Takes requests of HTTP for `cotl serve`: each is an event, and a rule of cotl answers it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["cotl", "http", "server", "rules", "webhook"]
+categories = ["web-programming::http-server", "command-line-utilities"]
+# The tests start the tool `cotl` of the repository.
+exclude = ["/tests"]
+
+[dependencies]
+# The values of the language, for the lines of JSON between the host and a source.
+cotl-core.workspace = true
+# The requests and the answers as bytes.
+cotl-http.workspace = true
+# Sockets, signals and the wait for all of them.
+libc.workspace = true
+
+[dev-dependencies]
+# The host of `cotl serve`, which the tests are themselves.
+cotl-run.workspace = true
+
+[lints]
+workspace = true

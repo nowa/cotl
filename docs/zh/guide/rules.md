@@ -55,7 +55,7 @@ example {event: {branch: "main"}, failures: 2} gives ["proc.run"] keeps {failure
 
 ## 3. 双向应答事件源与自定义协议（`--pack FILE`）
 
-若要让 `cotl` 处理 HTTP Webhook、消息队列或自定义业务服务，无需编写一行 Rust 代码：只需提供一份声明了事件、应答与自定义动作的 JSON 能力包，并让你的程序通过标准输入输出按 6 种 JSON-lines 消息通信：
+处理 HTTP 请求可以直接使用随 cotl 提供的事件源，见[编写 HTTP 服务](http.md)。要接入消息队列或自己的程序，只需提供一份声明了事件、应答与自定义动作的 JSON 能力包，并让你的程序通过标准输入输出按 6 种 JSON-lines 消息通信：
 
 ```json
 {

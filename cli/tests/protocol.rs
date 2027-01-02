@@ -2206,7 +2206,7 @@ rest
 #[test]
 fn the_transcript_of_bytes_behind_the_lines_is_played() {
     let scratch = Scratch::new("raw-transcript");
-    let lines = transcript("\"bytes\": true");
+    let lines = transcript("\"name\": \"cam.frame\"");
     assert_eq!(lines.len(), 5);
     let mut steps = TAKES.to_owned();
     for line in &lines {
@@ -2231,6 +2231,25 @@ fn the_transcript_of_bytes_behind_the_lines_is_played() {
         (out(&ended).as_str(), err(&ended).as_str()),
         ("89504e47\n", "")
     );
+}
+
+#[test]
+fn the_transcript_of_the_source_for_http_is_played() {
+    let scratch = Scratch::new("http-transcript");
+    let lines = transcript("\"pack\": \"http_server\"");
+    assert_eq!(lines.len(), 6);
+    let all = blocks();
+    let rules = all
+        .iter()
+        .find(|block| block.contains("on http_server.request") && !block.contains("source  {"))
+        .expect("the rules of the service");
+    // The pack lies here under the name that the other tests give theirs.
+    let rules = rules.replace("http_server.json", "pack.json");
+    let pack = include_str!("../../http-server/pack.json");
+    let steps = played(&lines) + "rest\n";
+    let (ended, heard) = spoken(&scratch, &[], &rules, pack, &steps);
+    assert_eq!(ended.status.code(), Some(0), "{}", err(&ended));
+    assert_eq!(heard, of_host(&lines));
 }
 
 /// The word of the source is what counts. Without it `bytes` is a field like another that
